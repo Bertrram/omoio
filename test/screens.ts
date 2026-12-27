@@ -1585,6 +1585,34 @@ test("A trap found to hold the villain once it is off goes back on, and no other
   check(portal.filter(Boolean).join() === "Hourglass", `${portal}`);
 });
 
+test("A villain moved to another trap shows only in the one it was moved to", async () => {
+  const held = (name: string, older: boolean) => ({
+    id: 1009, name: "The Gulper", element: "water", caught: true,
+    trap: { path: `C:/${name}.sky`, id: 211, variant: 0x3006, name, element: "water", variant_form: false, evolved: false, of_run: false, older },
+  });
+  answer("villains", () => [held("Flood Flask", false), held("Hourglass", true)]);
+  const menu = await portalMenu("trapteam", "wiiu", "none", [water("Hourglass", { empty: false }), water("Flood Flask", { empty: false })], MADE);
+  [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === "Villains")!.click();
+  const card = () => menu.querySelector(".portal-villain-card")!.textContent!;
+  await until(() => card().includes("Flood Flask"), "the trap the villain is in");
+  const gulpers = [...menu.querySelectorAll(".portal-villain")].length;
+  check(gulpers === 1 && !card().includes("Hourglass"), `${gulpers} tiles: ${card()}`);
+
+  // With that trap deleted, the villains are read again without the menu
+  // being opened anew.
+  answer("delete_figure", () => {
+    answer("villains", () => [held("Hourglass", false)]);
+    answer("figures", () => []);
+  });
+  const tab = (name: string) => [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === name)!.click();
+  tab("Saved");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "y", bubbles: true }));
+  await until(() => notice().includes("is in the Recycle Bin"), "the trap deleted", 9000);
+  document.dispatchEvent(new KeyboardEvent("keyup", { key: "y", bubbles: true }));
+  tab("Villains");
+  check(card().includes("Hourglass") && !card().includes("Flood Flask"), card());
+});
+
 test("A friend's trap stays, and a game mode with new figures uses only traps of its own", async () => {
   answer("portal_guests", () => [{ slot: 1, id: 212, variant: 0x300e }]);
   const friends = await villainsTab([water("My flask")], ["", "Mia's Air Hourglass", "", ""]);

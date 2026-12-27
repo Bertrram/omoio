@@ -1832,6 +1832,9 @@ export interface Villain {
     evolved: boolean;
     /// A trap of the game mode that is on, not one of the saved ones.
     of_run: boolean;
+    /// The game has since put the villain in another saved trap, and this one
+    /// says it still holds it until it is on the portal again.
+    older: boolean;
   } | null;
 }
 

@@ -593,6 +593,10 @@ pub struct HeldIn {
     pub evolved: bool,
     /// A trap of the game mode that is on, not one of the player's saved ones.
     pub of_run: bool,
+    /// The game has since written the same villain to another saved trap. It
+    /// can move one between traps, and the trap left behind says it still
+    /// holds the villain until it is on the portal again.
+    pub older: bool,
 }
 
 /// Which villains Omoio has seen in a trap. Kept, so a villain stays caught
@@ -676,14 +680,32 @@ fn states(villain: Villain, caught: bool, traps: &[Trap]) -> Vec<VillainState> {
                 variant_form: holds.variant,
                 evolved: holds.evolved,
                 of_run: *of_run,
+                older: false,
             };
             Some(VillainState { villain: Villain { name, ..villain }, caught, trap: Some(held) })
         })
         .collect();
+    mark_older(&mut found, |path| std::fs::metadata(path).and_then(|file| file.modified()).ok());
     if found.is_empty() {
         found.push(VillainState { villain, caught, trap: None });
     }
     found
+}
+
+/// Marks every saved trap but the one `written` last, among those with the
+/// villain in the same form, and puts that one first. A trap whose time isn't
+/// known is never marked.
+fn mark_older(found: &mut [VillainState], written: impl Fn(&str) -> Option<std::time::SystemTime>) {
+    let times: Vec<_> = found
+        .iter()
+        .filter_map(|state| state.trap.as_ref().filter(|trap| !trap.of_run))
+        .filter_map(|trap| Some((trap.variant_form, written(&trap.path)?)))
+        .collect();
+    for trap in found.iter_mut().filter_map(|state| state.trap.as_mut()).filter(|trap| !trap.of_run) {
+        let own = written(&trap.path);
+        trap.older = own.is_some_and(|own| times.iter().any(|&(form, time)| form == trap.variant_form && time > own));
+    }
+    found.sort_by_key(|state| state.trap.as_ref().is_some_and(|trap| trap.older));
 }
 
 /// `figure` as a path, when it is a figure file in the figures folder.
@@ -2028,6 +2050,18 @@ mod tests {
         let brawl = states(VILLAINS[15], true, &traps);
         let shown: Vec<_> = brawl.iter().map(|s| (s.villain.name, s.trap.as_ref().unwrap().name.as_str())).collect();
         assert_eq!(shown, [("Brawl and Chain", "One"), ("Outlaw Brawl and Chain", "Two")]);
+
+        // The game moved one from the first trap to the last, whose file it
+        // wrote later. A variant is another, and an unknown time tells nothing.
+        let traps = [trap("Left.sky", 1016, false), trap("Two.sky", 1016, true), trap("Now.sky", 1016, false), trap("Gone.sky", 1016, false)];
+        let mut moved = states(VILLAINS[15], true, &traps);
+        mark_older(&mut moved, |path| {
+            let at = [("Left.sky", 5), ("Two.sky", 1), ("Now.sky", 9)].into_iter().find(|(name, _)| *name == path)?.1;
+            Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(at))
+        });
+        let shown: Vec<_> = moved.iter().map(|s| s.trap.as_ref().unwrap()).map(|t| (t.name.as_str(), t.older)).collect();
+        assert_eq!(shown, [("Two", false), ("Now", false), ("Gone", false), ("Left", true)]);
+
         let loose = states(VILLAINS[0], true, &traps);
         assert_eq!((loose.len(), loose[0].trap.is_none(), loose[0].caught), (1, true, true));
     }

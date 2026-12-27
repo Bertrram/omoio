@@ -1051,7 +1051,12 @@ function senseiColumns(entries: Entry[]): { battle: BattleClass | null; entries:
 
 /// The tray's columns with the villains in each, in the game's order.
 function trayColumns(): { element: FigureElement | null; label: string; villains: Villain[] }[] {
-  return TRAY.map(([element, label]) => ({ element, label, villains: villainList.filter((v) => v.element === element) }));
+  return TRAY.map(([element, label]) => ({ element, label, villains: ofElement(element) }));
+}
+
+/// An element's villains, without the traps the game has moved one out of.
+function ofElement(element: FigureElement | null): Villain[] {
+  return villainList.filter((villain) => villain.element === element && !villain.trap?.older);
 }
 
 /// Every villain in the tray, column by column: what the selection counts in.
@@ -1932,7 +1937,7 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
   if (onWii && plan?.does !== "unsure" && filled().some(({ slot }) => holds(slot, "trap"))) {
     card.appendChild(node("p", "portal-villain-note", t("A villain you catch shows here once its trap is off the portal.")));
   }
-  const kin = villainList.filter((other) => other.element === villain.element);
+  const kin = ofElement(villain.element);
   if (kin.length > 1) {
     card.appendChild(node("div", "portal-label portal-element-villains", t("{element} villains", { element: elementWords(villain.element) })));
     const row = node("div", "portal-kin portal-element-villains");
@@ -3999,6 +4004,8 @@ async function finishHold() {
     try {
       await deleteFigure(path);
       await readSaved();
+      // A deleted trap may have held a villain.
+      await readVillains();
       notify({ kind: "done", title: t("{name} is in the Recycle Bin", { name }), detail: t("Restore it from there to get it back. If yours is off, there is a copy in your figures folder, under Backups.") });
     } catch (err) {
       render();

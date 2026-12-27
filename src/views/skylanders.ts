@@ -116,7 +116,7 @@ function readEntries(found: SkylandersCollection, used: UsedSkylander[], villain
       figure,
     };
   });
-  const caught = villains.map((villain, at): Entry => {
+  const caught = villains.filter((villain) => !villain.trap?.older).map((villain, at): Entry => {
     const own = found.pictures[`villain-${villain.id}`];
     const loose = villain.caught && !villain.trap ? found.pictures[`villain-${villain.id}-loose`] : undefined;
     return {
