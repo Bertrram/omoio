@@ -18,7 +18,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Diagnostics::Debug::{
     CloseThreadWaitChainSession, GetThreadWaitChain, OpenThreadWaitChainSession, WctAlpcType, WctComActivationType,
     WctComType, WctCriticalSectionType, WctMutexType, WctProcessWaitType, WctSendMessageType, WctStatusBlocked,
-    WctThreadType, WctThreadWaitType, OPEN_THREAD_WAIT_CHAIN_SESSION_FLAGS, WAITCHAIN_NODE_INFO,
+    WctThreadType, WctThreadWaitType, OPEN_THREAD_WAIT_CHAIN_SESSION_FLAGS, WAITCHAIN_NODE_INFO, WAIT_CHAIN_THREAD_OPTIONS,
     WCT_OUT_OF_PROC_COM_FLAG, WCT_OUT_OF_PROC_CS_FLAG, WCT_OUT_OF_PROC_FLAG,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -147,7 +147,7 @@ fn chain(thread: u32, who: impl Fn(u32) -> &'static str) -> String {
         if session.is_null() {
             return "not known".to_string();
         }
-        let how = WCT_OUT_OF_PROC_FLAG | WCT_OUT_OF_PROC_COM_FLAG | WCT_OUT_OF_PROC_CS_FLAG;
+        let how = WAIT_CHAIN_THREAD_OPTIONS(WCT_OUT_OF_PROC_FLAG.0 | WCT_OUT_OF_PROC_COM_FLAG.0 | WCT_OUT_OF_PROC_CS_FLAG.0);
         let read = GetThreadWaitChain(session, None, how, thread, &mut count, nodes.as_mut_ptr(), &mut circle);
         CloseThreadWaitChainSession(session);
         read
