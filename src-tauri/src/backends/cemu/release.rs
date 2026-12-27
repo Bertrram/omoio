@@ -37,7 +37,7 @@
 //! another keeps saves, keys and settings.
 //!
 //! Each download is a fixed file, so it is checked against the SHA-256 it had
-//! when it was published (25 December 2026) or, for Cemu's own, when Omoio
+//! when it was published (25 and 28 December 2026) or, for Cemu's own, when Omoio
 //! checked it (6 October 2026). GitHub gives no checksum for Cemu's own
 //! Windows build, only for files uploaded later (its `digest` is null, read
 //! 22 December 2026, when the file still had the same SHA-256).
@@ -74,14 +74,13 @@ pub const OFFICIAL: Release = Release {
     sha256: "a6bcc2bc42a362d10213819948f3152fae7d47f70067f25939b51d3ddcfb0896",
 };
 
-/// The faster Cemu, which a player can switch to on the Emulators screen. It
-/// isn't published yet. Until `download` and `sha256` are filled in, here and
-/// nowhere else, no screen offers it.
+/// The faster Cemu, which a player can switch to on the Emulators screen.
+/// Without a `download` and a `sha256` no screen offers it.
 pub const FASTER: Release = Release {
     tag: "v2.6-6",
-    download: "",
+    download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-6/cemu-2.6-6-windows-x64.zip",
     file: "cemu-2.6-6-windows-x64.zip",
-    sha256: "",
+    sha256: "dd718e6f7ff7704d7a0641319749ce7c6ab013b34514c74eea3a2fa4755d2c7b",
 };
 
 /// The first of Omoio's builds made from Cemu's main branch rather than from
