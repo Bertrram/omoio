@@ -1,0 +1,21 @@
+# Omoio's own patches for Skylanders Trap Team, BLES02055 01.00.
+#
+# Written for Omoio (omoio.app), not from RPCS3's patch list. They hold only
+# Omoio's own few instructions and where they go, nothing from the game.
+# Omoio writes this file again when it starts the game, so changes made here
+# are lost. Switch a patch off in Omoio, under Community packs, or in RPCS3.
+Version: 1.2
+
+PPU-e00c3a31330af0a15ed367c83d99fd1623f2d4ff:
+  # The game waits for two of the screen's 60 refreshes a second before it shows
+  # its next picture. This has it wait for one. How fast the game itself goes is
+  # by the clock, so it stays right.
+  "60 FPS":
+    Games:
+      "Skylanders Trap Team":
+        BLES02055: [ 01.00 ]
+    Author: Omoio
+    Notes: "Shows up to 60 pictures a second instead of 30."
+    Patch Version: 1.0
+    Patch:
+      - [ be32, 0x000169b4, 0x38800001 ] # li r4,1

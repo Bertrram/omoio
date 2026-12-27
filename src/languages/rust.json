@@ -435,6 +435,7 @@
   "It is the only version the base menu works in. It hasn't been tested from start to finish yet.": {},
   "It is the only version the portal menu has been tested in.": {},
   "It needs a code that Dolphin leaves out while hardcore mode is on for RetroAchievements.": {},
+  "It needs a fast processor. When we tried it, only menus and films reached 60. The first level ran at about 24 with it and without it.": {},
   "It works in {1}.": {
     "1": "phrase"
   },

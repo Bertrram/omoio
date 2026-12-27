@@ -24,7 +24,8 @@ pub struct Pack {
     pub needs: Option<String>,
     /// Why it is on without being asked, when it is.
     pub on_because: Option<String>,
-    /// What it can do that switching it off doesn't undo, when it can.
+    /// What to know before it is switched on: what it can do that switching it
+    /// off doesn't undo, or what it needs and was seen to do.
     #[serde(default)]
     pub warning: Option<String>,
     /// Whether the player added it through Omoio, which can then remove it.
