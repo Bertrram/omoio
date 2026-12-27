@@ -188,6 +188,8 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  /* Room for the tails of the last line's letters. */
+  padding-bottom: 0.12em;
   line-height: 1.15;
   text-align: center;
   overflow-wrap: break-word;
@@ -342,6 +344,7 @@
 }
 
 .toy-list .portal-name {
+  padding-bottom: 0.12em;
   -webkit-line-clamp: 3;
 }
 

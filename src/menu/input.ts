@@ -170,6 +170,8 @@ export function hintRow(hints: Hint[], closing: boolean): HTMLElement {
     // pad Omoio can't read, so it is named where the menu says how to close.
     if (input === "East" && closing) hint.append(node("span", "portal-or", t("or ## between two keys")), node("kbd", "", MENU_KEY));
     hint.append(words);
+    // One that names a figure can be cut short (portal.css).
+    hint.classList.toggle("long", words.length > 24);
     row.appendChild(hint);
   }
   return row;

@@ -1630,7 +1630,22 @@ function renderBody(): HTMLElement {
     const badge = badgeOf(entry);
     const tile = node("button", `portal-item${zone === "grid" && index === at ? " sel" : ""}${badge ? ` ${badge}` : ""}`);
     const kind = classOf(entry);
-    const said = [entry.name, (entry.element && ELEMENT_NAMES.get(entry.element)) ?? (entry.kind && KIND_NAMES[entry.kind]), kind && CLASSES[kind].words, badge && BADGES[badge][0], isFavourite(entry) && t("Favourite")];
+    const series = entry.offer?.series ?? entry.figure?.series;
+    const moves = movesOf(entry);
+    const terrain = terrainOf(entry);
+    // As the line over the buttons says it, for a screen reader on the tile.
+    const said = [
+      entry.name,
+      (entry.element && ELEMENT_NAMES.get(entry.element)) ?? (entry.kind && KIND_NAMES[entry.kind]),
+      kind && CLASSES[kind].words,
+      series && t("Series {series}", { series }),
+      moves && MOVEMENT_NAMES[moves],
+      terrain && TERRAIN_NAMES.get(terrain),
+      (drivesLine(entry) ?? battleLine(entry) ?? mixLine(entry))?.textContent,
+      ...notes(entry),
+      badge && BADGES[badge][0],
+      isFavourite(entry) && t("Favourite"),
+    ];
     tile.setAttribute("aria-label", said.filter(Boolean).join(", "));
     tile.title = entry.name;
     tile.append(picture(entry, badge), nameUnder(entry));
@@ -1692,6 +1707,8 @@ function lockedOut(entry: Entry): boolean {
 function lock(tile: HTMLElement, entry: Entry) {
   if (!lockedOut(entry)) return;
   tile.classList.add("locked");
+  // A tile's own label is said in place of what is on its picture.
+  tile.setAttribute("aria-label", `${tile.getAttribute("aria-label")}, ${t("Not in this game mode")}`);
   tile.firstElementChild!.appendChild(lockBadge());
 }
 
@@ -2027,6 +2044,8 @@ function renderTray(): HTMLElement {
   const main = node("div", "portal-tray-main");
   main.dataset.scroll = "villains";
   const columns = node("div", "portal-tray-columns");
+  // The name, the count and the longest column's villains.
+  columns.style.setProperty("--rows", String(2 + Math.max(...trayColumns().map((column) => column.villains.length))));
   for (const column of trayColumns()) {
     const tint = `tint-${column.element ?? "kaos"}`;
     const shown = node("div", `portal-tray-column ${tint}`);
@@ -2712,22 +2731,32 @@ function fitRows() {
 }
 
 /// Moves a scrolled wall of figures on to where a whole row, or its heading,
-/// is the first thing in view, and ends it at a whole row or under a good
-/// part of the next one's pictures, never through a name.
+/// is the first thing in view.
 function wholeRows() {
   const wall = root.querySelector<HTMLElement>(".portal-wall");
   const grid = wall?.querySelector<HTMLElement>(".portal-grid");
   if (!wall || !grid) return;
-  const zoom = grid.currentCSSZoom ?? 1;
-  const inView = [...grid.children];
   if (wall.scrollTop > 0) {
+    const zoom = grid.currentCSSZoom ?? 1;
     const top = wall.getBoundingClientRect().top + parseFloat(getComputedStyle(wall).paddingTop) * zoom;
-    const first = inView.find((each) => each.getBoundingClientRect().top >= top - 1);
+    const first = [...grid.children].find((each) => each.getBoundingClientRect().top >= top - 1);
     if (first) wall.scrollTop += (first.getBoundingClientRect().top - top) / zoom;
   }
+  endRows(wall, grid);
+}
+
+/// Ends a wall at a whole row or under a good part of the next one's
+/// pictures, never through a name.
+function endRows(wall: HTMLElement, grid: HTMLElement) {
+  const zoom = grid.currentCSSZoom ?? 1;
+  const inView = [...grid.children];
   const end = wall.getBoundingClientRect().bottom;
   const last = inView.findIndex((each) => each.getBoundingClientRect().bottom > end + 1);
-  if (last < 0) return;
+  if (last < 0) {
+    wall.style.setProperty("--cut", "0px");
+    wall.style.setProperty("--fade", "0px");
+    return;
+  }
   const row = inView[last];
   const picture = row.querySelector(".portal-art")?.getBoundingClientRect();
   const seen = picture ? (end - picture.top) / picture.height : 0;
@@ -2736,6 +2765,35 @@ function wholeRows() {
   const until = !picture || seen < PEEK - 0.02 ? from.getBoundingClientRect().top : Math.min(end, picture.bottom);
   wall.style.setProperty("--cut", `${Math.max(0, end - until) / zoom}px`);
   wall.style.setProperty("--fade", picture && until > picture.top && seen < 1 ? `${((until - picture.top) / zoom) * 0.6}px` : "0px");
+}
+
+/// The pieces of the lists beside a card, and of the card.
+const PIECES =
+  ".portal-tally, .portal-tray-column > *, .portal-car, .portal-shelf-head, .portal-shelf > *, .portal-forge-element, .portal-blank, .portal-dojo-class-head, .portal-sensei, .portal-dojo-status";
+const CARD_PIECES = ":scope > :not(.portal-card-head, .portal-card-foot, .portal-does), .portal-does > li";
+
+/// Leaves out what is only partly in a list or a card, rather than cutting it
+/// through its words, as the tab bar does.
+function wholePieces() {
+  for (const list of root.querySelectorAll<HTMLElement>(".portal-tray-main, .portal-garage-column, .portal-villain-card")) {
+    const card = list.matches(".portal-villain-card");
+    const { top, bottom } = list.getBoundingClientRect();
+    // A column's name stays over what scrolls under it, and the card's button
+    // over what doesn't fit above it.
+    const start = card ? -Infinity : (list.querySelector(":scope > .portal-garage-column-head")?.getBoundingClientRect().bottom ?? top);
+    const foot = list.querySelector(".portal-card-foot");
+    const button = foot?.getBoundingClientRect().top ?? bottom;
+    const pieces = [...list.querySelectorAll<HTMLElement>(card ? CARD_PIECES : PIECES)];
+    const cut = pieces.map((piece) => {
+      const at = piece.getBoundingClientRect();
+      const end = foot && foot.compareDocumentPosition(piece) & Node.DOCUMENT_POSITION_PRECEDING ? button : bottom;
+      return at.top < start - 1 || at.bottom > end + 1;
+    });
+    // A heading goes with what it is over, and an element's count with its name.
+    const goes = (piece: HTMLElement, index: number) =>
+      cut[index] || (piece.matches(".portal-label") && cut[index + 1]) || (piece.matches(".portal-tray-column-n") && cut[index - 1]);
+    pieces.forEach((piece, index) => piece.classList.toggle("cut", Boolean(goes(piece, index))));
+  }
 }
 
 /// Leaves out a tab that is only partly in the bar, rather than cutting it
@@ -2814,6 +2872,7 @@ function render() {
     .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel, .modes-choice.sel")
     ?.scrollIntoView({ block: "nearest" });
   wholeRows();
+  wholePieces();
   showPickedTab(tabsScrolled);
   drawHold();
   attachAsk(root);
@@ -2822,6 +2881,17 @@ function render() {
 
 // The rows and the tabs are fitted to the window as they are drawn.
 window.addEventListener("resize", render);
+// The mouse wheel and the scrollbar move a list without drawing it again.
+root.addEventListener(
+  "scroll",
+  () => {
+    const wall = root.querySelector<HTMLElement>(".portal-wall");
+    const grid = wall?.querySelector<HTMLElement>(".portal-grid");
+    if (wall && grid) endRows(wall, grid);
+    else wholePieces();
+  },
+  { capture: true, passive: true }
+);
 
 /// The picture of a figure on the portal, by the name the portal gives it.
 function pictureNamed(name: string): (string | null)[] {

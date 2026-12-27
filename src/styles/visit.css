@@ -144,6 +144,7 @@ body {
 /* ---- the picture and what stands over it ---- */
 
 .visit-view {
+  --text: max(17px, 2.1vh);
   position: relative;
   min-height: 0;
   overflow: hidden;
@@ -215,6 +216,13 @@ body {
   transition: opacity var(--t-leave) var(--ease-out);
 }
 
+/* Over the open menu's heading, where it hides no name and no button. */
+.visit-view:has(.visit-card.wide) .visit-note {
+  top: calc((100% - min(100% , 100vh - 100px)) / 2 + var(--text) * 0.7);
+  bottom: auto;
+  margin-right: max(3vw, 50% - var(--text) * 31);
+}
+
 .visit-note.shown {
   opacity: 1;
 }
@@ -224,7 +232,6 @@ body {
 /* Drawn as the figure menu on the host's PC is (portal.css), in shares of the
    window's height, since this one is read from a sofa as well. */
 .visit-card-back {
-  --text: max(17px, 2.1vh);
   position: absolute;
   inset: 0;
   display: grid;
@@ -314,8 +321,10 @@ body {
   grid-template-columns: repeat(auto-fill, minmax(calc(var(--text) * 8), 1fr));
   gap: calc(var(--text) * 0.9) calc(var(--text) * 0.7);
   min-height: 0;
-  padding: 6px;
+  /* What is under the end fades out over the padding there. */
+  padding: 6px 6px calc(var(--text) * 2.6);
   overflow-y: auto;
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--text) * 2.6), transparent calc(100% - var(--text) * 0.4));
   scrollbar-color: var(--line2) transparent;
   scrollbar-width: thin;
 }
@@ -337,7 +346,7 @@ body {
   color: var(--ink);
   font: inherit;
   text-align: center;
-  scroll-margin: 6px;
+  scroll-margin: 6px 6px calc(var(--text) * 2.6);
 }
 
 .visit-tile:focus-visible {

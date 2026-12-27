@@ -333,9 +333,19 @@ body {
 /* A wall of figures ends at a whole row, or under a good part of the next
    one's pictures, which fade to say there is more (fitRows and wholeRows in
    src/portal.ts). */
+@property --cut {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .portal-wall {
-  --cut: 0px;
-  --fade: 0px;
   padding: calc(var(--side) * 0.6) calc(var(--side) - 10px) 0 var(--side);
   scrollbar-gutter: stable;
   mask-image: linear-gradient(
@@ -700,15 +710,14 @@ body {
   }
 }
 
-/* Two lines, whatever the name takes. A long one that is picked says a third
-   in the space between the rows. */
+/* Two lines, whatever the name takes. The line over the buttons has a long
+   one in full. */
 .portal-under {
   align-self: stretch;
   margin-inline: calc(var(--side) * -0.28);
   height: 2.4em;
-  /* As --menu-small, but on a small screen no larger than leaves two rows
-     whole. */
-  font-size: calc(var(--menu-text) * max(13px, 18px * var(--smaller)));
+  /* On a small screen no larger than leaves two rows whole. */
+  font-size: calc(var(--menu-text) * max(13px, 20px * var(--smaller)));
 }
 
 /* The largest text has a column less to give its names, 2.7 % of the
@@ -724,10 +733,9 @@ body {
   text-wrap: pretty;
 }
 
-.portal-figures .portal-item.sel .portal-name {
-  -webkit-line-clamp: 3;
-  /* Semibold drawn on the same letters, so a name keeps its lines when it is
-     picked. */
+/* Semibold drawn on the same letters, so a name keeps its lines when it is
+   picked. Standard text is too small for it, and its letters would fill. */
+:root:is([data-text="large"], [data-text="larger"]) .portal-figures .portal-item.sel .portal-name {
   -webkit-text-stroke: 0.025em currentColor;
 }
 
@@ -997,11 +1005,16 @@ body {
    up, a laptop's or a TV's, and there they are drawn smaller. */
 @media (max-width: 1500px) {
   .portal-body.portal-tray {
+    --menu-note: max(14.5px, 13px * var(--menu-text));
+    --menu-small: max(15.5px, 14px * var(--menu-text));
     zoom: 0.9;
   }
 }
 @media (max-width: 1360px) {
   .portal-body.portal-tray {
+    --menu-note: max(16px, 13px * var(--menu-text));
+    --menu-small: max(17px, 14px * var(--menu-text));
+    --menu-line: max(18px, 16px * var(--menu-text));
     zoom: 0.8;
   }
   .portal-tray .portal-tray-columns {
@@ -1009,21 +1022,24 @@ body {
   }
   /* The names are drawn larger again to stay readable. */
   .portal-tray-columns .portal-villain-name {
-    font-size: calc(14px * var(--menu-text));
+    font-size: max(16px, 13px * var(--menu-text));
   }
 }
 @media (max-width: 1200px) {
   .portal-body.portal-tray {
+    --menu-note: max(20px, 13px * var(--menu-text));
+    --menu-small: max(21px, 14px * var(--menu-text));
+    --menu-line: max(22px, 16px * var(--menu-text));
     zoom: 0.62;
   }
   .portal-tray .portal-tray-columns {
     column-gap: 4px;
   }
   .portal-tray-columns .portal-villain-name {
-    font-size: calc(17px * var(--menu-text));
+    font-size: calc(17px * min(1.2, var(--menu-text)));
   }
   .portal-tray-columns .portal-tray-column-name {
-    font-size: calc(18px * var(--menu-text));
+    font-size: calc(18px * min(1.2, var(--menu-text)));
   }
   .portal-tray-columns .portal-tray-column-n {
     margin: 0 0 2px;
@@ -1051,12 +1067,23 @@ body {
     }
 
     .portal-tray-main {
-      padding-block: 12px 14px;
-      mask-image: linear-gradient(to bottom, currentColor calc(100% - 14px), transparent calc(100% - 7px));
+      padding-top: 12px;
     }
 
     .portal-tally {
       padding-bottom: 6px;
+    }
+  }
+
+  :root[data-text="larger"] .portal-tray-columns {
+    .portal-villain-art {
+      width: 54px;
+      height: 54px;
+    }
+
+    .portal-tray-column-n {
+      margin-bottom: 4px;
+      padding-top: 0;
     }
   }
 }
@@ -1098,14 +1125,22 @@ body {
   overflow-y: auto;
   /* Room for the ring of one picked in the first column. */
   margin-left: -4px;
-  padding: 18px 18px 40px 4px;
-  mask-image: linear-gradient(to bottom, currentColor calc(100% - 40px), transparent);
+  padding: 18px 18px 14px 4px;
+}
+
+/* What is only partly in a list or on a card (wholePieces in
+   src/portal.ts). */
+.cut:not(.portal-tab) {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .portal-tally {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 26px;
+  gap: 4px 26px;
+  white-space: nowrap;
   padding: 0 6px 12px;
 }
 
@@ -1129,7 +1164,7 @@ body {
 
 .portal-bar {
   display: flex;
-  flex: 1;
+  flex: 1 1 90px;
   max-width: 220px;
   height: 8px;
   overflow: hidden;
@@ -1196,7 +1231,7 @@ body {
    name moves the whole row and not one column. */
 .portal-tray-column {
   display: grid;
-  grid-row: 1 / span 14;
+  grid-row: 1 / span var(--rows);
   grid-template-rows: subgrid;
   min-width: 0;
 }
@@ -1240,14 +1275,19 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 1px;
-  padding: 3px 2px;
+  padding: 3px 2px 5px;
   background: none;
   border: 0;
   border-radius: var(--r);
   color: var(--ink);
   font: inherit;
   cursor: pointer;
-  scroll-margin: 18px;
+  scroll-margin: 8px;
+}
+
+/* The first row brings the tally and the elements' names along. */
+.portal-tray-column-n + .portal-villain {
+  scroll-margin-top: 400px;
 }
 
 .portal-villain-art {
@@ -1320,9 +1360,19 @@ body {
   text-align: center;
 }
 
-/* Every column stays in view in the languages with the longest elements. */
-:root[data-text="larger"] .portal-tray-columns {
-  column-gap: 2px;
+/* Every column stays in view in the languages with the longest elements, and
+   the tally in one line. */
+:root[data-text="larger"] .portal-tray-main:has(> .portal-tray-columns) {
+  --tray-name: max(16px, 21.5px * var(--smaller));
+
+  .portal-count span,
+  .portal-legend {
+    font-size: var(--tray-name);
+  }
+
+  .portal-tray-columns {
+    column-gap: 2px;
+  }
 
   .portal-tray-column-name {
     gap: 4px;
@@ -1333,7 +1383,7 @@ body {
   }
 
   .portal-villain {
-    padding-inline: 0;
+    padding-inline: 3px;
   }
 }
 
@@ -2281,9 +2331,9 @@ body {
 
 .portal-forge-row {
   display: grid;
-  grid-template-columns: calc(6.9 * var(--menu-line)) repeat(5, minmax(0, 1fr));
+  grid-template-columns: calc(7.2 * var(--menu-line)) repeat(5, minmax(0, 1fr));
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 4px 6px;
   border-radius: var(--r);
 }
@@ -2345,6 +2395,11 @@ body {
 .portal-blank-art > svg {
   width: 52%;
   height: 52%;
+}
+
+:root[data-text="larger"] .portal-blank {
+  grid-template-columns: 50px minmax(0, 1fr);
+  gap: 8px;
 }
 
 .portal-blank .portal-car-name {
@@ -2686,6 +2741,7 @@ body {
 .portal-hints {
   display: flex;
   flex: 1;
+  min-width: 0;
   flex-wrap: wrap;
   gap: 10px calc(30px - 45px * (1 - var(--smaller)));
   font-size: var(--menu-line);
@@ -2696,6 +2752,21 @@ body {
    Close" when the menu names the keys. */
 .portal-or {
   margin-right: 9px;
+}
+
+/* A long name gives way before the buttons take a second line, which would
+   move the list. */
+.portal-hint {
+  flex: none;
+  white-space: nowrap;
+}
+
+.portal-hint.long {
+  flex: 1 1 8em;
+  max-width: max-content;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
 }
 
 /* What a button does to the one picked is said first and loudest. */
@@ -2817,19 +2888,20 @@ button.portal-hint:hover {
      the middle of the screen. Held by its foot, just above the line under
      the title, so a long one grows upwards and never covers the tabs, or
      the list of a toy's menu, below it. */
-  right: calc(max(3 * var(--vw), 50 * var(--vw) - 900px) + 12px);
-  bottom: calc(100 * var(--vh) - max(3 * var(--vh), 50 * var(--vh) - 507px) - 73px * var(--menu-text));
+  right: calc(max(3 * var(--vw), 50 * var(--vw) - 900px) + var(--side));
+  bottom: calc(100 * var(--vh) - max(3 * var(--vh), 50 * var(--vh) - 507px) - 70px * var(--menu-text));
   display: flex;
   align-items: center;
   gap: 14px;
   width: max-content;
   max-width: min(620px * var(--menu-text), 60 * var(--vw));
-  padding: 7px 18px 7px 8px;
+  padding: 5px 18px 5px 8px;
   box-sizing: border-box;
   background: var(--raise);
   border: 1px solid var(--line2);
   border-radius: var(--r);
-  box-shadow: 0 20px 60px rgb(var(--shadow) / 0.6);
+  /* Short, so it doesn't dim the tabs. */
+  box-shadow: 0 2px 8px rgb(var(--shadow) / 0.6);
   opacity: 0;
   transform: translateX(28px);
   visibility: hidden;

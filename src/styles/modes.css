@@ -49,6 +49,8 @@
   display: grid;
   grid-template-columns: 3fr 2fr;
   gap: 36px;
+  /* More below fades out over the padding at the end. */
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - 22px), transparent);
 }
 
 .modes-column {
@@ -79,6 +81,11 @@
   text-align: left;
   cursor: pointer;
   scroll-margin: 18px;
+}
+
+/* The six of them fit a full HD screen with the largest text too. */
+:root[data-text="larger"] .modes-choice {
+  padding-block: 6px;
 }
 
 .modes-choice.sel {
