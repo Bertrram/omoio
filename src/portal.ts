@@ -65,7 +65,7 @@ import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/in
 import { KIND_MARKS } from "./menu/kinds";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, VIEW, type Hint, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
-import { ownFiguresOnly, ownFiguresRow, readOwnFigures } from "./menu/ownFigures";
+import { noSpecialEditions, ownFiguresOnly, ownFiguresRow, readFigureChoices, specialEditionsRow } from "./menu/ownFigures";
 import { getPicturesLine } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { matches } from "./menu/search";
@@ -103,8 +103,10 @@ import { list, parts, plural, searchWords, t } from "./language";
 mostColumns(9, 7);
 
 /// What the sheet of how the menu looks has besides the size of its text.
-const viewRows = (): ViewRow[] =>
-  game && game !== FIRST_GAME ? [ownFiguresRow(() => (buildTabs(), render()))] : [];
+const viewRows = (): ViewRow[] => {
+  const again = () => (buildTabs(), render());
+  return [...(game && game !== FIRST_GAME ? [ownFiguresRow(again)] : []), specialEditionsRow(again)];
+};
 
 const KINDS: [FigureKind, string][] = [
   ["item", t("Items")],
@@ -793,7 +795,10 @@ function buildTabs() {
   // A special edition that looks like the ordinary figure in the game would
   // fill the other tabs with the same picture over and over, so those are in
   // the special editions' own tab, and in the search.
-  const usualLook = offers.filter((offer) => !offer.same_look);
+  // For a player who never uses them they are left out of both, and only the
+  // ones saved are still there, under Saved.
+  const shown = noSpecialEditions ? offers.filter((offer) => !offer.edition) : offers;
+  const usualLook = shown.filter((offer) => !offer.same_look);
   const characters = usualLook.filter((offer) => offer.kind === "character" && !offer.half);
   const own = (figures: Figure[]): Entry[] => figures.map((figure) => ({ name: figure.name, element: figure.element, kind: figure.kind, figure }));
   // One is there where this game offers both halves, and once, though two
@@ -811,7 +816,7 @@ function buildTabs() {
     mine: true,
     entries: [...own(mine.filter((figure) => figure.favourite)), ...mixed, ...own(mine.filter((figure) => !figure.favourite))],
   };
-  const traps = offers.filter((offer) => offer.kind === "trap").map(entry).sort(byName);
+  const traps = shown.filter((offer) => offer.kind === "trap").map(entry).sort(byName);
   const trapTab: Tab = { label: t("Traps"), mark: "trap", entries: traps };
   const villainTab: Tab | null =
     traps.length > 0 && villainList.length > 0 ? { label: t("Villains"), mark: "villain", entries: [], tray: true } : null;
@@ -821,7 +826,7 @@ function buildTabs() {
     entries: characters.filter((offer) => offer.element === element).map(entry).sort(byName),
   }));
   const otherTab: Tab = { label: t("Other"), entries: characters.filter((offer) => !offer.element).map(entry).sort(byName) };
-  const halves = offers.filter((offer) => offer.half);
+  const halves = shown.filter((offer) => offer.half);
   const swappers: Entry[] = halves
     .filter((offer) => offer.half === "top")
     .flatMap((top) => {
@@ -834,7 +839,7 @@ function buildTabs() {
   const specialTab: Tab = {
     label: t("Special editions"),
     mark: "special",
-    entries: [...offers.filter((offer) => !offer.half).map(entry), ...swappers]
+    entries: [...shown.filter((offer) => !offer.half).map(entry), ...swappers]
       .filter(editionOf)
       .sort((a, b) => editionRank(a) - editionRank(b) || a.name.localeCompare(b.name)),
   };
@@ -860,7 +865,7 @@ function buildTabs() {
     entries: [
       ...own(mine.filter((figure) => figure.kind === "crystal")),
       ...ELEMENTS.flatMap(([element]) =>
-        offers
+        shown
           .filter((offer) => offer.kind === "crystal" && offer.element === element)
           .map((offer) => ({ name: offer.name, element, kind: offer.kind, offer, fresh: true as const }))
       ),
@@ -923,11 +928,11 @@ function buildTabs() {
     // Everything the menu can put on, and the user's files that no character
     // stands for: one they brought goes by the name they gave it, and a
     // character's tile holds only one file.
-    const held = new Set(offers.map((offer) => savedFor(offer)?.path));
+    const held = new Set(shown.map((offer) => savedFor(offer)?.path));
     const loose = mine.filter((figure) => figure.brought || figure.kind === "crystal" || !held.has(figure.path));
     const all: Entry[] = [
       ...own(loose),
-      ...offers
+      ...shown
         .filter((offer) => !offer.half)
         .map((offer) => (offer.kind === "crystal" ? { name: offer.name, element: offer.element, kind: offer.kind, offer, fresh: true as const } : entry(offer))),
       ...swappers,
@@ -4377,7 +4382,7 @@ async function show() {
     const wasOn = modes.running();
     await modes.load();
     made = await portalMadeFigures().catch(() => null);
-    await readOwnFigures();
+    await readFigureChoices();
     await skipHeld();
     zone = "grid";
     shown = true;

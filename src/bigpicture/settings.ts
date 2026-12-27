@@ -32,6 +32,7 @@ import {
   setGameSettings,
   setCommunityPack,
   setHideMenuFromCapture,
+  setHideSpecialEditions,
   setOwnFiguresOnly,
   setPicture,
   setPortalButton,
@@ -388,6 +389,16 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
           settings.own_figures_only = next;
         },
         t("The portal menu keeps to the figures made for the Skylanders game you play. Those from earlier games are in one tab of their own, and nothing is deleted.")
+      ),
+      switchRow(
+        "gen:special-editions",
+        t("Hide special editions"),
+        settings.hide_special_editions,
+        async (next) => {
+          await setHideSpecialEditions(next);
+          settings.hide_special_editions = next;
+        },
+        t("Leaves the Legendary, holiday and other special editions out of the portal menu. The ones you've saved stay under Saved, and nothing is deleted.")
       )
     );
     const region = regions.find((choice) => choice.id === account.region);

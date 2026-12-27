@@ -67,6 +67,7 @@ commands.allow = [
     "run_went_on",
     "set_big_picture_text",
     "set_own_figures_only",
+    "set_hide_special_editions",
     "start_figure_over",
     "swapper_pairs",
     "toy_create",

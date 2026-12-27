@@ -1250,8 +1250,8 @@ test("Set-up remembers the old emulator chosen, and goes on when it has nothing 
 
 /// The portal menu over a game, open. Its page is loaded with the first of
 /// these, since it draws in a place of its own, and opens by itself then.
-async function portalMenu(game: string, console: string, check: string, saved: Partial<Figure>[], offers: Partial<Offer>[], on = ["", ""], own = false): Promise<HTMLElement> {
-  answer("get_settings", () => ({ own_figures_only: own }));
+async function portalMenu(game: string, console: string, check: string, saved: Partial<Figure>[], offers: Partial<Offer>[], on = ["", ""], own = false, plain = false): Promise<HTMLElement> {
+  answer("get_settings", () => ({ own_figures_only: own, hide_special_editions: plain }));
   answer("portal_menu_family", () => "keyboard");
   answer("pads_held", () => []);
   answer("portal_menu_note", () => null);
@@ -1302,6 +1302,7 @@ const MADE: Partial<Offer>[] = [
   { name: "Wash Buckler (Bottom)", game: "swapforce", id: 1015, variant: 0x2000, kind: "character", element: "water", half: "bottom" },
   { name: "Snap Shot", game: "trapteam", id: 455, variant: 0x3000, kind: "character", element: "water" },
   { name: "Wildfire", game: "trapteam", id: 460, variant: 0x3000, kind: "character", element: "fire" },
+  { name: "Legendary Jawbreaker", game: "trapteam", id: 462, variant: 0x3402, kind: "character", element: "tech", edition: "legendary" },
 ];
 
 test("SuperChargers Racing says what its pieces do there, and offers no game modes", async () => {
@@ -1339,7 +1340,7 @@ test("With only the game's own figures, those from earlier games are in a tab of
   open(menu, "Favourites");
   check(tiles(menu) === "My Bash", `a favourite from an earlier game is there too: ${tiles(menu)}`);
   open(menu, EARLIER);
-  check(tiles(menu) === "My Bash,My Spyro,Wildfire,Snap Shot,Air Hourglass,Water Log Holder,Water Tiki,Blast Zone,Wash Buckler", tiles(menu));
+  check(tiles(menu) === "My Bash,My Spyro,Wildfire,Snap Shot,Legendary Jawbreaker,Air Hourglass,Water Log Holder,Water Tiki,Blast Zone,Wash Buckler", tiles(menu));
   const heads = [...menu.querySelectorAll(".portal-grid .portal-shelf-head b")].map((head) => head.textContent).join();
   check(heads === "Saved,Trap Team,SWAP Force", heads);
 
@@ -1356,7 +1357,7 @@ test("With only the game's own figures, those from earlier games are in a tab of
     return { names: [...on], path: "C:/Wildfire.sky" };
   });
   menu.querySelector<HTMLButtonElement>(".portal-item.sel")!.click();
-  await until(() => tiles(menu) === "My Bash,Wildfire,My Spyro,Snap Shot,Air Hourglass,Water Log Holder,Water Tiki,Blast Zone,Wash Buckler", "it among the saved ones");
+  await until(() => tiles(menu) === "My Bash,Wildfire,My Spyro,Snap Shot,Legendary Jawbreaker,Air Hourglass,Water Log Holder,Water Tiki,Blast Zone,Wash Buckler", "it among the saved ones");
   check(picked() === "Wildfire", `${picked()} is picked after`);
   menu.querySelector<HTMLButtonElement>(".portal-search-open")!.click();
   const field = menu.querySelector<HTMLInputElement>(".portal-search-field")!;
@@ -1367,6 +1368,31 @@ test("With only the game's own figures, those from earlier games are in a tab of
   menu = await portalMenu("spyro", "wii", "none", [older], MADE, ["", ""], true);
   check(!tabsOf(menu).includes(EARLIER), "the first game has none before it");
   check(!tabsOf(menu).includes("Favourites"), "no tab for favourites before there is one");
+});
+
+test("Hidden special editions are only where the player saved them", async () => {
+  const mine = [{ ...saved("My Jawbreaker", 462), variant: 0x3402, game: "trapteam" as const }];
+  const tiles = (menu: HTMLElement) => [...menu.querySelectorAll(".portal-name")].map((name) => name.textContent).join();
+  const search = (menu: HTMLElement) => {
+    menu.querySelector<HTMLButtonElement>(".portal-search-open")!.click();
+    const field = menu.querySelector<HTMLInputElement>(".portal-search-field")!;
+    field.value = "jawbreaker";
+    field.dispatchEvent(new Event("input"));
+    return tiles(menu);
+  };
+
+  let menu = await portalMenu("trapteam", "wiiu", "none", [], MADE);
+  check(tabsOf(menu).includes("Special editions") && tabsOf(menu).includes("Tech"), tabsOf(menu).join());
+  check(search(menu) === "Legendary Jawbreaker", tiles(menu));
+
+  menu = await portalMenu("trapteam", "wiiu", "none", [], MADE, ["", ""], false, true);
+  check(!tabsOf(menu).includes("Special editions") && !tabsOf(menu).includes("Tech") && tabsOf(menu).includes("Fire"), tabsOf(menu).join());
+  check(search(menu) === "", `none is found: ${tiles(menu)}`);
+
+  menu = await portalMenu("trapteam", "wiiu", "none", mine, MADE, ["", ""], false, true);
+  [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === "Saved")!.click();
+  check(tiles(menu) === "My Jawbreaker", `the saved one stays: ${tiles(menu)}`);
+  check(search(menu) === "My Jawbreaker", `and is found: ${tiles(menu)}`);
 });
 
 /// A portal that takes figures and gives them up, named by their files.

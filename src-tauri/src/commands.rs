@@ -392,6 +392,14 @@ pub fn set_own_figures_only(app: AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub fn set_hide_special_editions(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    Settings::edit(&file, |settings| settings.hide_special_editions = on)?;
+    crate::portal_menu::note_special_editions(&app, on);
+    Ok(())
+}
+
 /// How long somebody has played in Omoio before they are asked to support it.
 const PLAYED_BEFORE_ASKING: u64 = 5 * 60 * 60;
 

@@ -699,6 +699,8 @@ export interface Settings {
   hide_menu_from_capture: boolean;
   /// Keep the portal menu's tabs to the figures of the game being played.
   own_figures_only: boolean;
+  /// Leave the special editions out of the portal menu, but for saved ones.
+  hide_special_editions: boolean;
   /// The toys whose first-time guide has been shown.
   toy_guides_seen: Toy[];
   /// Whether Omoio asks to get a real portal ready when it finds one.
@@ -787,6 +789,10 @@ export function setHideMenuFromCapture(on: boolean): Promise<void> {
 
 export function setOwnFiguresOnly(on: boolean): Promise<void> {
   return invoke("set_own_figures_only", { on });
+}
+
+export function setHideSpecialEditions(on: boolean): Promise<void> {
+  return invoke("set_hide_special_editions", { on });
 }
 
 export function setAutoUpdate(on: boolean): Promise<void> {

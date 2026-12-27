@@ -1597,6 +1597,17 @@ pub fn note_own_figures(app: &AppHandle, on: bool) {
     app.state::<Session>().note(said);
 }
 
+/// The same for the special editions, for a player who asks where they are.
+pub fn note_special_editions(app: &AppHandle, on: bool) {
+    let said = if on {
+        "\"Hide special editions\" is on: the portal menu leaves out every special edition the player hasn't saved"
+    } else {
+        "\"Hide special editions\" is off: the portal menu has the special editions"
+    };
+    crate::omoio_log::line(said);
+    app.state::<Session>().note(said);
+}
+
 /// The pad button that opens the menu, as a place on the pad.
 pub fn button(app: &AppHandle) -> String {
     data_dir(app)
@@ -1845,7 +1856,9 @@ pub fn watch(app: AppHandle, pid: u32) {
                 crate::omoio_log::line(&format!("The {menu}'s button on a controller is {wanted}"));
                 if told.is_empty() && running_toy(&app) == Toy::Skylanders {
                     if let Ok(dir) = data_dir(&app) {
-                        note_own_figures(&app, Settings::load(&dir.join("settings.json")).own_figures_only);
+                        let settings = Settings::load(&dir.join("settings.json"));
+                        note_own_figures(&app, settings.own_figures_only);
+                        note_special_editions(&app, settings.hide_special_editions);
                     }
                 }
                 told.clone_from(&wanted);

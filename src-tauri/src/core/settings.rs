@@ -116,6 +116,10 @@ pub struct Settings {
     /// played, with the earlier games' in one tab of their own.
     #[serde(default)]
     pub own_figures_only: bool,
+    /// Leave the special editions out of the portal menu, but for the ones
+    /// the player has saved.
+    #[serde(default)]
+    pub hide_special_editions: bool,
     /// What this player's friends see them called, once they have said
     /// (coop/).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -268,6 +272,7 @@ impl Default for Settings {
             portal_button: default_portal_button(),
             hide_menu_from_capture: false,
             own_figures_only: false,
+            hide_special_editions: false,
             friends_see: None,
             toy_guides_seen: Vec::new(),
             ask_about_portal: true,
@@ -424,6 +429,7 @@ mod tests {
             portal_button: "Back".to_string(),
             hide_menu_from_capture: true,
             own_figures_only: true,
+            hide_special_editions: true,
             friends_see: Some("Mia".to_string()),
             toy_guides_seen: vec!["skylanders".to_string()],
             ask_about_portal: false,
@@ -459,6 +465,7 @@ mod tests {
         assert_eq!(loaded.buttons_shown_as.as_deref(), Some("playstation"));
         assert!(loaded.hide_menu_from_capture);
         assert!(loaded.own_figures_only);
+        assert!(loaded.hide_special_editions);
         assert_eq!(loaded.friends_see.as_deref(), Some("Mia"));
         assert_eq!(loaded.toy_guides_seen, ["skylanders"]);
         assert!(!loaded.ask_about_portal);
@@ -515,6 +522,7 @@ mod tests {
         assert!(loaded.copy_saves_after_play, "on until switched off");
         assert!(!loaded.hide_menu_from_capture);
         assert!(!loaded.own_figures_only, "off until switched on");
+        assert!(!loaded.hide_special_editions, "off until switched on");
         assert_eq!(loaded.friends_see, None);
         assert!(loaded.toy_guides_seen.is_empty());
         assert!(loaded.ask_about_portal, "on until switched off");

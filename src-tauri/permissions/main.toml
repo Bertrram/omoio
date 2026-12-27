@@ -162,6 +162,7 @@ commands.allow = [
     "set_start_in_big_picture",
     "set_hide_menu_from_capture",
     "set_own_figures_only",
+    "set_hide_special_editions",
     "set_toy_guide_seen",
     "set_auto_update",
     "set_auto_update_emulators",

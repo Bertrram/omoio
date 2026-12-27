@@ -21,6 +21,7 @@ import {
   setGameLanguage,
   setGamesFolder,
   setHideMenuFromCapture,
+  setHideSpecialEditions,
   setOwnFiguresOnly,
   setKeepSessions,
   setLanguage,
@@ -292,7 +293,12 @@ async function toysPage(): Promise<HTMLElement[]> {
     t("The portal menu keeps to the figures made for the Skylanders game you play. Those from earlier games are in one tab of their own, and nothing is deleted.")
   );
   own.right.append(toggle(settings.own_figures_only, setOwnFiguresOnly));
-  return [section(null, menu.row, toys.row, own.row, place.row, capture.row)];
+  const special = row(
+    t("Hide special editions"),
+    t("Leaves the Legendary, holiday and other special editions out of the portal menu. The ones you've saved stay under Saved, and nothing is deleted.")
+  );
+  special.right.append(toggle(settings.hide_special_editions, setHideSpecialEditions));
+  return [section(null, menu.row, toys.row, own.row, special.row, place.row, capture.row)];
 }
 
 /// Why the logs didn't all go, for the row that takes the place of the one
