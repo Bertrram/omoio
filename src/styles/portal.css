@@ -1786,6 +1786,7 @@ body {
 
 .portal-grid > .portal-shelf-head {
   grid-column: 1 / -1;
+  padding-inline: 0;
 }
 
 /* A heading comes along when the row under it is moved up to. */
