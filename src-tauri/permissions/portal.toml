@@ -64,6 +64,7 @@ commands.allow = [
     "run_save_picture",
     "run_start",
     "run_went_on",
+    "set_big_picture_text",
     "start_figure_over",
     "swapper_pairs",
     "toy_create",
