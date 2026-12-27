@@ -41,7 +41,7 @@ export function aboutStartingOver(game: Game): string {
   const does = t("Clears the game's saves, so it begins as new. Omoio copies them first, so you can put them back.");
   // Pokémon X and Y keep some of it in one place (azahar/saves.rs).
   if (game.console === "n3ds") return `${does} ${t("What it shares with another of your games stays.")}`;
-  return game.features.portal ? `${does} ${t("Your Skylanders keep their levels and gold.")}` : does;
+  return game.toy === "skylanders" ? `${does} ${t("Your Skylanders keep their levels and gold.")}` : does;
 }
 
 /// Why Omoio took this copy by itself, if it did, or where it came from.

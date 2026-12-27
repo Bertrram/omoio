@@ -17,7 +17,7 @@ import { watchForHeldUp } from "../src/components/heldUpSheet";
 import { importDropped, importing, openImportSheet } from "../src/components/importSheet";
 import { startUpdateChecks, updateControls } from "../src/components/omoioUpdate";
 import { watchForRealPortal } from "../src/components/realPortal";
-import { openSaves } from "../src/components/savesSheet";
+import { aboutStartingOver, openSaves } from "../src/components/savesSheet";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPacks } from "../src/components/packsSheet";
 import { renderPlayingBar } from "../src/components/playingBar";
@@ -1414,6 +1414,12 @@ test("A game's saves are cleared only on the second press, and only when there a
   check(called.filter((each) => each === "start_saves_over").length === 1, "asked for once");
   check(sheet.textContent!.includes("Put it back"), "the copy is there to put back");
   check(![...sheet.querySelectorAll("button")].some((each) => each.textContent === "Start over"), "nothing left to clear");
+});
+
+test("Only a Skylanders game speaks of Skylanders when it starts over", async () => {
+  const portal = { ...OWNED, features: { ...OWNED.features, portal: true } };
+  check(!aboutStartingOver({ ...portal, toy: null }).includes("Skylanders"), "another game on an emulator with a portal");
+  check(aboutStartingOver({ ...portal, toy: "skylanders" }).includes("Skylanders"), "a Skylanders game");
 });
 
 test("Big Picture asks before it clears a game's saves", async () => {
