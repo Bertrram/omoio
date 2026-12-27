@@ -1168,6 +1168,13 @@ function artless(into: HTMLElement, entry: Entry) {
   else emblem(into, entry.element, entry.kind);
 }
 
+/// Whether a picture is one of Trap Team's own, a square portrait that can
+/// fill its tile. Every other game cuts its figures out or draws them on a
+/// disc, which has to be shown whole.
+function portrait(source: string): boolean {
+  return game === "trapteam" && pictures !== null && source.startsWith(convertFileSrc(pictures.folder));
+}
+
 /// The picture spot at the top of a tile, with its corner badge: the
 /// figure's own picture from the game when Omoio has it, its element's
 /// icon when not. A swapper is its bottom with a top laid over it: its
@@ -1182,6 +1189,7 @@ function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
     ? [entry.swap.bottom, pickedTop?.top ?? entry.swap.top].map((half) => pictureOf(half.id, half.variant))
     : [pictureOf(entry.offer?.id ?? entry.figure?.id, entry.offer?.variant ?? entry.figure?.variant)];
   if (sources.every((source) => source)) {
+    if (sources.every((source) => portrait(source!))) spot.classList.add("portrait");
     for (const source of sources) {
       const drawn = image(source!);
       if (half && !entry.swap) centreHalf(drawn, half);
@@ -1487,7 +1495,7 @@ function renderTabs(): HTMLElement {
   if (searching) return renderSearch();
   const nav = node("div", "portal-nav");
   const bar = node("div", "portal-tabs");
-  bar.onscroll = fadeTabs;
+  bar.onscroll = trimTabs;
   bar.setAttribute("role", "tablist");
   tabs.forEach((each, index) => {
     const button = node("button", index === tab ? "portal-tab sel" : "portal-tab");
@@ -2471,13 +2479,30 @@ function renderUnavailable(note: string) {
   root.replaceChildren(panel);
 }
 
-/// Fades the ends of the tab bar with more tabs past them. The search has
-/// its field in the bar's place.
-function fadeTabs() {
+/// Shows whole tabs only: one that is partly past an end of the bar is left
+/// out until the bar moves.
+function trimTabs() {
   const bar = root.querySelector<HTMLElement>(".portal-tabs");
   if (!bar) return;
-  bar.classList.toggle("more-before", bar.scrollLeft > 1);
-  bar.classList.toggle("more-after", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1);
+  const { left, right } = bar.getBoundingClientRect();
+  for (const button of bar.children) {
+    const at = button.getBoundingClientRect();
+    button.classList.toggle("cut", at.left < left - 1 || at.right > right + 1);
+  }
+}
+
+/// Moves the tab bar so the tab picked is in it and a tab starts at its left
+/// end. The search has its field in the bar's place.
+function placeTabs() {
+  const bar = root.querySelector<HTMLElement>(".portal-tabs");
+  if (!bar) return;
+  const starts = ([...bar.children] as HTMLElement[]).map((button) => button.offsetLeft - bar.offsetLeft);
+  // Room after the last tab, so a tab starts there at the far end as well.
+  const furthest = starts.find((start) => start >= bar.scrollWidth - bar.clientWidth - 1) ?? 0;
+  bar.style.paddingRight = `${Math.max(0, furthest + bar.clientWidth - bar.scrollWidth)}px`;
+  bar.querySelector(".sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  bar.scrollLeft = starts.find((start) => start >= bar.scrollLeft - 1) ?? 0;
+  trimTabs();
 }
 
 /// Draws the whole menu again, keeping where the grid and tabs were
@@ -2515,8 +2540,7 @@ function render() {
   panel
     .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel, .modes-choice.sel")
     ?.scrollIntoView({ block: "nearest" });
-  panel.querySelector(".portal-tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  fadeTabs();
+  placeTabs();
   drawHold();
   attachAsk(root);
   attachRename(root);

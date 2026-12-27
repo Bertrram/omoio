@@ -83,7 +83,7 @@
 
 .modes-choice.sel {
   background: var(--raise2);
-  border-color: var(--brand);
+  border-color: var(--ink);
 }
 
 .modes-choice-mark {
