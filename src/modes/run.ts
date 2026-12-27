@@ -5,7 +5,7 @@ import { MOVES, named, opener, type Hint } from "../menu/input";
 import { notify, problem } from "../menu/notices";
 import { act, inTurn } from "../menu/turns";
 import { startDraw } from "./draw";
-import { does, duration, elementLine, face, here, host, layers, LOCK, MOON, shape, slotsOf, take } from "./host";
+import { does, duration, elementLine, face, here, host, layers, LOCK, MOON, shape, slotsOf, take, type Pick } from "./host";
 import { RULES } from "./names";
 import { showFall } from "./fall";
 import { openPack } from "./pack";
@@ -230,17 +230,22 @@ export function madeWay(gone: string[]): string | null {
 
 /// Puts a Skylander of the run on. With one player whoever is on comes off
 /// for it, a guest too; two players have two on, a friend's own among them,
-/// and a third asks which it replaces.
-export async function putOn(one: RunMember): Promise<boolean> {
+/// and a third asks which it replaces. `picked` is the version to put on, such
+/// as its second series, and takes the place of another version of it.
+export async function putOn(one: RunMember, picked: Pick[] = []): Promise<boolean> {
   const picture = layers(one);
-  if (slotsOf(one.id).length > 0) {
-    notify({ kind: "done", title: t("{name} is already on the portal", { name: one.name }), picture });
+  const versions = picked.map((pick) => host.characterOf(pick));
+  const name = versions.length === 1 ? versions[0].name : one.name;
+  const there = slotsOf(one.id).map((slot) => host.names()[slot]);
+  if (there.length > 0 && versions.every((version) => there.includes(version.name))) {
+    notify({ kind: "done", title: t("{name} is already on the portal", { name }), picture });
     return true;
   }
   if (one.state !== "ready") {
     notify({ kind: "info", title: t("{name} can't go on now", { name: one.name }), detail: (one.words ? saidAs(one.words, "run") : undefined), picture });
     return false;
   }
+  if (there.length > 0 && !(await takeOff(one))) return false;
   const players = await playersFor(one.name);
   if (players === null) return false;
   const run = here.run!;
@@ -258,11 +263,11 @@ export async function putOn(one: RunMember): Promise<boolean> {
   } else for (const each of leaving) if (!(await takeOff(each))) return false;
   const seat = one.seat ?? Math.min(1, on.length - leaving.length);
   if (run.own) {
-    const slots = await host.putSaved(one);
+    const slots = await host.putSaved(one, picked);
     if (!slots) return false;
     take(await runWentOn(run.id, one.id, seat, slots, host.names()));
     const why = madeWay(gone);
-    if (why) notify({ kind: "info", title: t("{name} is on the portal", { name: one.name }), detail: why, picture });
+    if (why) notify({ kind: "info", title: t("{name} is on the portal", { name }), detail: why, picture });
     host.draw();
     return true;
   }
@@ -276,16 +281,16 @@ export async function putOn(one: RunMember): Promise<boolean> {
   const slots = free.slice(0, needs);
   let note: string | null = null;
   const done = await host.change(
-    { kind: "working", title: t("Putting {name} on the portal…", { name: one.name }), picture },
+    { kind: "working", title: t("Putting {name} on the portal…", { name }), picture },
     async () => {
-      const put = await runPutOn(run.id, one.id, seat, slots);
+      const put = await runPutOn(run.id, one.id, seat, slots, versions);
       take(put.here);
       note = put.note;
       return put;
     },
     () => {
       const why = madeWay(gone);
-      return { kind: why ? "info" : "done", title: t("{name} is on the portal", { name: one.name }), detail: [why, note].filter(Boolean).join(" ") || undefined, picture };
+      return { kind: why ? "info" : "done", title: t("{name} is on the portal", { name }), detail: [why, note].filter(Boolean).join(" ") || undefined, picture };
     },
   );
   if (done) {

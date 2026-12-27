@@ -2629,9 +2629,10 @@ export function runDo(run: string, action: RunAction): Promise<Here> {
   return invoke("run_do", { run, action });
 }
 
-/// Puts a run's Skylander on in `slots`, a swapper's halves in two.
-export function runPutOn(run: string, id: number, seat: number, slots: number[]): Promise<{ names: string[]; here: Here; note: string | null }> {
-  return invoke("run_put_on", { run, id, seat, slots });
+/// Puts a run's Skylander on in `slots`, a swapper's halves in two, in the
+/// version `picked`, or the one it was last on in.
+export function runPutOn(run: string, id: number, seat: number, slots: number[], picked: Character[]): Promise<{ names: string[]; here: Here; note: string | null }> {
+  return invoke("run_put_on", { run, id, seat, slots, picked });
 }
 
 /// Puts anything but a Skylander on for a run with new figures, such as a

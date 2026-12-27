@@ -7,7 +7,7 @@ import { notify, problem } from "../menu/notices";
 import { act } from "../menu/turns";
 import { enterCode } from "./code";
 import { duelRow, duelWaits, loadDuel, showDuel } from "./duel";
-import { does, duration, forgetFaces, here, host, reload, shape, take, turnTo } from "./host";
+import { does, duration, forgetFaces, here, host, reload, shape, take, turnTo, type Pick } from "./host";
 import { GAME_NAMES, MODES } from "./names";
 import { openPack } from "./pack";
 import { showResult } from "./result";
@@ -225,15 +225,15 @@ export function locked(id: number, kind: FigureKind | null | undefined, follows:
 }
 
 /// Told of a figure picked in another tab before it goes on. The run's own
-/// Skylander goes on as the run has it, one outside it only as a guest, and
+/// Skylander goes on in the version `picked`, one outside it only as a guest, and
 /// only with a second press of `place`. `true` when that is done here,
 /// `false` for the menu to go on as usual.
-export async function claims(ids: number[], kind: FigureKind | null | undefined, name: string, place = "South"): Promise<boolean> {
+export async function claims(ids: number[], kind: FigureKind | null | undefined, name: string, place = "South", picked: Pick[] = []): Promise<boolean> {
   const run = here.run;
   if (!run || run.ended || !LOCKED.includes(kind)) return false;
   const one = run.members.find((each) => ids.some((id) => each.versions.includes(id)) && (each.bottom === null || ids.includes(each.bottom)));
   if (one?.state === "ready") {
-    if (await putOn(one)) host.tellJoining();
+    if (await putOn(one, picked)) host.tellJoining();
     return true;
   }
   // Someone who is out or resting is no guest. One met before in a Surprise

@@ -15,6 +15,7 @@
 
 pub mod address;
 pub mod code;
+pub mod in_hand;
 pub mod meet;
 pub mod packet;
 pub mod pad;

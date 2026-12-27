@@ -36,6 +36,7 @@ import {
   swapperPairs,
   villains as listVillains,
   type BattleClass,
+  type Character,
   type Casing,
   type Edition,
   type Figure,
@@ -66,7 +67,7 @@ import { getPicturesLine } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { matches } from "./menu/search";
 import { act, acting, inTurn } from "./menu/turns";
-import { lockBadge } from "./modes/host";
+import { lockBadge, type Pick } from "./modes/host";
 import * as modes from "./modes/modes";
 import { list, parts, plural, searchWords, t } from "./language";
 
@@ -554,6 +555,11 @@ function savedFor(offer: Offer): Figure | undefined {
 function offerOf(figure: Figure): Offer | undefined {
   const same = offers.filter((offer) => offer.id === figure.id);
   return same.find((offer) => offer.variant === figure.variant) ?? (figure.plain ? same.find((offer) => offer.plain) : undefined);
+}
+
+/// What a picked figure is made from, by the name the portal shows it under.
+function characterOf({ id, name, figure, offer }: Pick): Character {
+  return offer ?? (figure && offerOf(figure)) ?? { name, id, variant: figure?.variant ?? 0 };
 }
 
 /// The slot holding what a tile stands for, or -1: its saved figure's file
@@ -2301,15 +2307,6 @@ function renderSensei(entry: Entry | undefined): HTMLElement {
   return card;
 }
 
-/// One of a SuperCharger and its vehicle: the character, and its saved
-/// figure when there is one, otherwise what the emulator makes it from.
-interface Pick {
-  id: number;
-  name: string;
-  figure?: Figure;
-  offer?: Offer;
-}
-
 /// The figure to put on for a character: its saved figure when there is
 /// one, the one used last first, otherwise the emulator's plain version.
 function pickFor(id: number): Pick | null {
@@ -2743,7 +2740,7 @@ async function takeOff() {
 async function putOn(name: string, figure: Figure | undefined, offer: Offer | undefined, another = false): Promise<boolean> {
   const kind = offer?.kind ?? figure?.kind;
   const id = offer?.id ?? figure?.id;
-  const own = id != null && modes.bringsOwn(id) ? (offer ?? (figure && offerOf(figure)) ?? { name, id, variant: figure?.variant ?? 0 }) : null;
+  const own = id != null && modes.bringsOwn(id) ? characterOf({ id, name, figure, offer }) : null;
   const there = own ? onPortal.findIndex((held, slot) => held === own.name && modes.holds(slot)) : -1;
   if (there >= 0) {
     already(there);
@@ -2898,7 +2895,9 @@ function addWhy(why: string | null) {
 /// player says who makes way, if anyone.
 async function putSwapper(top: Offer, bottom: Offer, together = false) {
   if (!(await portalKnown())) return;
-  if (await modes.claims([top.id, bottom.id], top.kind, baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : `${baseName(top.name)} on ${baseName(bottom.name)}`)) return;
+  const called = baseName(top.name) === baseName(bottom.name) ? baseName(top.name) : `${baseName(top.name)} on ${baseName(bottom.name)}`;
+  const picked = [top, bottom].map((half) => ({ id: half.id, name: half.name, figure: savedFor(half), offer: half }));
+  if (await modes.claims([top.id, bottom.id], top.kind, called, "South", picked)) return;
   const wanted = [top, bottom];
   const swappers = playing().filter(({ slots }) => slots.some(halfIn));
   const has = (slots: number[], half: Offer) => slots.some((slot) => onPortal[slot] === half.name);
@@ -3181,7 +3180,10 @@ async function choose() {
   const id = entry.offer?.id ?? entry.figure?.id;
   const vehicle = (entry.offer?.kind ?? entry.figure?.kind) === "vehicle";
   const leaving = vehicle ? vehiclesOn().map((each) => calledIn(each.slot)) : [];
-  if (id != null && !follows(classOf(entry)) && (await modes.claims([id], entry.kind, entry.name))) return;
+  if (id != null && !follows(classOf(entry))) {
+    const picked = { id, name: entry.name, figure: entry.figure, offer: entry.offer };
+    if (await modes.claims([id], entry.kind, entry.name, "South", [picked])) return;
+  }
   const kept = new Set(mine.map((figure) => figure.path));
   const half = (entry.offer ?? (entry.figure && offerOf(entry.figure)))?.half;
   const done = half ? await putHalf(entry, half) : await putOn(entry.name, entry.figure, entry.offer);
@@ -3734,15 +3736,15 @@ async function clearPortal(everything: boolean): Promise<boolean> {
   return true;
 }
 
-/// Puts the player's own figures of a run's Skylander on, whichever version
-/// of it they have, or has the plain one made as from any other tab. Gives
-/// the slots they are in.
-async function putSaved(one: RunMember): Promise<number[] | null> {
+/// Puts the player's own figures of a run's Skylander on, those `picked`,
+/// otherwise whichever version of it they have, or has the plain one made as
+/// from any other tab. Gives the slots they are in.
+async function putSaved(one: RunMember, picked: Pick[]): Promise<number[] | null> {
   if (!(await portalKnown())) return null;
   const slots: number[] = [];
   for (const ids of one.bottom === null ? [one.versions] : [[one.id], [one.bottom]]) {
     const picks = ids.map(pickFor);
-    const pick = picks.find((each) => each?.figure) ?? picks.find(Boolean);
+    const pick = picked.find((each) => ids.includes(each.id)) ?? picks.find((each) => each?.figure) ?? picks.find(Boolean);
     if (!pick) {
       notify({ kind: "problem", title: t("{name} can't be made in this game", { name: one.name }) });
       return null;
@@ -3773,6 +3775,7 @@ modes.borrow({
   },
   portalKnown,
   putSaved,
+  characterOf,
   tellJoining,
   emblem,
   drawing: (element) => drawing(element, null),

@@ -486,6 +486,7 @@ pub async fn run_start(app: AppHandle, setup: Setup, picks: Picks, own: bool, gu
             seconds: 0,
             kept: false,
             steps: Vec::new(),
+            versions: Vec::new(),
         };
         let title_id = playing.title_id.clone();
         let run = runs::start(run, PlayedIn { title_id: playing.title_id, title: playing.title, game }, at)?;
@@ -584,6 +585,42 @@ fn figure_file(folder: &Path, id: u16) -> PathBuf {
     folder.join("figures").join(format!("{id} {}.sky", figures::file_safe(&figure_name(id))))
 }
 
+/// A figure of a run's that isn't a plain Skylander, by both its numbers.
+fn character_file(folder: &Path, character: &Character) -> PathBuf {
+    let Character { id, variant, name } = character;
+    folder.join("figures").join(format!("{id} {variant:04x} {}.sky", figures::file_safe(name)))
+}
+
+/// The file of a version of `of` (`runs::version`). The plain one's is the
+/// same whichever emulator made it.
+fn version_file(folder: &Path, of: u16, version: Option<&Character>) -> PathBuf {
+    version.map_or_else(|| figure_file(folder, of), |figure| character_file(folder, figure))
+}
+
+/// A version of `of` ready to go on (`kept_file`).
+fn kept_version(folder: &Path, of: u16, version: Option<&Character>) -> Option<PathBuf> {
+    kept_file(folder, version_file(folder, of, version), version.map_or(of, |figure| figure.id))
+}
+
+/// The version of `of` among the figures the player `picked`, `None` inside
+/// for the plain one, and `None` when they picked none that `game` reads.
+fn picked_version(folder: &Path, of: u16, picked: &[Character], game: Game) -> Option<Option<Character>> {
+    let fits = |one: &&Character| {
+        roster::family(one.id) == roster::family(of) && half(one.id) == half(of) && figures::reads(game, one.id, one.variant)
+    };
+    let picked = picked.iter().find(fits)?;
+    // A Skylander of which there are only variants, such as a Sensei, has one
+    // of those as its plain figure.
+    let made_so = || kept_figure(folder, of).and_then(|file| variant_of(&file)) == Some(picked.variant);
+    let plain = picked.id == of && (figures::is_plain(of, picked.variant) || made_so());
+    Some((!plain).then(|| picked.clone()))
+}
+
+fn variant_of(file: &Path) -> Option<u16> {
+    let bytes = std::fs::read(file).ok()?;
+    <[u8; figure_data::SIZE]>::try_from(bytes).ok().map(|figure| figure_data::variant(&figure))
+}
+
 /// Whether a file is still a figure of `id`, as the emulator wrote it.
 fn is_whole(file: &Path, id: u16) -> bool {
     std::fs::read(file)
@@ -635,9 +672,11 @@ fn character(app: &AppHandle, backend: &dyn EmulatorBackend, pid: u32, id: u16) 
         .ok_or_else(|| format!("{} can't make {}.", backend.name(), roster::name(id)))
 }
 
-/// Puts a run's Skylander on (`put_file`), the emulator's plain figure of it.
-fn put_figure(app: &AppHandle, folder: &Path, id: u16, slot: usize) -> Result<(Vec<String>, bool), String> {
-    put_file(app, folder, figure_file(folder, id), id, slot, |backend, pid| character(app, backend, pid, id))
+/// Puts a run's Skylander on (`put_file`), in the version the run has.
+fn put_figure(app: &AppHandle, folder: &Path, of: u16, version: Option<&Character>, slot: usize) -> Result<(Vec<String>, bool), String> {
+    let file = version_file(folder, of, version);
+    let id = version.map_or(of, |figure| figure.id);
+    put_file(app, folder, file, id, slot, |backend, pid| version.map_or_else(|| character(app, backend, pid, of), |figure| Ok(figure.clone())))
 }
 
 /// Puts a run's figure on, or has the emulator make `character` there.
@@ -714,9 +753,10 @@ pub struct PutOn {
     note: Option<String>,
 }
 
-/// Puts a run's Skylander on in `slots`, a swapper's two halves in two.
+/// Puts a run's Skylander on in `slots`, a swapper's two halves in two. The
+/// figures `picked` say in which version, and with none it is the last one.
 #[tauri::command]
-pub async fn run_put_on(app: AppHandle, run: String, id: u16, seat: u8, slots: Vec<usize>) -> Result<PutOn, String> {
+pub async fn run_put_on(app: AppHandle, run: String, id: u16, seat: u8, slots: Vec<usize>, picked: Vec<Character>) -> Result<PutOn, String> {
     let handle = app.clone();
     let done = after_a_swap(move || {
         let runs = dir(&app)?;
@@ -733,12 +773,19 @@ pub async fn run_put_on(app: AppHandle, run: String, id: u16, seat: u8, slots: V
         if ids.len() != slots.len() {
             return Err("The portal is full. Take a figure off first.".to_string());
         }
-        let played = read.steps.iter().any(|step| matches!(step.did, runs::Did::On { id: on, .. } if on == id));
+        let game = playing(&app)?.1;
+        let versions: Vec<(u16, Option<Character>)> = ids
+            .iter()
+            .map(|&of| (of, picked_version(&folder, of, &picked, game).unwrap_or_else(|| runs::version(&read, of, game).cloned())))
+            .collect();
         let mut names = Vec::new();
-        let mut made = false;
-        for (at, (&figure, &slot)) in ids.iter().zip(&slots).enumerate() {
-            match put_figure(&app, &folder, figure, slot) {
-                Ok((now, new)) => (names, made) = (now, made || new),
+        let mut made_again = false;
+        for (at, ((of, version), &slot)) in versions.iter().zip(&slots).enumerate() {
+            match put_figure(&app, &folder, *of, version.as_ref(), slot) {
+                Ok((now, new)) => {
+                    names = now;
+                    made_again |= new && runs::had_on(&read, id, *of, version.as_ref());
+                }
                 Err(why) => {
                     // Half a swapper is nobody.
                     let (backend, pid) = running_emulator(&app)?;
@@ -749,9 +796,14 @@ pub async fn run_put_on(app: AppHandle, run: String, id: u16, seat: u8, slots: V
                 }
             }
         }
-        change(&runs, &run, |run| Ok(runs::act(run, Action::On { id, seat }, now())?))?;
+        change(&runs, &run, |run| {
+            for (of, version) in versions {
+                runs::goes_on_as(run, id, of, version);
+            }
+            Ok(runs::act(run, Action::On { id, seat }, now())?)
+        })?;
         remember(id, &slots, &names);
-        let note = (made && played).then(|| format!("{} starts again at level 1. Its figure's file was gone.", member.name()));
+        let note = made_again.then(|| format!("{} starts again at level 1. Its figure's file was gone.", member.name()));
         Ok(PutOn { names: portal_lock::as_shown(names), here: here(&app)?, note })
     })
     .await;
@@ -770,8 +822,8 @@ pub async fn run_put_other(app: AppHandle, run: String, character: Character, sl
         let runs = dir(&app)?;
         let folder = run_dir(&runs, &run)?;
         read(&runs, &run)?;
-        let Character { id, variant, .. } = character;
-        let file = folder.join("figures").join(format!("{id} {variant:04x} {}.sky", figures::file_safe(&character.name)));
+        let id = character.id;
+        let file = character_file(&folder, &character);
         let (names, _) = put_file(&app, &folder, file, id, slot, |_, _| Ok(character))?;
         remember(id, &[slot], &names);
         Ok(PutOn { names: portal_lock::as_shown(names), here: here(&app)?, note: None })
@@ -838,22 +890,20 @@ pub async fn run_keep(app: AppHandle, run: String) -> Result<usize, String> {
             if run.own || run.kept {
                 return Err("These Skylanders are among your saved ones already.".to_string());
             }
-            for id in played_with(run) {
-                let Some(file) = kept_figure(&folder, id) else {
-                    if is_held(&figure_file(&folder, id)) {
+            let played: &Run = run;
+            for (of, version) in played_with(played).into_iter().flat_map(|of| runs::versions_played(played, of).into_iter().map(move |version| (of, version))) {
+                let Some(file) = kept_version(&folder, of, version) else {
+                    if is_held(&version_file(&folder, of, version)) {
                         return Err("Take the Skylanders off the portal first, then keep them.".to_string());
                     }
                     continue;
                 };
                 crate::duel_loans::turn_away(&file)?;
-                let name = figure_name(id);
+                let (id, name) = version.map_or_else(|| (of, figure_name(of)), |figure| (figure.id, figure.name.clone()));
                 let copy = portal_menu::new_figure(&app, &name)?;
                 copies.push(copy.clone());
                 std::fs::copy(&file, &copy).map_err(|_| "Couldn't copy the figures. Check that the drive has room.".to_string())?;
-                let variant = std::fs::read(&copy)
-                    .ok()
-                    .and_then(|bytes| <[u8; figure_data::SIZE]>::try_from(bytes).ok())
-                    .map_or(0, |figure| figure_data::variant(&figure));
+                let variant = variant_of(&copy).unwrap_or(0);
                 portal_menu::made(&app, &copy, &Character { name, id, variant });
             }
             run.kept = !copies.is_empty();
@@ -1108,13 +1158,18 @@ fn bring_someone_new(app: &AppHandle, runs: &Path, title_id: &str, pid: u32) -> 
         }
         let run = read(runs, &run.id)?;
         let whole = |one: &draws::Drawn| one.bottom.is_none();
-        let made = |one: &draws::Drawn| whole(one) && kept_figure(&folder, one.id).is_some();
+        let game = playing(app)?.1;
+        let version = |id: u16| runs::version(&run, id, game);
+        let made = |one: &draws::Drawn| whole(one) && kept_version(&folder, one.id, version(one.id)).is_some();
         // The next one drawn, where it can be made unseen, else one that is
         // made already.
         let mut next = runs::next_for(&run, old.member.seat, whole);
-        if let Some(wanted) = next.filter(|next| kept_figure(&folder, next.id).is_none()) {
-            let character = character(app, backend, pid, wanted.id)?;
-            if !backend.portal_make(pid, &character, &new_file(&folder, wanted.id)?)? {
+        if let Some(wanted) = next.filter(|next| kept_version(&folder, next.id, version(next.id)).is_none()) {
+            let picked = version(wanted.id);
+            let character = picked.map_or_else(|| character(app, backend, pid, wanted.id), |figure| Ok(figure.clone()))?;
+            let file = version_file(&folder, wanted.id, picked);
+            make_room(&folder, &file)?;
+            if !backend.portal_make(pid, &character, &file)? {
                 next = runs::next_for(&run, old.member.seat, made);
             }
         }
@@ -1129,7 +1184,7 @@ fn bring_someone_new(app: &AppHandle, runs: &Path, title_id: &str, pid: u32) -> 
             }
             names?;
         }
-        match put_figure(app, &folder, next.id, slot) {
+        match put_figure(app, &folder, next.id, version(next.id), slot) {
             Ok((names, _)) => {
                 change(runs, &run.id, |run| {
                     let at = now();
@@ -1142,7 +1197,7 @@ fn bring_someone_new(app: &AppHandle, runs: &Path, title_id: &str, pid: u32) -> 
                 remember(next.id, &[slot], &names);
             }
             Err(why) => {
-                let back = old.member.figures().into_iter().zip(&placed).all(|(id, one)| put_figure(app, &folder, id, one.slot).is_ok());
+                let back = old.member.figures().into_iter().zip(&placed).all(|(id, one)| put_figure(app, &folder, id, version(id), one.slot).is_ok());
                 if !back {
                     hold(&PLACED).retain(|one| one.id != old.member.id);
                     change(runs, &run.id, |run| Ok(runs::emptied(run, now())))?;
@@ -1231,6 +1286,7 @@ mod tests {
             seconds: 0,
             kept: false,
             steps: Vec::new(),
+            versions: Vec::new(),
         };
         let game = PlayedIn { title_id: "BLES01689".to_string(), title: "Skylanders Giants".to_string(), game: Game::Giants };
         runs::start(run, game, 0).unwrap()
@@ -1390,6 +1446,44 @@ mod tests {
         let made = new_file(&folder.0, 9).unwrap();
         assert!(!made.exists());
         assert_eq!(portal_menu::copies_in(&folder.0.join("Backups").join("9 Eruptor.sky")).len(), 1);
+    }
+
+    fn figure_of(id: u16, variant: u16) -> Vec<u8> {
+        let mut bytes = figure(id);
+        bytes[0x1C..0x1E].copy_from_slice(&variant.to_le_bytes());
+        let number = figure_data::crc16(&bytes[..0x1E]).to_le_bytes();
+        bytes[0x1E..0x20].copy_from_slice(&number);
+        bytes
+    }
+
+    #[test]
+    fn a_picked_series_has_a_figure_of_its_own_and_the_plain_one_keeps_its_file() {
+        let folder = Folder::new("series");
+        let character = |name: &str, id, variant| Character { name: name.to_string(), id, variant };
+        let series_2 = character("Series 2 Spyro", 16, 0x1801);
+        let version = |of, picked: &[Character], game| picked_version(&folder.0, of, picked, game);
+        assert_eq!(version(16, &[], Game::Giants), None, "nothing picked");
+        assert_eq!(version(16, &[character("Spyro", 16, 0)], Game::Giants), Some(None));
+        assert_eq!(version(16, &[series_2.clone()], Game::Giants), Some(Some(series_2.clone())));
+        assert_eq!(version(16, &[series_2.clone()], Game::Spyro), None, "a game that doesn't read it");
+        assert_eq!(version(9, &[series_2.clone()], Game::Giants), None, "another Skylander");
+        // A rerelease with an id of its own is a version of the same one.
+        let legendary = character("Legendary Bash", 404, 0);
+        assert_eq!(version(4, &[legendary.clone()], Game::Giants), Some(Some(legendary)));
+        // Each half of a swapper is picked by itself.
+        let halves = [character("Fire Kraken (Top)", 2005, 0x2000), character("Jade Fire Kraken (Bottom)", 1005, 0x2402)];
+        assert_eq!(version(2005, &halves, Game::SwapForce), Some(None));
+        assert_eq!(version(1005, &halves, Game::SwapForce), Some(Some(halves[1].clone())));
+
+        assert_eq!(version_file(&folder.0, 16, None), figure_file(&folder.0, 16));
+        assert_eq!(version_file(&folder.0, 16, Some(&series_2)).file_name().unwrap(), "16 1801 Series 2 Spyro.sky");
+        // A Sensei the run has already goes on as that figure, not a new one.
+        let sensei = character("King Pen", 601, 0x5000);
+        assert_eq!(version(601, &[sensei.clone()], Game::Imaginators), Some(Some(sensei.clone())));
+        let file = figure_file(&folder.0, 601);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, figure_of(601, 0x5000)).unwrap();
+        assert_eq!(version(601, &[sensei], Game::Imaginators), Some(None));
     }
 
     #[test]

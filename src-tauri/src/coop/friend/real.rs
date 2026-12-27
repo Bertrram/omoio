@@ -10,6 +10,7 @@ use crate::coop::{hold, publish, relay, tries_a_pad, visit_in_front, Coop, Opene
 use crate::core::console::Console;
 use crate::core::coop::address::NoWay;
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Reply};
+use crate::core::coop::in_hand::InHand;
 use crate::core::coop::state::{Can, CoopState, Problem, ToPage};
 use crate::core::coop::stopped::FriendStopped;
 use crate::core::coop::packet::What;
@@ -347,12 +348,21 @@ impl Hands {
 }
 
 /// Player 1 as a game of this player's own would start, when that player is
-/// here.
-pub(in crate::coop) fn player(app: &AppHandle) -> Option<Player> {
+/// here, and every other pad here in its player's layout (`InHand`).
+fn players(app: &AppHandle) -> (Option<Player>, Vec<Player>) {
     let connected = crate::pads::connected();
-    let player = controllers::about_to_play(app, "").into_iter().next()?;
+    let players = controllers::about_to_play(app, "");
     let here = |pad: &Pad| pad.is_keyboard() || connected.iter().any(|other| other.device == pad.device);
-    here(&player.pad).then_some(player)
+    let own = players.first().filter(|player| here(&player.pad)).cloned();
+    let is_own = |pad: &Pad| own.as_ref().is_some_and(|own| own.pad.device == pad.device);
+    let laid_out = |pad: Pad| players.iter().find(|player| player.pad.device == pad.device).cloned().unwrap_or_else(|| Player::on(pad));
+    let others = crate::pads::to_press().into_iter().filter(|pad| !is_own(pad)).map(laid_out).collect();
+    (own, others)
+}
+
+/// Player 1 alone, before there is a game to press anything in.
+pub(in crate::coop) fn player(app: &AppHandle) -> Option<Player> {
+    players(app).0
 }
 
 /// Tells the page how this player's pad is, until told to stop, and calls
@@ -363,6 +373,8 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: imp
     let mut hands = Hands::None;
     let (mut holds, mut opener): (Option<Player>, String) = (None, String::new());
     let mut looked: Option<Instant> = None;
+    let (mut own, mut others, mut in_hand) = (None, Vec::new(), InHand::default());
+    let mut button = String::new();
     let (mut told, mut told_at) = (PadState::rest(), Instant::now());
     let (mut last, mut was, mut number) = (Instant::now(), false, 0u32);
     let mut keys = crate::portal_menu::MenuKeys::default();
@@ -372,12 +384,24 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: imp
     #[cfg(debug_assertions)]
     let mut script = crate::coop::scripted::Played::as_own_pad();
     while !stop.load(Ordering::Relaxed) {
+        let first = looked.is_none();
         if looked.is_none_or(|looked| looked.elapsed() >= LOOK_UP_EVERY) {
-            let (now, button) = (player(app), crate::portal_menu::button(app));
-            if looked.is_none() || now != holds || button != opener {
-                let family = now.as_ref().map(|player| player.pad.family.clone());
-                let _ = page.send(ToPage::Hands { family, opener: button.clone() });
-            }
+            (own, others) = players(app);
+            button = crate::portal_menu::button(app);
+            looked = Some(Instant::now());
+        }
+        // Not asked of the window itself: that waits for the main thread,
+        // which may be waiting for this one to end (`close_window`).
+        let visits = visit_in_front(app);
+        let in_front = visits || (tries_a_pad(app) && overlay::front_belongs_to(&[std::process::id()]));
+        if in_front {
+            in_hand.hear(own.as_ref(), &others, |player| crate::pads::state_in_front(player).is_some_and(|state| state.is_pressed()));
+        }
+        let now = in_hand.holds(own.as_ref(), &others);
+        if first || now != holds.as_ref() || button != opener {
+            let now = now.cloned();
+            let family = now.as_ref().map(|player| player.pad.family.clone());
+            let _ = page.send(ToPage::Hands { family, opener: button.clone() });
             if now != holds {
                 let with = now.as_ref().map_or("nothing", |player| player.pad.name.as_str());
                 crate::omoio_log::line(&format!("a friend's game: this player has {with}"));
@@ -386,13 +410,8 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: imp
                 hands = now.clone().map_or(Hands::None, Hands::of);
                 holds = now;
             }
-            opener = button;
-            looked = Some(Instant::now());
+            opener = button.clone();
         }
-        // Not asked of the window itself: that waits for the main thread,
-        // which may be waiting for this one to end (`close_window`).
-        let visits = visit_in_front(app);
-        let in_front = visits || (tries_a_pad(app) && overlay::front_belongs_to(&[std::process::id()]));
 
         let held = holds.as_ref().and_then(|player| crate::pads::held(&player.pad.device)).is_some_and(|held| held.contains(&opener.as_str()));
         // Asked every time, so a press for another program is used up.
