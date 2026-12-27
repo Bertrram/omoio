@@ -23,14 +23,17 @@ import {
   type ToyOffer,
 } from "./api";
 import { lines } from "./components/icons";
+import { asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
 import { node, svg } from "./menu/dom";
-import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtons, skipHeld, type Hint, type Move } from "./menu/input";
+import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtons, skipHeld, VIEW, type Hint, type Move } from "./menu/input";
 import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/invite";
 import { notice, notify, problem, type Notice } from "./menu/notices";
 import { placeholderArt } from "./components/art";
 import { drawPiece, getPicturesLine, pictureOf, readPictures } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
+import { columns, mostColumns } from "./menu/text";
 import { act, acting, inTurn } from "./menu/turns";
+import { openView, VIEW_WORDS } from "./menu/view";
 import { capital, t } from "./language";
 
 /// The LEGO Dimensions Toy Pad menu, drawn by Omoio over the running game in
@@ -54,7 +57,7 @@ import { capital, t } from "./language";
 /// game's (src/menu/pictures.ts).
 
 /// How many tiles sit side by side, which is also how far up or down moves.
-const COLUMNS = 4;
+mostColumns(4);
 
 type Piece = "minifigure" | "vehicle" | "blank_tag";
 
@@ -352,7 +355,7 @@ function selected(): Entry | undefined {
 function rowSizes(): number[] {
   return groups.flatMap((each) => {
     const sizes: number[] = [];
-    for (let first = 0; first < each.entries.length; first += COLUMNS) sizes.push(Math.min(COLUMNS, each.entries.length - first));
+    for (let first = 0; first < each.entries.length; first += columns) sizes.push(Math.min(columns, each.entries.length - first));
     return sizes;
   });
 }
@@ -846,7 +849,7 @@ function renderFoot(): HTMLElement {
   if (entry) hints.push(["South", t("Put on")]);
   if (places[place]) hints.push(["North", t("Move")], ["West", t("Take off")]);
   if (deletable(entry)) hints.push(["Start", t("Rename")], [HOLD, t("Hold to delete")]);
-  hints.push(...inviteHint());
+  hints.push(...inviteHint(), [VIEW, VIEW_WORDS, () => press(VIEW)]);
   hints.push(["East", t("Close")]);
   foot.append(hintRow(hints, true));
   return foot;
@@ -883,6 +886,7 @@ function render() {
   panel.querySelector<HTMLElement>(".toy-list")!.scrollTop = scrolled;
   if (!lifted) panel.querySelector(".portal-item.sel")?.scrollIntoView({ block: "nearest" });
   paintLights();
+  attachAsk(root);
   attachRename(root);
   drawHold();
 }
@@ -1195,11 +1199,13 @@ function press(input: string) {
     if (input === "East") void closePortalMenu();
     return;
   }
+  if (questionUp()) return pressAsk(input);
   if (renaming()) return pressRename(input);
   if (input === "Back" && !lifted) return openInvite();
   // Anything else pressed lets go of a tag being held to delete it.
   if (holding && input !== "North") stopHold();
   if (lifted) return pressMoving(input);
+  if (input === VIEW) return void openView([], render);
   const move = MOVES[input];
   if (move) return moveList(move);
   if (input === "LB") return showPlace(step(-1));
@@ -1346,7 +1352,7 @@ drive({
     }
   },
   hold() {
-    if (!lifted && deletable(selected())) startHold("key");
+    if (!lifted && !questionUp() && deletable(selected())) startHold("key");
   },
 });
 
@@ -1391,6 +1397,7 @@ void onPortalMenu((state) => {
     shown = false;
     holding = null;
     lifted = null;
+    closeAsk();
     stopRename();
     watchLights(false);
   }

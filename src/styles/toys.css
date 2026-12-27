@@ -5,19 +5,19 @@
    a TV as well as a laptop. */
 
 .toy-panel {
-  --spot-big: clamp(92px, 14.5vh, 140px);
-  --spot-small: clamp(60px, 8.6vh, 84px);
+  --spot-big: clamp(92px, 14.5 * var(--vh), 140px);
+  --spot-small: clamp(60px, 8.6 * var(--vh), 84px);
 }
 
 .toy-game {
-  font-size: 17px;
+  font-size: var(--menu-line);
   color: var(--mute);
 }
 
 /* The base couldn't be read: in the head, until it is, since a notice goes
    by itself and the base would only look empty. */
 .toy-unread {
-  font-size: 16px;
+  font-size: var(--menu-line);
   font-weight: 600;
   color: var(--warn);
 }
@@ -45,7 +45,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   align-content: center;
-  gap: clamp(14px, 3vh, 32px) 8px;
+  gap: clamp(14px, 3 * var(--vh), 32px) 8px;
   padding: 20px 16px;
   overflow: hidden;
   border-right: 1px solid var(--line);
@@ -188,7 +188,7 @@
 }
 
 .toy-spot-label {
-  font-size: 13px;
+  font-size: var(--menu-small);
   color: var(--mute);
 }
 
@@ -197,7 +197,7 @@
 }
 
 .toy-spot-name {
-  font-size: 15px;
+  font-size: var(--menu-line);
   font-weight: 650;
 }
 
@@ -249,13 +249,13 @@
 }
 
 .toy-place-name {
-  font-size: 21px;
+  font-size: var(--menu-head);
   font-weight: 700;
 }
 
 .toy-place-takes {
   margin-top: 2px;
-  font-size: 15px;
+  font-size: var(--menu-line);
   color: var(--mute);
 }
 
@@ -272,7 +272,7 @@
   border-radius: var(--r);
   color: var(--mute);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--menu-small);
   cursor: pointer;
 }
 
@@ -281,7 +281,7 @@
   overflow: hidden;
   margin-right: 4px;
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--menu-line);
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -310,7 +310,7 @@
 
 .toy-group {
   margin: 26px 0 12px;
-  font-size: 17px;
+  font-size: var(--menu-line);
   font-weight: 650;
 }
 
@@ -320,13 +320,12 @@
 
 .toy-group-note {
   margin-left: 10px;
-  font-size: 15px;
+  font-size: var(--menu-line);
   font-weight: 500;
   color: var(--mute);
 }
 
 .toy-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 22px 18px;
 }
 
@@ -361,7 +360,7 @@
    the centre's, half as large again, take six and a half of them, and the
    pads' edges and gaps about 190px. */
 .toypad {
-  --tag: clamp(36px, min(6.8vh, calc((100cqi - 190px) / 6.5)), 76px);
+  --tag: clamp(36px, min(6.8 * var(--vh), calc((100cqi - 190px) / 6.5)), 76px);
   --tag-big: calc(var(--tag) * 1.5);
   container-type: inline-size;
   display: flex;
@@ -552,7 +551,7 @@
 .toypad-spot-name {
   width: 100%;
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--menu-small);
   font-weight: 650;
   text-align: center;
   text-overflow: ellipsis;
@@ -595,7 +594,7 @@
   flex-direction: column;
   align-items: center;
   min-height: 36px;
-  font-size: 13px;
+  font-size: var(--menu-small);
   color: var(--mute);
 }
 
@@ -605,13 +604,13 @@
 
 .toypad-pad-state {
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--menu-note);
 }
 
 .toypad-line {
   max-width: 36em;
   margin: 0;
-  font-size: 15px;
+  font-size: var(--menu-line);
   text-align: center;
   color: var(--mute);
 }
@@ -642,7 +641,7 @@
 /* A line that tells what a group is for, under its heading. */
 .toypad-group-line {
   margin: -6px 0 14px;
-  font-size: 15px;
+  font-size: var(--menu-line);
   color: var(--mute);
 }
 

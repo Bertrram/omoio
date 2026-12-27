@@ -4,7 +4,7 @@
 
 .modes-beside {
   color: var(--mute);
-  font-size: 18px;
+  font-size: var(--menu-name);
 }
 
 .modes-middle {
@@ -40,7 +40,7 @@
 
 .modes-hidden {
   color: var(--mute);
-  font-size: 40px;
+  font-size: calc(40px * var(--menu-text));
 }
 
 /* ---- the tab without a run ---- */
@@ -60,7 +60,7 @@
 
 .modes-column-h {
   color: var(--mute);
-  font-size: 16px;
+  font-size: var(--menu-line);
   font-weight: 600;
 }
 
@@ -107,13 +107,13 @@
 }
 
 .modes-choice-words b {
-  font-size: 20px;
+  font-size: var(--menu-name);
   font-weight: 650;
 }
 
 .modes-choice-words span {
   color: var(--mute);
-  font-size: 16px;
+  font-size: var(--menu-line);
 }
 
 /* ---- the run ---- */
@@ -126,7 +126,7 @@
 
 .modes-count {
   flex: none;
-  font-size: clamp(38px, 5.6vh, 60px);
+  font-size: clamp(38px, 5.6 * var(--vh), 60px);
   font-weight: 700;
   line-height: 1.1;
 }
@@ -134,7 +134,7 @@
 .modes-count small {
   margin-left: 20px;
   color: var(--mute);
-  font-size: clamp(18px, 2.2vh, 24px);
+  font-size: clamp(18px, 2.2 * var(--vh), 24px);
   font-weight: 400;
 }
 
@@ -154,7 +154,7 @@
 .modes-player {
   grid-column: 1 / -1;
   color: var(--mute);
-  font-size: 18px;
+  font-size: var(--menu-name);
   font-weight: 600;
 }
 
@@ -169,7 +169,7 @@
 .modes-state {
   min-height: 20px;
   color: var(--mute);
-  font-size: 16px;
+  font-size: var(--menu-line);
 }
 
 .modes-member.on .modes-state {
@@ -245,13 +245,13 @@
 .modes-acts button,
 .modes-go {
   flex: 1;
-  padding: clamp(12px, 1.9vh, 20px) 12px;
+  padding: clamp(12px, 1.9 * var(--vh), 20px) 12px;
   background: var(--raise);
   border: 2px solid var(--line2);
   border-radius: var(--r);
   color: var(--ink);
   font: inherit;
-  font-size: 20px;
+  font-size: var(--menu-name);
   font-weight: 600;
   cursor: pointer;
 }
@@ -275,7 +275,7 @@
 .modes-rule {
   flex: none;
   margin: 6px 0 0;
-  font-size: 20px;
+  font-size: var(--menu-name);
 }
 
 /* ---- a fall ---- */
@@ -287,8 +287,8 @@
 }
 
 .modes-falling {
-  width: min(460px, 50vh);
-  height: min(460px, 50vh);
+  width: min(460px, 50 * var(--vh));
+  height: min(460px, 50 * var(--vh));
 }
 
 .modes-falling > * {
@@ -305,11 +305,11 @@
 
 .modes-fall-words b {
   color: var(--mute);
-  font-size: clamp(26px, 3.4vh, 36px);
+  font-size: clamp(26px, 3.4 * var(--vh), 36px);
 }
 
 .modes-fall-words span {
-  font-size: clamp(38px, 5.6vh, 60px);
+  font-size: clamp(38px, 5.6 * var(--vh), 60px);
   font-weight: 700;
 }
 
@@ -341,12 +341,12 @@
 .modes-setup .modes-middle {
   justify-content: center;
   gap: 40px;
-  padding-inline: clamp(28px, 7vw, 150px);
+  padding-inline: clamp(28px, 7 * var(--vw), 150px);
 }
 
 .modes-sentence {
   margin: 0;
-  font-size: clamp(26px, 3.2vh, 34px);
+  font-size: clamp(26px, 3.2 * var(--vh), 34px);
   line-height: 1.75;
 }
 
@@ -379,7 +379,7 @@
 .modes-notes p {
   margin: 0 0 6px;
   color: var(--mute);
-  font-size: 18px;
+  font-size: var(--menu-name);
 }
 
 .modes-code .modes-middle {
@@ -397,7 +397,7 @@
   border-radius: var(--r);
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 44px;
+  font-size: calc(44px * var(--menu-text));
   text-align: center;
 }
 
@@ -417,7 +417,7 @@
 
 .modes-letters {
   display: grid;
-  grid-template-columns: repeat(8, clamp(52px, 7.4vh, 76px));
+  grid-template-columns: repeat(8, clamp(52px, 7.4 * var(--vh), 76px));
   gap: 10px;
 }
 
@@ -428,7 +428,7 @@
   border-radius: var(--r);
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 26px;
+  font-size: var(--menu-title);
   cursor: pointer;
 }
 
@@ -440,7 +440,7 @@
 /* ---- the draw ---- */
 
 .modes-draw .modes-middle {
-  --ring: min(680px, 63vh);
+  --ring: min(680px, 63 * var(--vh));
   flex-direction: row;
   align-items: stretch;
   justify-content: center;
@@ -540,7 +540,7 @@
   bottom: 16.5%;
   left: 23%;
   z-index: 1;
-  font-size: clamp(30px, 4.3vh, 46px);
+  font-size: clamp(30px, 4.3 * var(--vh), 46px);
   font-weight: 700;
   line-height: 1.1;
   text-align: center;
@@ -553,13 +553,13 @@
   flex: none;
   grid-auto-rows: minmax(0, 1fr);
   gap: 10px;
-  width: min(400px, 30vw);
+  width: min(400px, 30 * var(--vw));
 }
 
 .modes-list.two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
-  width: min(580px, 42vw);
+  width: min(580px, 42 * var(--vw));
 }
 
 /* One player's column, with whose it is on top. */
@@ -570,7 +570,7 @@
 
 .modes-list > b {
   color: var(--mute);
-  font-size: 18px;
+  font-size: var(--menu-name);
   font-weight: 600;
 }
 
@@ -584,7 +584,7 @@
   border: 2px dashed var(--line2);
   border-radius: var(--r);
   color: var(--mute);
-  font-size: 22px;
+  font-size: var(--menu-head);
 }
 
 .modes-row.filled {
@@ -618,7 +618,7 @@
 .modes-list.two .modes-row {
   gap: 10px;
   padding: 0 8px;
-  font-size: 18px;
+  font-size: var(--menu-name);
 }
 
 /* ---- a pack ---- */
@@ -630,7 +630,7 @@
 
 .modes-cards {
   display: grid;
-  grid-template-columns: repeat(3, min(330px, 38vh));
+  grid-template-columns: repeat(3, min(330px, 38 * var(--vh)));
   gap: 34px;
 }
 
@@ -639,7 +639,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  height: min(500px, 58vh);
+  height: min(500px, 58 * var(--vh));
   padding: 14px 16px 18px;
   background: var(--raise);
   border: 2px solid var(--line2);
@@ -667,11 +667,11 @@
 }
 
 .modes-card .portal-name {
-  font-size: 24px;
+  font-size: var(--menu-head);
 }
 
 .modes-card .portal-kind {
-  font-size: 18px;
+  font-size: var(--menu-name);
 }
 
 /* Large enough to call out from across the room. */
@@ -680,7 +680,7 @@
   top: 12px;
   left: 18px;
   z-index: 1;
-  font-size: 54px;
+  font-size: calc(54px * var(--menu-text));
   font-weight: 800;
   line-height: 1;
   text-shadow: 0 2px 14px rgb(var(--shadow) / 0.9);
@@ -691,7 +691,7 @@
   display: grid;
   place-items: center;
   color: var(--mute);
-  font-size: 150px;
+  font-size: calc(150px * var(--menu-text));
   text-shadow: none;
 }
 

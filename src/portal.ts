@@ -61,12 +61,14 @@ import { chooseCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "./menu/elements";
 import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/invite";
 import { KIND_MARKS } from "./menu/kinds";
-import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, type Hint, type Move } from "./menu/input";
+import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, VIEW, type Hint, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
 import { getPicturesLine } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { matches } from "./menu/search";
+import { columns, mostColumns } from "./menu/text";
 import { act, acting, inTurn } from "./menu/turns";
+import { openView, VIEW_WORDS, type ViewRow } from "./menu/view";
 import { lockBadge, type Pick } from "./modes/host";
 import * as modes from "./modes/modes";
 import { list, parts, plural, searchWords, t } from "./language";
@@ -91,8 +93,11 @@ import { list, parts, plural, searchWords, t } from "./language";
 /// is chosen, and saved. After that the saved figure goes on, so it keeps
 /// what it has earned, and a vehicle the mods bought for it.
 
-/// How many tiles sit side by side, which is also how far up or down moves.
-const COLUMNS = 5;
+/// How many tiles sit side by side, one fewer with larger text (`columns`).
+mostColumns(5);
+
+/// What the sheet of how the menu looks has besides the size of its text.
+const VIEW_ROWS: ViewRow[] = [];
 
 const KINDS: [FigureKind, string][] = [
   ["item", t("Items")],
@@ -2381,6 +2386,7 @@ function renderFoot(): HTMLElement {
   }
   if (moreEntry()) hints.push(["Start", t("More"), () => press("Start")]);
   if (!gettingPacks && !pickedTop && !searching) hints.push(...inviteHint());
+  hints.push([VIEW, VIEW_WORDS, () => press(VIEW)]);
   const closing = !gettingPacks && !pickedTop && !searching;
   hints.push(["East", gettingPacks ? t("Stop") : pickedTop ? t("Back") : searching ? t("Close search") : t("Close")]);
   foot.append(hintRow(hints, closing));
@@ -2529,12 +2535,12 @@ function showTab(index: number) {
 
 function moveGrid(move: Move) {
   const total = tabs[tab]?.entries.length ?? 0;
-  const lastRow = Math.floor((total - 1) / COLUMNS);
-  if (move === "left" && at % COLUMNS > 0) at -= 1;
-  else if (move === "right" && at % COLUMNS < COLUMNS - 1 && at + 1 < total) at += 1;
-  else if (move === "down" && at + COLUMNS < total) at += COLUMNS;
-  else if (move === "down" && Math.floor(at / COLUMNS) < lastRow) at = total - 1;
-  else if (move === "up" && at >= COLUMNS) at -= COLUMNS;
+  const lastRow = Math.floor((total - 1) / columns);
+  if (move === "left" && at % columns > 0) at -= 1;
+  else if (move === "right" && at % columns < columns - 1 && at + 1 < total) at += 1;
+  else if (move === "down" && at + columns < total) at += columns;
+  else if (move === "down" && Math.floor(at / columns) < lastRow) at = total - 1;
+  else if (move === "up" && at >= columns) at -= columns;
   else if (move === "up") upToRow(at);
   render();
 }
@@ -3355,6 +3361,7 @@ function press(input: string) {
   if (questionUp()) return pressAsk(input);
   if (input === "Back" && !gettingPacks && !pickedTop && !searching) return openInvite();
   if (renaming()) return pressRename(input);
+  if (input === VIEW) return void openView(VIEW_ROWS, render);
   const { page } = modes;
   if (page) return page.press(input);
   // Anything else pressed lets go of a figure being held to delete it.

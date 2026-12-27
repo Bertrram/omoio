@@ -150,6 +150,10 @@
   --bp-text: 1;
   --bp-text-large: 1.15;
   --bp-text-larger: 1.3;
+  /* The same three sizes in the menus over a game. */
+  --menu-text: 1;
+  --menu-text-large: 1.2;
+  --menu-text-larger: 1.4;
 
   /* The top bar, the list on the left and a detail on the right. A running
      game's picture starts right under the bar, so CONTENT_TOP in

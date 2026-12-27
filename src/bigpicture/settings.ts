@@ -98,6 +98,7 @@ import { momentText } from "../playTime";
 import { store } from "../state";
 import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit, type Screen, type Section } from "./kit";
 import { padScreen } from "./pad";
+import { TEXT_SIZES } from "../menu/text";
 import { LANGUAGES, language, number, plural, said, t } from "../language";
 
 /// Settings in Big Picture: the ones a controller can change. Anything that
@@ -121,12 +122,6 @@ const MENUS_LABEL: Record<string, string> = {
   "infinity+toypad": t("Base and Toy Pad menus"),
   "skylanders+infinity+toypad": t("Portal, base and Toy Pad menus"),
 };
-
-const TEXT_SIZES: Choice[] = [
-  { value: "standard", label: t("Standard") },
-  { value: "large", label: t("Large") },
-  { value: "larger", label: t("Larger") },
-];
 
 function problem(err: unknown, fallback: string): string {
   return typeof err === "string" ? err : fallback;
