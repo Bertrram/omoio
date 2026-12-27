@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A game crashes, freezes or runs slowly · Omoio</title>
+  <meta name="description" content="The usual causes, the known faults, and how to send a report.">
+  <link rel="canonical" href="https://omoio.app/guides/crashes">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#fbfcff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0f1c" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Omoio">
+  <meta property="og:url" content="https://omoio.app/guides/crashes">
+  <meta property="og:title" content="A game crashes, freezes or runs slowly">
+  <meta property="og:description" content="The usual causes, the known faults, and how to send a report.">
+  <meta property="og:image" content="https://omoio.app/guides/pictures/cover-slow-1600.webp">
+  <meta property="og:image:width" content="1600">
+  <meta property="og:image:height" content="900">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css?v=8">
+  <script src="/site.js?v=6" defer></script>
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Omoio","item":"https://omoio.app/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://omoio.app/guides"},{"@type":"ListItem","position":3,"name":"A game crashes, freezes or runs slowly","item":"https://omoio.app/guides/crashes"}]}
+  </script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" aria-label="Omoio, home">
+      <svg viewBox="0 0 256 256" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+        <path d="M69,40 H54 A22,22 0 0 0 32,62 V194 A22,22 0 0 0 54,216 H69 Z"/>
+        <path d="M76.0,58.0 A26.0,26.0 0 0 1 102.0,32.0 L203.0,32.0 A25.0,25.0 0 0 1 228.0,57.0 L228.0,72.0 A10.0,10.0 0 0 1 218.0,82.0 L218.0,82.0 A10.0,10.0 0 0 0 208.0,92.0 L208.0,108.0 A10.0,10.0 0 0 0 218.0,118.0 L218.0,118.0 A10.0,10.0 0 0 1 228.0,128.0 L228.0,128.0 A10.0,10.0 0 0 1 218.0,138.0 L218.0,138.0 A10.0,10.0 0 0 0 208.0,148.0 L208.0,164.0 A10.0,10.0 0 0 0 218.0,174.0 L218.0,174.0 A10.0,10.0 0 0 1 228.0,184.0 L228.0,199.0 A25.0,25.0 0 0 1 203.0,224.0 L102.0,224.0 A26.0,26.0 0 0 1 76.0,198.0 L76.0,58.0 Z M112.0,105.9 A16.0,16.0 0 0 1 136.9,92.6 L170.0,114.7 A16.0,16.0 0 0 1 170.0,141.3 L136.9,163.4 A16.0,16.0 0 0 1 112.0,150.1 L112.0,105.9 Z"/>
+      </svg>
+      <span>Omoio</span>
+    </a>
+    <nav class="top-nav" aria-label="Main">
+      <a class="top-link" href="/skylanders#friend">Play with a friend</a>
+      <a class="top-link" href="/skylanders">Skylanders</a>
+      <a class="top-link" href="/guides">Guides</a>
+      <a class="top-link" href="/#questions">Questions</a>
+      <a class="top-link" href="https://discord.gg/ghnAm5CbdP">Discord</a>
+      <a class="top-link" href="https://github.com/Bertrram/omoio">GitHub<svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3"/><path d="M9.5 3.5h3v3"/><path d="m12.5 3.5-5 5"/></svg></a>
+      <a class="top-link" href="https://ko-fi.com/omoio">Support</a>
+    </nav>
+    <a class="pill small" href="https://github.com/Bertrram/omoio/releases/latest" data-download>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+      Download
+    </a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap guide-head">
+        <p class="guide-back"><a href="/guides">Guides</a></p>
+        <h1>A game crashes, freezes or runs slowly</h1>
+        <div class="guide-text">
+          <p>Update Omoio first, under <strong>Settings</strong>, <strong>About and updates</strong>. Version 0.5.2 fixed Skylanders games on Wii that had become slow, and 0.5.1 has a newer Cemu for Wii U games that crash as they start.</p>
+        </div>
+      </div>
+    </section>
+
+    <article class="guide">
+      <section id="step-1">
+        <h2><span class="guide-number">1</span>Give a new game 20 minutes</h2>
+        <div class="guide-text">
+          <p>A game stutters the first times you play it, because the emulator prepares each effect as it comes up. After 15 to 20 minutes most of it is gone. PS3 games do it again after RPCS3 updates.</p>
+          <p>On a laptop, plug the charger in. Many of them run slower on battery.</p>
+        </div>
+      </section>
+      <section id="step-2">
+        <h2><span class="guide-number">2</span>Check if the fault is known</h2>
+        <div class="guide-text">
+          <ul>
+          <li><strong>Spyro's Adventure on PS3</strong> freezes while the sound goes on. That's a fault in RPCS3 and no setting fixes it. Play the Wii version.</li>
+          <li><strong>Giants on PS3</strong> can get stuck after a level or after you change figures. We haven't solved it. Back up your save often, and see <a href="/guides/saves">Back up your saves and move them</a>.</li>
+          <li><strong>Trap Team on PS3</strong> lags. The Wii U version runs much better.</li>
+          <li><strong>A Skylanders game on Wii is slow:</strong> set <strong>Manual texture sampling</strong> to Off in the game's settings.</li>
+          <li><strong>Every Wii U game crashes as it starts:</strong> go to <strong>Settings</strong>, <strong>Emulators</strong> and press <strong>Switch to the official Cemu</strong>. The portal menu is slower there, and you can't play with a friend.</li>
+          </ul>
+        </div>
+      </section>
+      <section id="step-3">
+        <h2><span class="guide-number">3</span>Two things to try</h2>
+        <div class="guide-text">
+          <p><strong>Slow:</strong> open <strong>Game settings</strong> (1) on the game's page and set the picture to <strong>Original</strong>. The graphics card then has less to draw, and the picture gets softer.</p>
+          <p><strong>Crashes while loading, or the picture is wrong:</strong> press <strong>Clear</strong> next to <strong>Prepared graphics</strong> (2). The game makes them again, so it may stutter for a while.</p>
+        </div>
+        <img src="/guides/pictures/slow-graphics-1600.webp" srcset="/guides/pictures/slow-graphics-800.webp 800w, /guides/pictures/slow-graphics-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), 760px" width="1600" height="927" loading="lazy" alt="Omoio's screen for this step: Two things to try">
+      </section>
+      <section id="step-4">
+        <h2><span class="guide-number">4</span>Send a report</h2>
+        <div class="guide-text">
+          <p>Play until it goes wrong, then open <strong>Settings</strong>, <strong>Logs</strong> (1) and press <strong>Save a report</strong> (2). You get one text file with the log, your versions and your hardware. Your name and folders are taken out.</p>
+          <p>Send it in <a href="https://discord.gg/ghnAm5CbdP">#open-a-ticket on our Discord</a>. Write which game and console it was, and what you did right before it happened.</p>
+        </div>
+        <img src="/guides/pictures/slow-report-1600.webp" srcset="/guides/pictures/slow-report-800.webp 800w, /guides/pictures/slow-report-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), 760px" width="1600" height="933" loading="lazy" alt="Omoio's screen for this step: Send a report">
+      </section>
+    </article>
+
+    <section class="wrap guides" aria-labelledby="more-title">
+        <h2 id="more-title">More guides</h2>
+        <div class="guide-cards">
+          <a class="guide-card" href="/guides/saves">
+            <img src="/guides/pictures/cover-saves-1600.webp" srcset="/guides/pictures/cover-saves-800.webp 800w, /guides/pictures/cover-saves-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
+            <strong>Back up your saves and move them</strong>
+            <span>Copies, going back to an older save, and moving from another PC or emulator.</span>
+          </a>
+          <a class="guide-card" href="/guides/wua">
+            <img src="/guides/pictures/cover-wua-1600.webp" srcset="/guides/pictures/cover-wua-800.webp 800w, /guides/pictures/cover-wua-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
+            <strong>Wii U: game, update and DLC in one file</strong>
+            <span>Pack them into one .wua with Cemu, and import that. By Maske0926.</span>
+          </a>
+          <a class="guide-card" href="/guides/wii-u-mods">
+            <img src="/guides/pictures/cover-mods-1600.webp" srcset="/guides/pictures/cover-mods-800.webp 800w, /guides/pictures/cover-mods-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
+            <strong>Wii U: add your own mods</strong>
+            <span>Put a Cemu mod in the right folder and switch it on in Omoio. By Maske0926.</span>
+          </a>
+        </div>
+        <p class="caption">Omoio doesn't come with the pictures of the figures. It reads them from your own copy of the game. Game covers are from <a href="https://rawg.io">RAWG</a>.</p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-columns">
+      <div>
+        <h2>Omoio</h2>
+        <a href="https://github.com/Bertrram/omoio/releases/latest" data-download>Download</a>
+        <a href="/#guide">Setup guide</a>
+        <a href="https://github.com/Bertrram/omoio/releases">Release notes</a>
+        <a href="/privacy">Privacy</a>
+      </div>
+      <div>
+        <h2>Community</h2>
+        <a href="https://discord.gg/ghnAm5CbdP">Discord</a>
+        <a href="https://www.youtube.com/@OmoioApp">YouTube</a>
+        <a href="https://www.tiktok.com/@omoioapp">TikTok</a>
+        <a href="https://www.instagram.com/omoioapp">Instagram</a>
+        <a href="https://ko-fi.com/omoio">Ko-fi</a>
+      </div>
+      <div>
+        <h2>Help</h2>
+        <a href="/guides">Guides</a>
+        <a href="/#questions">Questions</a>
+        <a href="/skylanders#friend">Play with a friend</a>
+        <a href="/skylanders">Play Skylanders on PC</a>
+        <a href="/#plan">The plan</a>
+        <a href="https://github.com/Bertrram/omoio/issues">Report a problem</a>
+        <a href="https://github.com/Bertrram/omoio">Source code</a>
+        <a href="mailto:hello@omoio.app">hello@omoio.app</a>
+      </div>
+    </div>
+    <p class="small">Omoio doesn't come with games. You bring dumps of games you own. RPCS3, Cemu, Dolphin and Azahar are separate projects, and the credit for the emulation is theirs. Omoio's build of Cemu mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. <a href="https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc">Its source</a> is under Cemu's licence, the MPL 2.0. Covers in the pictures and videos come from <a href="https://rawg.io">RAWG</a>. PlayStation, Wii U, Wii, GameCube, Nintendo 3DS, Skylanders, Disney Infinity and LEGO Dimensions are trademarks of their owners, and Omoio has no connection with Sony, Nintendo, Activision, Disney, the LEGO Group or Warner Bros.</p>
+  </footer>
+
+  <dialog id="thanks" class="thanks" aria-labelledby="thanks-title">
+    <img class="thanks-icon" src="/favicon.svg" width="56" height="56" alt="">
+    <h2 id="thanks-title">Thanks for downloading Omoio</h2>
+    <p>Your download is starting. The installer isn't signed yet, so Edge may hold it back: open the three dots beside it, then choose Keep, Show more and Keep anyway. When you open it and Windows warns you, click More info, then Run anyway.</p>
+    <p>Omoio is free and made by one person. If it saves you some setup, a tip helps keep it going.</p>
+    <div class="thanks-actions">
+      <a class="pill" href="https://ko-fi.com/omoio">Tip on Ko-fi</a>
+      <button class="pill quiet thanks-close" type="button">Close</button>
+    </div>
+  </dialog>
+</body>
+</html>

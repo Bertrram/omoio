@@ -15,7 +15,7 @@ the portal for you, so you don't need the toys or the portal.
 > what to do, are [on the site](https://omoio.app/skylanders#problems). Tell us about
 > others on [Discord](https://discord.gg/ghnAm5CbdP) or [open an issue](../../issues).
 
-Downloaded more than 15,000 times by 25 December 2026, updates included.
+Downloaded more than 20,000 times by 27 December 2026, updates included.
 
 | [![Watch the Omoio trailer on YouTube](design/screenshots/readme/trailer.webp)](https://youtu.be/UqSZeP9NxYU) | [![Watch the setup guide on YouTube](design/screenshots/readme/guide.webp)](https://youtu.be/hGOlxon-QVM) |
 |---|---|
