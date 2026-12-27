@@ -2,7 +2,7 @@
   "version": "0.6.0",
   "lines": [
     "Add a mod of your own to a Wii U game: drop a Cemu graphic pack onto Omoio, or add it under Community packs on the game's page.",
-    "Choose how many frames a second a Wii U game runs at, up to 244, in its settings. A community pack for the game has to offer it. SWAP Force, Trap Team and Imaginators held 60 in 4K on our PC, and higher rates need a very fast one.",
+    "Choose how many frames a second a Wii U game runs at, up to 244, in its settings. A community pack for the game has to offer it. SWAP Force, Trap Team, SuperChargers and Imaginators held 60 in 4K on our PC, and higher rates need a very fast one.",
     "A faster Cemu for the Wii U, still being tested. SWAP Force ran 13 to 19 percent faster in 4K on our PC. Switch to it in Settings, under Emulators, and back again when you like.",
     "Pick 60 frames a second or more for the Skylanders games on the Wii too. Spyro's Adventure held 60 on our PC. The others haven't been tried yet, and more than 60 needs a very fast PC.",
     "Giants on PS3 could keep loading forever. On the European disc, version 01.00, Omoio now turns on two small patches of its own against that. In our test, held to two processors, the game started 6 times out of 6 with them, and once in 5 without. The American disc has none yet.",

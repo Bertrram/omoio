@@ -2,7 +2,7 @@
 
 > Omoio is a free, open source app for 64-bit Windows: one library for the PS3, Wii U, Wii, GameCube and 3DS games you own. It installs RPCS3, Cemu, Dolphin and Azahar, sets up your controller and starts the game. It has a menu that puts Skylanders on the portal without a real one, and a friend can play along online, in beta.
 
-- Current version: 0.5.2, released 26 December 2026. The first version came out on 2 October 2026. What each one changed: https://github.com/Bertrram/omoio/releases
+- Current version: 0.6.0, released 28 December 2026. The first version came out on 2 October 2026. What each one changed: https://github.com/Bertrram/omoio/releases
 - Downloaded more than 15,000 times by 25 December 2026, updates included.
 - Made by one person and in early development. What isn't working is listed below and at https://omoio.app/skylanders#problems
 
@@ -28,7 +28,7 @@
 - A copy of a game's saves after it is played, on every console, with the newest ten kept.
 - Each Skylander's level, gold, time played and upgrades, and game modes for Skylanders games.
 - Mods of your own for Wii U games, as Cemu graphic packs (.zip, .7z or a folder with a rules.txt): dropped onto Omoio or added under Community packs, and off until turned on. Textures of your own for Wii and GameCube games.
-- Up to 244 frames a second in Wii U games where a community pack has it, which all six Skylanders games do. On the maker's PC, SWAP Force, Trap Team and Imaginators held 60 in 4K, and higher rates need a very fast PC and screen. In Imaginators three parts can't be finished above the original rate, and SWAP Force can have faults, most of all above 120.
+- Up to 244 frames a second in Wii U games where a community pack has it, which all six Skylanders games do. On the maker's PC, SWAP Force, Trap Team, SuperChargers and Imaginators held 60 in 4K, and higher rates need a very fast PC and screen. In Imaginators three parts can't be finished above the original rate, and SWAP Force can have faults, most of all above 120.
 - 60 frames a second or more in the five Skylanders games on Wii. Spyro's Adventure held 60 on the maker's PC, 120 was too much for it, and the other four haven't been tried.
 - PS3 trophies, play time for every game, and Big Picture for a TV and a controller.
 - Omoio is in English, German, Spanish, French, Italian or Danish, chosen in Settings.
@@ -73,7 +73,7 @@
 
 ## Emulators and files
 
-- Omoio is not an emulator. RPCS3, Dolphin and Azahar run as their official builds. Cemu runs as Omoio's own build of Cemu 2.6 (v2.6-4), which mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. Source, under the MPL 2.0: https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc
+- Omoio is not an emulator. RPCS3, Dolphin and Azahar run as their official builds. Cemu runs as Omoio's own build of Cemu 2.6 (v2.6-4), which mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. Source, under the MPL 2.0: https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc. A faster build, v2.6-6, still being tested, can be chosen under Emulators in Settings. In 4K on the maker's PC, SWAP Force ran 13 to 19 percent faster in it and Imaginators 8 to 19 percent, and Trap Team gained nothing clear. Source: https://github.com/Bertrram/Cemu/tree/omoio-on-upstream
 - PS3: a game's folder, a .zip or .7z of it, or a .iso. An encrypted .iso needs the .dkey that came with the dump. PS3 games need Sony's firmware, which the user downloads from Sony's page.
 - Wii U: unpacked folders and .wua. Disc images (.wud, .wux) need the user's own keys file. Downloads in NUS form aren't supported.
 - Wii and GameCube: .iso, .gcm, .wbfs, .rvz, .wia, .gcz, .ciso, .tgc and unpacked discs. Wii channels (.wad) aren't supported.
