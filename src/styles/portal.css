@@ -73,8 +73,8 @@ body {
 .portal-head {
   display: flex;
   align-items: center;
-  gap: 28px;
-  padding: 22px 28px 18px;
+  gap: 24px;
+  padding: 22px 32px 18px;
 }
 
 .portal-title {
@@ -85,7 +85,7 @@ body {
 
 .portal-get-pictures {
   margin: 0;
-  padding: 0 28px 14px;
+  padding: 0 32px 14px;
   color: var(--mute);
   font-size: var(--menu-line);
 }
@@ -102,10 +102,10 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 16px 0 5px;
-  background: var(--raise);
-  border: 2px solid var(--line);
+  min-height: 40px;
+  padding: 0 14px 0 6px;
+  background: var(--raise2);
+  border: 0;
   border-radius: var(--r);
   color: var(--ink);
   font: inherit;
@@ -123,7 +123,6 @@ body {
   border-radius: 50%;
   color: var(--tint);
   background: color-mix(in srgb, var(--tint) 16%, transparent);
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--tint) 42%, transparent);
 }
 
 .portal-mark img {
@@ -138,17 +137,15 @@ body {
 }
 
 .portal-chip.sel {
-  background: var(--raise2);
-  border-color: var(--brand);
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 
-/* The Skylander that was on last. It isn't on the portal, so its frame is
-   only drawn in. */
+/* The Skylander that was on last. It isn't on the portal, so it has no
+   surface under it. */
 .portal-back {
-  padding-right: 10px;
+  padding-right: 8px;
   background: none;
-  border-style: dashed;
-  border-color: var(--line2);
   color: var(--mute);
 }
 
@@ -157,11 +154,15 @@ body {
   color: var(--ink);
 }
 
-.portal-back kbd {
-  padding: 1px 7px;
-  border: 1px solid var(--line2);
+/* Every button and key the menu names, in one shape. */
+.portal-back kbd,
+.portal-bumper,
+.portal-hint kbd,
+.portal-card-action kbd {
+  padding: 2px 8px;
+  background: var(--raise2);
+  border: 0;
   border-radius: 5px;
-  color: var(--ink);
   font: inherit;
   font-size: var(--menu-note);
   font-weight: 700;
@@ -172,8 +173,8 @@ body {
 .portal-nav {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 20px;
+  gap: 10px;
+  padding: 0 32px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -182,19 +183,20 @@ body {
   flex: 1;
   min-width: 0;
   overflow-x: auto;
-  /* The tab picked is never under the fade. */
-  scroll-padding: 0 88px;
   scrollbar-width: none;
-  /* A tab half out of the bar fades, rather than being cut mid-word. */
-  --before: 0px;
-  --after: 0px;
-  mask-image: linear-gradient(to right, transparent, currentColor var(--before) calc(100% - var(--after)), transparent);
 }
-.portal-tabs.more-before {
-  --before: 88px;
+
+/* Room past the last tab, so the bar can always start with a whole one
+   (placeTabs in portal.ts). */
+.portal-tabs::after {
+  content: "";
+  flex: none;
+  width: 60%;
 }
-.portal-tabs.more-after {
-  --after: 88px;
+
+/* A tab half out of the bar is left out, rather than cut mid-word. */
+.portal-tab.cut {
+  visibility: hidden;
 }
 
 .portal-tab {
@@ -202,7 +204,7 @@ body {
   flex: none;
   align-items: center;
   gap: 8px;
-  padding: 14px 16px 11px;
+  padding: 12px 14px 11px;
   background: none;
   border: 0;
   border-bottom: 3px solid transparent;
@@ -223,14 +225,7 @@ body {
    tab moving is the feedback. */
 .portal-bumper {
   flex: none;
-  padding: 3px 8px;
-  background: none;
-  border: 1px solid var(--line2);
-  border-radius: 5px;
   color: var(--mute);
-  font: inherit;
-  font-size: var(--menu-note);
-  font-weight: 700;
   cursor: pointer;
 }
 
@@ -244,6 +239,7 @@ body {
   display: flex;
   align-items: center;
   gap: 7px;
+  margin-left: 6px;
 }
 
 .portal-search svg,
@@ -295,13 +291,44 @@ body {
   min-height: 0;
   /* A swapper's bottom half is drawn wider than its tile. */
   overflow: hidden auto;
-  padding: 18px 28px 22px;
+  padding: 20px 32px 24px;
+}
+
+/* A tab of figures: their pictures, and the one picked large beside them, as
+   the villains have it. The list scrolls and the card stays. */
+.portal-body.portal-browse {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(540px, 28 * var(--vw));
+  overflow: hidden;
+  padding: 0;
+}
+
+/* The foot of the list fades, so a row that goes on below it reads as more
+   to come. The last row has that much room under it. */
+.portal-browse-main {
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 22px 28px 36px 32px;
+  scroll-padding-bottom: 14px;
+  mask-image: linear-gradient(to top, transparent, currentColor 28px);
+}
+
+/* Nothing to show: the line stands in the middle of the room it has. */
+.portal-body.portal-none {
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+
+.portal-none .portal-quiet {
+  max-width: 34em;
+  line-height: 1.4;
 }
 
 .portal-grid {
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
-  gap: 26px 20px;
+  gap: 22px 20px;
 }
 
 /* A tile is a picture with the name and element under it, like a game in
@@ -318,7 +345,7 @@ body {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  scroll-margin: 18px;
+  scroll-margin: 22px;
 }
 
 .portal-art {
@@ -328,16 +355,13 @@ body {
   aspect-ratio: 4 / 3;
   margin-bottom: 8px;
   border-radius: var(--r);
-  background:
-    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--tint) 30%, transparent), transparent 68%),
-    var(--raise);
+  background: color-mix(in srgb, var(--tint) 9%, var(--raise));
   color: var(--tint);
 }
 
 .portal-art > svg {
-  width: 46%;
-  height: 46%;
-  filter: drop-shadow(0 8px 22px color-mix(in srgb, var(--tint) 45%, transparent));
+  width: 42%;
+  height: 42%;
 }
 
 /* A figure's own picture, from the game. A swapper's two halves are drawn
@@ -348,7 +372,55 @@ body {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 6px 14px rgb(var(--shadow) / 0.45));
+}
+
+/* A little wider than high, so two rows of larger text stand whole. */
+.portal-browse .portal-art {
+  aspect-ratio: 16 / 15;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+/* Trap Team draws each one as a rounded square with a soft white edge. That
+   edge falls outside the tile, wider on the right and with more to spare at
+   the foot than over the head, so the picture fills its place. */
+[data-game="trapteam"] .portal-browse .portal-art > img {
+  object-fit: cover;
+  object-position: top;
+  scale: 1.22;
+  transform-origin: 40% 50%;
+}
+
+/* Drawn at several times its size, its pixels' steps are smoothed. */
+[data-game="trapteam"] .portal-figure-card .portal-art > img {
+  filter: blur(1.2px);
+}
+
+/* What a figure is stands over its picture and how it is with it under it,
+   so the two never meet on a narrow tile. */
+.portal-browse .portal-badge {
+  top: auto;
+  bottom: 7px;
+  left: 7px;
+  padding: 4px 8px 4px 6px;
+  white-space: nowrap;
+}
+
+.portal-browse .portal-star {
+  top: 10px;
+  bottom: auto;
+}
+
+.portal-browse .portal-art-face {
+  top: 10px;
+  bottom: auto;
+}
+
+/* These draw them round. */
+:is([data-game="giants"], [data-game="superchargers"], [data-game="imaginators"]) .portal-browse .portal-art {
+  aspect-ratio: 1;
+  overflow: visible;
+  border-radius: 50%;
 }
 
 /* The ring of a figure on the portal, or of a swapper's picked top, is drawn
@@ -369,11 +441,14 @@ body {
   box-shadow: inset 0 0 0 3px var(--brand-lit);
 }
 
+/* The one picked has one frame, whatever else it is. */
 .portal-item.sel .portal-art {
-  transform: scale(1.04);
-  box-shadow:
-    0 0 0 3px var(--panel),
-    0 0 0 6px var(--ink);
+  outline: 4px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.portal-item.sel .portal-art::after {
+  box-shadow: none;
 }
 
 .portal-badge {
@@ -384,7 +459,7 @@ body {
   align-items: center;
   gap: 6px;
   padding: 4px 11px 4px 8px;
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--glass);
   color: var(--ink);
   font-size: var(--menu-note);
@@ -518,8 +593,8 @@ body {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: var(--menu-name);
-  font-weight: 650;
+  font-size: var(--menu-line);
+  font-weight: 600;
   line-height: 1.2;
 }
 
@@ -533,9 +608,40 @@ body {
   font-weight: 600;
 }
 
+:is(.portal-browse, .portal-tray) .portal-kind {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
 .portal-kind svg {
+  flex: none;
   width: 1em;
   height: 1em;
+}
+
+/* On a tile the colour is the shape's, and the word is quiet beside it. */
+.portal-browse-main .portal-kind {
+  color: var(--mute);
+  font-size: var(--menu-small);
+  font-weight: 500;
+}
+
+.portal-browse-main .portal-kind > svg {
+  color: var(--tint);
+}
+
+.portal-browse-main :is(.portal-move, .portal-class) {
+  color: inherit;
+}
+
+/* The mark on the picture says what the figure is, and the card beside the
+   list says it in words. */
+.portal-browse .portal-item:has(.portal-class-corner) .portal-class {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* The game's own element symbol: a white shape from the game, painted in
@@ -607,7 +713,7 @@ body {
   }
 
   .portal-item:hover:not(.sel) .portal-art {
-    box-shadow: 0 0 0 2px var(--line2);
+    filter: brightness(1.12);
   }
 }
 
@@ -622,10 +728,6 @@ body {
   .portal-item:active .portal-art,
   .portal-chip:active {
     transform: scale(0.97);
-  }
-
-  .portal-item.sel:active .portal-art {
-    transform: scale(1.01);
   }
 }
 
@@ -667,9 +769,9 @@ body {
 .portal-body.portal-tray {
   display: grid;
   grid-template-columns: minmax(0, 1fr) calc(340px + 60px * var(--menu-text));
-  gap: 22px;
+  gap: 20px;
   overflow: hidden;
-  padding: 16px 24px 18px 22px;
+  padding: 0 0 0 32px;
 }
 
 /* The columns need the room of a full HD screen to hold their names. The
@@ -719,6 +821,36 @@ body {
   }
 }
 
+/* With the largest text all eleven columns still stand side by side: the
+   card says the picked one's name large. */
+@media (min-width: 1501px) {
+  :root[data-text="larger"] .portal-tray-columns :is(.portal-villain-name, .portal-tray-column-name) {
+    font-size: var(--menu-note);
+  }
+  :root[data-text="larger"] .portal-tray-columns {
+    gap: 4px;
+  }
+  :root[data-text="larger"] .portal-villain-art {
+    width: 58px;
+    height: 58px;
+  }
+}
+@media (min-width: 1201px) and (max-width: 1360px) {
+  :root[data-text="larger"] .portal-body.portal-tray:not(.portal-garage, .portal-dojo, .portal-crystals) {
+    grid-template-columns: minmax(0, 1fr) 384px;
+    gap: 12px;
+  }
+  :root[data-text="larger"] .portal-tray-columns .portal-villain-name {
+    font-size: 18px;
+  }
+  :root[data-text="larger"] .portal-tray-columns .portal-tray-column-name {
+    font-size: 19px;
+  }
+  :root[data-text="larger"] .portal-tray-columns {
+    gap: 4px;
+  }
+}
+
 /* A low screen still shows the longest column's last name. */
 @media (max-height: 860px) {
   .portal-tray .portal-villain-art {
@@ -754,13 +886,14 @@ body {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  padding-block: 18px;
 }
 
 .portal-tally {
   display: flex;
   align-items: center;
   gap: 26px;
-  padding: 0 6px 12px;
+  padding: 0 6px 12px 0;
 }
 
 .portal-count {
@@ -852,12 +985,7 @@ body {
   min-width: 0;
   padding: 9px 2px 4px;
   border-radius: var(--r);
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--tint) 13%, transparent),
-    color-mix(in srgb, var(--tint) 3%, transparent) 55%,
-    transparent
-  );
+  background: color-mix(in srgb, var(--tint) 5%, transparent);
 }
 
 .portal-tray-column-name {
@@ -1005,14 +1133,14 @@ body {
   letter-spacing: 0.04em;
 }
 
-/* The villain picked in the tray. */
+/* The one picked in the tray or the list. The card is the menu's right side,
+   from the tabs to the foot. */
 .portal-villain-card {
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  padding: 22px 22px 20px;
-  border-radius: var(--r);
+  padding: 24px;
   background: var(--raise);
 }
 
@@ -1024,17 +1152,17 @@ body {
   position: relative;
   display: grid;
   flex: none;
+  grid-template-rows: 100%;
   place-items: center;
-  height: 214px;
-  margin: -4px -4px 12px;
-  border-radius: var(--r);
-  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--tint) 34%, transparent), transparent 66%);
+  height: clamp(190px, 28 * var(--vh), 300px);
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tint) 9%, var(--raise2));
 }
 
 .portal-villain-card-art > img {
-  width: 196px;
-  height: 196px;
-  filter: drop-shadow(0 10px 24px rgb(var(--shadow) / 0.5));
+  height: 90%;
+  aspect-ratio: 1;
 }
 
 .portal-villain-card-art > .portal-slot {
@@ -1045,12 +1173,32 @@ body {
 
 .portal-villain-card-name {
   font-size: var(--menu-title);
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1.15;
 }
 
+/* A figure in the list, picked. Its picture gives way first where there is
+   much to say about it. */
+.portal-figure-card .portal-art {
+  flex: 0 1 auto;
+  min-height: 45%;
+  margin-bottom: 18px;
+}
+
+.portal-figure-card .portal-class-corner {
+  display: none;
+}
+
+.portal-figure-card > :is(.portal-drives, .portal-note, .portal-car-kept) {
+  margin-top: 10px;
+}
+
+.portal-figure-card .portal-note {
+  display: block;
+}
+
 .portal-villain-card .portal-kind {
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: var(--menu-line);
 }
 
@@ -1341,6 +1489,7 @@ body {
   gap: 12px;
   min-width: 0;
   min-height: 0;
+  padding-block: 18px;
 }
 
 .portal-garage-status {
@@ -1422,12 +1571,7 @@ body {
   overflow-y: auto;
   padding: 0 8px 10px;
   border-radius: var(--r);
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--tint) 14%, var(--panel)),
-    color-mix(in srgb, var(--tint) 3%, var(--panel)) 45%,
-    var(--panel)
-  );
+  background: color-mix(in srgb, var(--tint) 6%, var(--panel));
   scrollbar-width: thin;
 }
 
@@ -1436,7 +1580,7 @@ body {
   top: 0;
   z-index: 1;
   padding: 10px 0 4px;
-  background: color-mix(in srgb, var(--tint) 14%, var(--panel));
+  background: color-mix(in srgb, var(--tint) 6%, var(--panel));
 }
 
 .portal-garage-column-head .portal-tray-column-name {
@@ -1501,9 +1645,7 @@ body {
   place-items: center;
   aspect-ratio: 4 / 3;
   border-radius: 6px;
-  background:
-    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--tint) 30%, transparent), transparent 70%),
-    var(--raise);
+  background: color-mix(in srgb, var(--tint) 9%, var(--raise));
   color: var(--tint);
 }
 
@@ -1588,16 +1730,17 @@ body {
 
 /* The card of the vehicle picked. */
 .portal-car-card .portal-kind {
-  flex-wrap: wrap;
-  row-gap: 4px;
+  gap: 4px 14px;
 }
 
-.portal-car-card .portal-terrain {
+.portal-car-card .portal-kind > * {
   margin-left: 0;
 }
 
 /* Without the vehicle's own picture, its element's shape stands in. */
 .portal-car-card .portal-villain-card-art {
+  flex: 0 1 214px;
+  min-height: 128px;
   color: var(--tint);
 }
 
@@ -1605,15 +1748,14 @@ body {
 .portal-car-card .portal-villain-card-art > .portal-symbol {
   width: 112px;
   height: 112px;
-  filter: drop-shadow(0 10px 26px color-mix(in srgb, var(--tint) 45%, transparent));
 }
 
 /* The game's own vehicle pictures are 88 px. Twice that stays sharp, and a
    set size keeps the picture inside its box, where a share of the card's
    width grew it over the name. */
 .portal-car-card .portal-villain-card-art > img {
-  width: 176px;
-  height: 176px;
+  width: auto;
+  height: min(176px, 100%);
   object-fit: contain;
 }
 
@@ -1681,7 +1823,7 @@ body {
 .portal-card-action {
   /* At the foot of the card, however little of the rest there is room for. */
   position: sticky;
-  bottom: -20px;
+  bottom: -8px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1702,24 +1844,11 @@ body {
 /* A smaller picture leaves a low screen room for the lines over the button. */
 @media (max-height: 640px) {
   .portal-car-card .portal-villain-card-art {
-    height: 138px;
-  }
-  .portal-car-card .portal-villain-card-art > img {
-    width: 128px;
-    height: 128px;
+    flex-basis: 138px;
   }
   .portal-card-action {
     margin-top: 10px;
   }
-}
-
-.portal-card-action kbd {
-  padding: 2px 8px;
-  border: 1px solid var(--line2);
-  border-radius: 5px;
-  font: inherit;
-  font-size: var(--menu-small);
-  font-weight: 700;
 }
 
 .portal-car:focus-visible,
@@ -1824,7 +1953,7 @@ body {
 
 /* A heading comes along when the row under it is moved up to. */
 .portal-shelf-head ~ .portal-item {
-  scroll-margin-top: 64px;
+  scroll-margin-top: calc(52px + 1.5 * var(--menu-name));
 }
 
 .portal-shelf-head b {
@@ -1857,7 +1986,7 @@ body {
   gap: 8px;
   padding: 4px 6px;
   border-radius: var(--r);
-  background: linear-gradient(to right, color-mix(in srgb, var(--tint) 12%, transparent), transparent 40%);
+  background: color-mix(in srgb, var(--tint) 5%, transparent);
 }
 
 .portal-forge-element {
@@ -1898,9 +2027,7 @@ body {
   place-items: center;
   aspect-ratio: 4 / 3;
   border-radius: 6px;
-  background:
-    radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--tint) 30%, transparent), transparent 70%),
-    var(--raise);
+  background: color-mix(in srgb, var(--tint) 9%, var(--raise));
   color: var(--tint);
 }
 
@@ -1996,11 +2123,11 @@ body {
   min-width: 0;
   padding: 0 4px 6px;
   border-radius: var(--r);
-  background: linear-gradient(to bottom, var(--raise), var(--panel) 70%);
+  background: color-mix(in srgb, var(--raise) 60%, var(--panel));
 }
 
 .portal-dojo-class.tint-kaos {
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--tint) 16%, var(--raise)), var(--panel) 70%);
+  background: color-mix(in srgb, var(--tint) 6%, var(--panel));
 }
 
 .portal-dojo-class-head {
@@ -2223,6 +2350,7 @@ body {
 /* Scrollbars thin and in the panel's own colours rather than Windows'
    white, in every game's menu. */
 .portal-body,
+.portal-browse-main,
 .portal-tray-main,
 .portal-villain-card,
 .portal-garage-column {
@@ -2236,7 +2364,7 @@ body {
   display: flex;
   align-items: center;
   gap: 24px;
-  padding: 14px 28px;
+  padding: 14px 32px;
   border-top: 1px solid var(--line);
 }
 
@@ -2269,13 +2397,14 @@ button.portal-hint:hover {
 }
 
 .portal-hint kbd {
-  margin-right: 7px;
-  padding: 2px 8px;
-  border: 1px solid var(--line2);
-  border-radius: 5px;
+  margin-right: 8px;
   color: var(--ink);
-  font: inherit;
-  font-weight: 700;
+  font-size: var(--menu-small);
+}
+
+/* What the picked one does comes first, and stands out. */
+.portal-hint:first-child {
+  color: var(--ink);
 }
 
 /* ---- a game the menu isn't offered in ---- */

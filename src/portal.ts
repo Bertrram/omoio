@@ -1487,7 +1487,7 @@ function renderTabs(): HTMLElement {
   if (searching) return renderSearch();
   const nav = node("div", "portal-nav");
   const bar = node("div", "portal-tabs");
-  bar.onscroll = fadeTabs;
+  bar.onscroll = trimTabs;
   bar.setAttribute("role", "tablist");
   tabs.forEach((each, index) => {
     const button = node("button", index === tab ? "portal-tab sel" : "portal-tab");
@@ -1527,6 +1527,7 @@ function renderBody(): HTMLElement {
   const body = node("div", "portal-body");
   const current = tabs[tab];
   if (!current || current.entries.length === 0) {
+    body.classList.add("portal-none");
     body.appendChild(
       node(
         "div",
@@ -1556,12 +1557,11 @@ function renderBody(): HTMLElement {
       grid.appendChild(head);
     }
     const on = isOn(entry);
-    const chosen = Boolean(entry.swap) && pickedTop?.name === entry.name;
+    const badge = badgeOf(entry);
     const tile = node(
       "button",
-      `portal-item${zone === "grid" && index === at ? " sel" : ""}${on ? " on" : ""}${chosen ? " picked" : ""}`
+      `portal-item${zone === "grid" && index === at ? " sel" : ""}${on ? " on" : ""}${badge === "picked" ? " picked" : ""}`
     );
-    const badge = chosen ? "picked" : on ? "on" : entry.offer && entry.figure ? "saved" : null;
     tile.append(picture(entry, badge), node("span", "portal-name", entry.name), kindLine(entry));
     lock(tile, entry);
     const drives = drivesLine(entry) ?? battleLine(entry) ?? mixLine(entry);
@@ -1570,8 +1570,40 @@ function renderBody(): HTMLElement {
     pressed(tile, index);
     grid.appendChild(tile);
   });
-  body.appendChild(grid);
+  body.classList.add("portal-browse");
+  const main = node("div", "portal-browse-main");
+  main.dataset.scroll = `figures ${current.label}`;
+  main.appendChild(grid);
+  body.append(main, renderFigure(current.entries[at]));
   return body;
+}
+
+/// What a figure's badge says of it, if it has one.
+function badgeOf(entry: Entry): keyof typeof BADGES | null {
+  if (entry.swap && pickedTop?.name === entry.name) return "picked";
+  if (isOn(entry)) return "on";
+  return entry.offer && entry.figure ? "saved" : null;
+}
+
+/// The figure picked in a list, large beside it, as the tray has its villain:
+/// everything its tile says, with the words there is room for here.
+function renderFigure(entry: Entry | undefined): HTMLElement {
+  const card = node("div", "portal-villain-card portal-figure-card");
+  if (!entry) return card;
+  card.append(picture(entry, null), node("div", "portal-villain-card-name", entry.name), kindLine(entry));
+  lock(card, entry);
+  const drives = drivesLine(entry) ?? battleLine(entry) ?? mixLine(entry);
+  if (drives) card.appendChild(drives);
+  const badge = badgeOf(entry);
+  if (badge) {
+    const [words, shape] = BADGES[badge];
+    const state = node("div", `portal-car-kept ${badge}`);
+    state.innerHTML = svg(shape);
+    state.append(words);
+    card.appendChild(state);
+  }
+  card.append(...noteLines(entry));
+  return card;
 }
 
 /// A click on a tile does what the bottom face button does, and a right
@@ -2471,13 +2503,43 @@ function renderUnavailable(note: string) {
   root.replaceChildren(panel);
 }
 
-/// Fades the ends of the tab bar with more tabs past them. The search has
-/// its field in the bar's place.
-function fadeTabs() {
+/// Leaves out the tabs that are only partly in the bar. The search has its
+/// field in the bar's place.
+function trimTabs() {
   const bar = root.querySelector<HTMLElement>(".portal-tabs");
   if (!bar) return;
-  bar.classList.toggle("more-before", bar.scrollLeft > 1);
-  bar.classList.toggle("more-after", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1);
+  const { left, right } = bar.getBoundingClientRect();
+  for (const each of bar.children) {
+    const spot = each.getBoundingClientRect();
+    each.classList.toggle("cut", spot.left < left - 1 || spot.right > right + 1);
+  }
+}
+
+/// Moves the tab bar as little as it takes to show the tab picked and the
+/// ones beside it, always from the start of a tab.
+function placeTabs(was: number) {
+  const bar = root.querySelector<HTMLElement>(".portal-tabs");
+  if (!bar) return;
+  const all = [...bar.children] as HTMLElement[];
+  const start = (index: number) => all[index].offsetLeft - all[0].offsetLeft;
+  const end = (index: number) => start(index) + all[index].offsetWidth;
+  let first = all.findIndex((_, index) => start(index) >= was - 1);
+  first = Math.max(0, Math.min(first < 0 ? 0 : first, tab - 1));
+  const last = Math.min(tab + 1, all.length - 1);
+  while (first < tab && end(last) - start(first) > bar.clientWidth) first++;
+  bar.scrollLeft = start(first);
+  trimTabs();
+}
+
+/// Starts the list with a whole row or heading, when moving has left part of
+/// one at its top.
+function wholeRows() {
+  const main = root.querySelector<HTMLElement>(".portal-browse-main");
+  const grid = main?.querySelector<HTMLElement>(".portal-grid");
+  if (!main || !grid || main.scrollTop === 0) return;
+  const top = main.getBoundingClientRect().top;
+  const whole = ([...grid.children] as HTMLElement[]).find((each) => each.getBoundingClientRect().top >= top);
+  if (whole) main.scrollTop = Math.max(main.scrollTop, whole.offsetTop - grid.offsetTop);
 }
 
 /// Draws the whole menu again, keeping where the grid and tabs were
@@ -2507,7 +2569,6 @@ function render() {
   panel.append(renderHead(), getPicturesLine(pictures?.toGet), renderTabs(), renderBody(), renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".portal-body")!.scrollTop = scrolled;
-  panel.querySelector(".portal-tabs")?.scrollTo({ left: tabsScrolled });
   if (typing) field.focus();
   for (const column of panel.querySelectorAll<HTMLElement>("[data-scroll]")) {
     column.scrollTo(columnsScrolled.get(column.dataset.scroll) ?? {});
@@ -2515,8 +2576,8 @@ function render() {
   panel
     .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel, .modes-choice.sel")
     ?.scrollIntoView({ block: "nearest" });
-  panel.querySelector(".portal-tab.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  fadeTabs();
+  wholeRows();
+  placeTabs(tabsScrolled);
   drawHold();
   attachAsk(root);
   attachRename(root);
@@ -2540,7 +2601,7 @@ field.addEventListener("input", () => {
   zone = "grid";
   buildTabs();
   render();
-  root.querySelector(".portal-body")!.scrollTop = 0;
+  root.querySelector(".portal-browse-main")?.scrollTo({ top: 0 });
 });
 field.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
@@ -3914,6 +3975,7 @@ async function show() {
       return;
     }
     game = await portalGame().catch(() => null);
+    if (game) document.documentElement.dataset.game = game;
     const console = (await playingGame().catch(() => null))?.console;
     onWii = console === "wii";
     racing = game === "superchargers" && onWii;
