@@ -749,6 +749,7 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .round:hover { background: var(--surface-hover); }
   .question-list summary:hover { background: var(--surface-hover); }
   .foot-columns a:hover { color: var(--ink); }
+  .guide-card:hover strong { text-decoration: underline; text-underline-offset: 3px; }
   a:hover { text-decoration-color: currentColor; }
   .video-frame:hover .play { background: var(--brand); transform: scale(1.06); }
 }
@@ -782,7 +783,7 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .hero h1 { font-size: 32px; }
   .lede { font-size: 18px; }
   .hero .pill { align-self: stretch; width: 100%; }
-  .tour, .media, .film, .versions, .plan, .feature { margin-bottom: 72px; }
+  .tour, .media, .film, .versions, .plan, .feature, .guides { margin-bottom: 72px; }
   .feature-head, .pair, .windows, .duel, .beside { grid-template-columns: minmax(0, 1fr); }
   .feature-head { margin-bottom: 20px; }
   .feature-head h2 { font-size: 27px; }
@@ -822,6 +823,37 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .play { width: 56px; height: 56px; margin: -28px 0 0 -28px; }
   .play svg { width: 22px; height: 22px; }
 }
+
+/* Guides: a grid of covers, and one column to read. */
+.guides { margin-top: 32px; margin-bottom: 96px; }
+.guides h2 { margin: 0; font-size: 24px; line-height: 1.2; }
+.guides > p:not(.caption) { max-width: 34em; margin: 14px 0 0; font-size: 18px; line-height: 1.42; color: var(--text); text-wrap: pretty; }
+.guides > .pill { margin-top: 24px; }
+.guides > .caption { margin-top: 28px; }
+.guide-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 36px 28px; }
+.guides > h2 ~ .guide-cards { margin-top: 24px; }
+.guide-card { display: flex; flex-direction: column; border-radius: 12px; text-decoration: none; }
+.guide-card img { display: block; width: 100%; height: auto; margin-bottom: 14px; border-radius: 12px; transition: opacity 120ms ease; }
+.guide-card:active img { opacity: 0.85; }
+.guide-card strong { font-size: 18px; font-weight: 600; line-height: 1.35; text-wrap: balance; }
+.guide-card span { margin-top: 4px; font-size: 16px; line-height: 1.45; color: var(--text); text-wrap: pretty; }
+
+.guide-head, .guide { width: 100%; max-width: calc(760px + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
+.guide-back { margin: 0 0 12px; font-size: 16px; color: var(--soft); }
+.guide-head .guide-text { font-size: 19px; }
+.guide section + section { margin-top: 64px; }
+.guide h2 { display: flex; align-items: flex-start; gap: 14px; margin: 0; font-size: 26px; line-height: 34px; }
+.guide-number { flex: none; width: 34px; border-radius: 17px; background: var(--brand); color: var(--on-brand); font: 600 17px/34px var(--sans); letter-spacing: 0; text-align: center; }
+.guide-text { font-size: 17px; line-height: 1.6; color: var(--text); overflow-wrap: break-word; }
+.guide-text p { margin: 14px 0 0; text-wrap: pretty; }
+.guide-text ul, .guide-text ol { margin: 14px 0 0; padding-left: 22px; }
+.guide-text li + li { margin-top: 8px; }
+.guide-text strong { color: var(--ink); font-weight: 600; }
+.guide-text a { color: var(--brand-text); }
+.guide-text code { font: 400 0.9em/1.5 var(--mono); color: var(--ink); }
+.guide-text pre { margin: 14px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide img { display: block; width: 100%; height: auto; margin-top: 24px; border-radius: 12px; }
+.guide + .guides { margin-top: 96px; }
 
 /* Pages with one thing on them: the download count and page not found. */
 .solo {

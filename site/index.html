@@ -30,7 +30,7 @@
   <link rel="manifest" href="/site.webmanifest">
   <!-- Cloudflare tells browsers to keep files for hours, so a changed stylesheet
        or script gets a new ?v= here or visitors see the old one. -->
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
   <script src="site.js?v=5" defer></script>
   <!-- What search engines read about the app. It says only what the page says: the questions mirror the Questions section, and the version is the one under the Download button. Change them together. -->
   <script type="application/ld+json">
@@ -282,7 +282,7 @@
     <nav class="top-nav" aria-label="Main">
       <a class="top-link" href="#friend">Play with a friend</a>
       <a class="top-link" href="/skylanders">Skylanders</a>
-      <a class="top-link" href="#guide">Setup guide</a>
+      <a class="top-link" href="/guides">Guides</a>
       <a class="top-link" href="#questions">Questions</a>
       <a class="top-link" href="https://discord.gg/ghnAm5CbdP">Discord</a>
       <a class="top-link" href="https://github.com/Bertrram/omoio">GitHub<svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3"/><path d="M9.5 3.5h3v3"/><path d="m12.5 3.5-5 5"/></svg></a>
@@ -618,6 +618,30 @@
       </div>
     </section>
 
+    <section class="wrap guides" id="guides" aria-labelledby="guides-title">
+      <h2 id="guides-title">Guides</h2>
+      <p>Step by step, with pictures. There are guides for crashes, saves and mods too.</p>
+      <div class="guide-cards">
+        <a class="guide-card" href="/guides/controllers">
+          <img src="/guides/pictures/cover-pad-1600.webp" srcset="/guides/pictures/cover-pad-800.webp 800w, /guides/pictures/cover-pad-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
+          <strong>Your controller doesn't work</strong>
+          <span>Controllers that do nothing, the home button, and a second player.</span>
+        </a>
+        <a class="guide-card" href="/guides/portal-menu">
+          <img src="/guides/pictures/cover-sky-1600.webp" srcset="/guides/pictures/cover-sky-800.webp 800w, /guides/pictures/cover-sky-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
+          <strong>Skylanders and the portal menu</strong>
+          <span>The best version of each game, and how to put figures on without the toys.</span>
+        </a>
+        <a class="guide-card" href="/guides/play-with-a-friend">
+          <img src="/guides/pictures/cover-friend-1600.webp" srcset="/guides/pictures/cover-friend-800.webp 800w, /guides/pictures/cover-friend-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
+          <strong>Play with a friend online</strong>
+          <span>Invite a friend who sees your game and plays along. Beta.</span>
+        </a>
+      </div>
+      <p class="caption">Omoio doesn't come with the pictures of the figures. It reads them from your own copy of the game.</p>
+      <a class="pill quiet" href="/guides">All guides</a>
+    </section>
+
     <section class="wrap film" aria-labelledby="film-title">
       <div class="film-text">
         <h2 id="film-title">Omoio in a minute</h2>
@@ -788,6 +812,7 @@
       </div>
       <div>
         <h2>Help</h2>
+        <a href="/guides">Guides</a>
         <a href="#questions">Questions</a>
         <a href="#friend">Play with a friend</a>
         <a href="/skylanders">Play Skylanders on PC</a>
