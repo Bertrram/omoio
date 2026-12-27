@@ -21,7 +21,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsHungAppWindow,
     IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
-    GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, SHOW_WINDOW_CMD, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV, GW_OWNER, HWND_TOP, SHOW_WINDOW_CMD, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNA, WS_CAPTION, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU,
     WS_THICKFRAME, WS_VISIBLE,
 };
@@ -129,6 +129,41 @@ pub fn keep(game: isize, host: isize) {
             SetWindowLongPtrW(window, GWLP_HWNDPARENT, host);
         }
     }
+}
+
+/// Puts the game's window back over Omoio's when it lies under it, and says
+/// whether it did.
+///
+/// Windows keeps a window over its owner, but here the owner is given after
+/// both windows are up, which doesn't move either. Nor does the front show
+/// it: a window can have it and still lie under another. It goes right over
+/// Omoio's window and no higher, so a program the player went to stays over
+/// both. One of the two minimised is left alone.
+pub fn keep_over(game: isize, host: isize) -> bool {
+    let (window, omoio) = (HWND(game as *mut _), HWND(host as *mut _));
+    if unsafe { IsIconic(window).as_bool() || IsIconic(omoio).as_bool() } || !is_under(game, host) {
+        return false;
+    }
+    let mut how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    // As in `set_shown`: a hung window is never waited for.
+    if unsafe { IsHungAppWindow(window) }.as_bool() {
+        how |= SWP_ASYNCWINDOWPOS;
+    }
+    let above = unsafe { GetWindow(omoio, GW_HWNDPREV) }.unwrap_or(HWND_TOP);
+    unsafe { SetWindowPos(window, Some(above), 0, 0, 0, 0, how) }.is_ok()
+}
+
+/// Whether `window` lies under `other`, by the order Windows lists the
+/// windows in, from the top down. Not when either isn't listed.
+fn is_under(window: isize, other: isize) -> bool {
+    unsafe extern "system" fn list(window: HWND, all: LPARAM) -> BOOL {
+        unsafe { &mut *(all.0 as *mut Vec<isize>) }.push(window.0 as isize);
+        BOOL(1)
+    }
+    let mut all: Vec<isize> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(list), LPARAM(&mut all as *mut Vec<isize> as isize)) };
+    let at = |wanted: isize| all.iter().position(|&each| each == wanted);
+    matches!((at(window), at(other)), (Some(window), Some(other)) if window > other)
 }
 
 /// Whether the window is still there.
@@ -377,6 +412,34 @@ mod tests {
         assert!(game_among(&[(false, false), (true, false)]), "left behind Big Picture");
         assert!(!game_among(&[(false, true), (true, false)]), "the emulator is open with no game in it");
         assert!(!game_among(&[(false, true)]) && !game_among(&[]));
+    }
+
+    #[test]
+    fn a_game_under_omoio_is_put_right_over_it_and_no_higher() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE};
+        // Never shown, which leaves their order as it is for shown ones.
+        let make = || unsafe {
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("Static"), w!("Omoio test"), WS_POPUP, 0, 0, 10, 10, None, None, None, None)
+        };
+        let (game, omoio, other) = (make().unwrap(), make().unwrap(), make().unwrap());
+        let at = |window: HWND| window.0 as isize;
+        let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        // Another program on top, then Omoio, then the game.
+        unsafe {
+            SetWindowPos(omoio, Some(other), 0, 0, 0, 0, how).unwrap();
+            SetWindowPos(game, Some(omoio), 0, 0, 0, 0, how).unwrap();
+            SetWindowLongPtrW(game, GWLP_HWNDPARENT, at(omoio));
+        }
+        assert!(is_under(at(game), at(omoio)), "being given an owner moves neither");
+
+        assert!(keep_over(at(game), at(omoio)));
+        assert!(is_under(at(omoio), at(game)));
+        assert!(is_under(at(game), at(other)), "the other program stays over both");
+        assert!(!keep_over(at(game), at(omoio)), "nothing to do");
+        for window in [game, omoio, other] {
+            let _ = unsafe { DestroyWindow(window) };
+        }
     }
 
     #[test]
