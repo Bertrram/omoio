@@ -3,7 +3,7 @@
 > Omoio is a free, open source app for 64-bit Windows: one library for the PS3, Wii U, Wii, GameCube and 3DS games you own. It installs RPCS3, Cemu, Dolphin and Azahar, sets up your controller and starts the game. It has a menu that puts Skylanders on the portal without a real one, and a friend can play along online, in beta.
 
 - Current version: 0.5.2, released 26 December 2026. The first version came out on 2 October 2026. What each one changed: https://github.com/Bertrram/omoio/releases
-- Downloaded more than 15,000 times by 25 December 2026, updates included.
+- Downloaded more than 20,000 times by 27 December 2026, updates included.
 - Made by one person and in early development. What isn't working is listed below and at https://omoio.app/skylanders#problems
 - Guides with pictures, for setting up, controllers, the portal menu, playing with a friend, saves and mods: https://omoio.app/guides
 

@@ -30,6 +30,25 @@ async function findInstaller() {
   }
 }
 
+// The page names a count and its day. GitHub's own count takes over from it,
+// down to the nearest 5,000, once that is no lower.
+async function countDownloads() {
+  const line = document.getElementById("downloads");
+  if (!line) return;
+  try {
+    const response = await fetch("https://api.github.com/repos/Bertrram/omoio/releases?per_page=100");
+    if (!response.ok) return;
+    let sum = 0;
+    for (const { assets } of await response.json()) {
+      sum += assets.find((asset) => asset.name.endsWith("_x64-setup.exe"))?.download_count ?? 0;
+    }
+    const passed = Math.floor((sum - 1) / 5000) * 5000;
+    if (passed >= 20000) line.textContent = `Downloaded more than ${passed.toLocaleString("en-GB")} times, updates included.`;
+  } catch {
+    // The page's own count stands.
+  }
+}
+
 // Nothing from YouTube loads until a video is pressed. Each video's link
 // carries its YouTube id and the title its player gets.
 function playVideoInPlace(event) {
@@ -192,3 +211,4 @@ watchScroll();
 startTour();
 startFriendLoop();
 findInstaller();
+countDownloads();
