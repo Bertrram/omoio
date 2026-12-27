@@ -42,6 +42,7 @@ import { renderEmulators } from "../src/views/emulators";
 import { renderHomebrew } from "../src/views/homebrew";
 import { renderLibrary } from "../src/views/library";
 import { renderLogs } from "../src/views/logs";
+import { skylandersPlace } from "../src/views/skylanders";
 import { renderUpdates } from "../src/views/updates";
 
 const tests: { name: string; run: () => Promise<void> }[] = [];
@@ -2591,6 +2592,38 @@ test("A friend whose game takes no figures of theirs is told who puts them on", 
   check(hostPuts(visit)!.startsWith("Mia puts the figures on for both of you."), "who puts them on");
   check(hostPuts({ ...visit, figures: true }) === null, "they have a menu for it");
   check(hostPuts({ ...visit, title: "Tekken 6" }) === null, "a game without figures");
+});
+
+test("A villain on the Skylanders page says whether its quest is done and where it is", async () => {
+  const quest = (chapter: number | null, place: string, giver: string | null) => ({ chapter, place, giver });
+  const held = (name: string, more: object) => ({ name, path: `C:/${name}.sky`, id: 211, variant: 0x3000, element: "water", variant_form: false, evolved: false, of_run: false, older: false, ...more });
+  const gulper = { id: 1009, name: "The Gulper", element: "water", caught: true, quest: quest(2, "Know-It-All Island", "Mags") };
+  answer("skylanders_collection", () => ({ games: ["trapteam"], used: [], figures: [], pictures: {} }));
+  answer("used_skylanders", () => []);
+  answer("villains", () => [
+    { ...gulper, trap: held("Flood Flask", { evolved: true }) },
+    { ...gulper, trap: held("Hourglass", { older: true }) },
+    { id: 1035, name: "Slobber Trap", element: "water", caught: true, quest: quest(2, "Know-It-All Island", "Gumbus"), trap: held("Tidal Tiki", {}) },
+    { id: 1010, name: "Kaos", element: null, caught: false, quest: quest(null, "Skylanders Academy", null), trap: null },
+  ]);
+  const page = onScreen(skylandersPlace);
+  store.setView("skylanders");
+  const rail = () => [...page.querySelectorAll<HTMLButtonElement>("button")].find((each) => each.textContent!.startsWith("Villains"));
+  await until(rail, "the villains in the rail");
+  rail()!.click();
+  const tiles = () => [...page.querySelectorAll<HTMLButtonElement>(".fig")];
+  check(tiles().length === 3, `a trap it was moved out of counts: ${tiles().map((each) => each.textContent)}`);
+  const open = (name: string) => {
+    tiles().find((each) => each.title === name)!.click();
+    return page.querySelector(".fig-body")!.textContent!;
+  };
+  const done = open("The Gulper");
+  check(done.includes("QuestDone, evolved") && done.includes("Know-It-All Island · Chapter 2") && done.includes("Given byMags"), done);
+  check(!done.includes("Switch to the villain"), "how to start a quest that is done");
+  const left = open("Slobber Trap");
+  check(left.includes("QuestNot done in this trap") && left.includes("Switch to the villain there"), left);
+  const loose = open("Kaos");
+  check(loose.includes("Quest is inSkylanders Academy") && !loose.includes("done") && !loose.includes("Chapter") && !loose.includes("Given by"), loose);
 });
 
 const results: { name: string; failed?: string }[] = [];

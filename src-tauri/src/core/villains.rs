@@ -3,9 +3,34 @@
 //! ones the game writes when a villain is beaten. The element is that of the
 //! traps that hold the villain, which is also the colour of its picture's
 //! frame. Kaos has none: only the Kaos trap holds him.
+//!
+//! Every villain has one quest, played as the villain, which evolves it. A
+//! place is here only when two sources name it, and so is who gives the
+//! quest (read 27 December 2026, for the facts only): darkSpyro's list of
+//! villains and its page for each level, SkylandersCharacterList's quest
+//! locations, and the villain quest pages of the two Skylanders wikis. Who
+//! gives it is left out where only one does, or they differ.
 
 use crate::core::figures::Element;
 use serde::Serialize;
+
+/// Where a villain's quest is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Quest {
+    /// `None` for the Academy and the levels sold apart from the story.
+    pub chapter: Option<u8>,
+    pub place: &'static str,
+    /// Who to talk to, where that is sure.
+    pub giver: Option<&'static str>,
+}
+
+const fn chapter(number: u8, place: &'static str, giver: Option<&'static str>) -> Quest {
+    Quest { chapter: Some(number), place, giver }
+}
+
+const fn place(place: &'static str, giver: Option<&'static str>) -> Quest {
+    Quest { chapter: None, place, giver }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Villain {
@@ -13,61 +38,62 @@ pub struct Villain {
     pub name: &'static str,
     /// `None` for Kaos.
     pub element: Option<Element>,
+    pub quest: Quest,
 }
 
-const fn villain(id: u16, name: &'static str, element: Option<Element>) -> Villain {
-    Villain { id, name, element }
+const fn villain(id: u16, name: &'static str, element: Option<Element>, quest: Quest) -> Villain {
+    Villain { id, name, element, quest }
 }
 
 use Element::*;
 
 pub const VILLAINS: [Villain; 46] = [
-    villain(1001, "Chompy Mage", Some(Life)),
-    villain(1002, "Dr. Krankcase", Some(Tech)),
-    villain(1003, "Wolfgang", Some(Undead)),
-    villain(1004, "Chef Pepper Jack", Some(Fire)),
-    villain(1005, "Night Shade", Some(Dark)),
-    villain(1006, "Luminous", Some(Light)),
-    villain(1007, "Golden Queen", Some(Earth)),
-    villain(1008, "Dreamcatcher", Some(Air)),
-    villain(1009, "The Gulper", Some(Water)),
-    villain(1010, "Kaos", None),
-    villain(1011, "Cuckoo Clocker", Some(Life)),
-    villain(1012, "Buzzer Beak", Some(Air)),
-    villain(1013, "Shield Shredder", Some(Life)),
-    villain(1014, "Cross Crow", Some(Water)),
-    villain(1015, "Bone Chompy", Some(Undead)),
-    villain(1016, "Brawl and Chain", Some(Water)),
-    villain(1017, "Bomb Shell", Some(Magic)),
-    villain(1018, "Masker Mind", Some(Undead)),
-    villain(1019, "Chill Bill", Some(Water)),
-    villain(1020, "Sheep Creep", Some(Life)),
-    villain(1021, "Shrednaught", Some(Tech)),
-    villain(1022, "Chomp Chest", Some(Earth)),
-    villain(1023, "Broccoli Guy", Some(Life)),
-    villain(1024, "Rage Mage", Some(Magic)),
-    villain(1025, "Lob Goblin", Some(Light)),
-    villain(1026, "Chompy", Some(Life)),
-    villain(1027, "Fisticuffs", Some(Dark)),
-    villain(1028, "Trolling Thunder", Some(Tech)),
-    villain(1029, "Hood Sickle", Some(Undead)),
-    villain(1030, "Bruiser Cruiser", Some(Tech)),
-    villain(1031, "Brawlrus", Some(Tech)),
-    villain(1032, "Tussle Sprout", Some(Earth)),
-    villain(1033, "Krankenstein", Some(Air)),
-    villain(1034, "Scrap Shooter", Some(Fire)),
-    villain(1035, "Slobber Trap", Some(Water)),
-    villain(1036, "Grinnade", Some(Fire)),
-    villain(1037, "Bad Juju", Some(Air)),
-    villain(1038, "Blaster-Tron", Some(Light)),
-    villain(1039, "Tae Kwon Crow", Some(Dark)),
-    villain(1040, "Pain-yatta", Some(Magic)),
-    villain(1041, "Smoke Scream", Some(Fire)),
-    villain(1042, "Eye Five", Some(Light)),
-    villain(1043, "Grave Clobber", Some(Earth)),
-    villain(1044, "Threatpack", Some(Water)),
-    villain(1045, "Mab Lobs", Some(Tech)),
-    villain(1046, "Eye Scream", Some(Dark)),
+    villain(1001, "Chompy Mage", Some(Life), chapter(5, "Chef Zeppelin", Some("Cookie"))),
+    villain(1002, "Dr. Krankcase", Some(Tech), chapter(12, "Time Town", Some("Leyland"))),
+    villain(1003, "Wolfgang", Some(Undead), chapter(13, "The Future of Skylands", Some("Q.U.I.G.L.E.Y."))),
+    villain(1004, "Chef Pepper Jack", Some(Fire), chapter(6, "Rainfish Riviera", Some("Galley"))),
+    villain(1005, "Night Shade", Some(Dark), place("Midnight Museum", Some("Tessa"))),
+    villain(1006, "Luminous", Some(Light), place("Sunscraper Spire", Some("Buzz"))),
+    villain(1007, "Golden Queen", Some(Earth), chapter(18, "The Ultimate Weapon", Some("Dr. Noobry"))),
+    villain(1008, "Dreamcatcher", Some(Air), chapter(11, "Wilikin Workshop", Some("Rochester"))),
+    villain(1009, "The Gulper", Some(Water), chapter(2, "Know-It-All Island", Some("Mags"))),
+    villain(1010, "Kaos", None, place("Skylanders Academy", None)),
+    villain(1011, "Cuckoo Clocker", Some(Life), chapter(4, "Phoenix Psanctuary", Some("Da Pinchy"))),
+    villain(1012, "Buzzer Beak", Some(Air), chapter(4, "Phoenix Psanctuary", Some("Buzz"))),
+    villain(1013, "Shield Shredder", Some(Life), chapter(11, "Wilikin Workshop", None)),
+    villain(1014, "Cross Crow", Some(Water), chapter(12, "Time Town", Some("Tessa"))),
+    villain(1015, "Bone Chompy", Some(Undead), chapter(14, "Operation: Troll Rocket Steal", Some("Buzz"))),
+    villain(1016, "Brawl and Chain", Some(Water), chapter(8, "Telescope Towers", Some("Hawk"))),
+    villain(1017, "Bomb Shell", Some(Magic), chapter(9, "Mystic Mill", Some("Rizzo"))),
+    villain(1018, "Masker Mind", Some(Undead), chapter(8, "Telescope Towers", None)),
+    villain(1019, "Chill Bill", Some(Water), chapter(3, "Chompy Mountain", None)),
+    villain(1020, "Sheep Creep", Some(Life), chapter(3, "Chompy Mountain", Some("Gumbus"))),
+    villain(1021, "Shrednaught", Some(Tech), chapter(9, "Mystic Mill", Some("Loggins"))),
+    villain(1022, "Chomp Chest", Some(Earth), chapter(10, "Secret Sewers of Supreme Stink", Some("Flam Bam"))),
+    villain(1023, "Broccoli Guy", Some(Life), chapter(5, "Chef Zeppelin", Some("Bernie"))),
+    villain(1024, "Rage Mage", Some(Magic), chapter(13, "The Future of Skylands", Some("Noobman"))),
+    villain(1025, "Lob Goblin", Some(Light), place("Nightmare Express", Some("Peebs"))),
+    villain(1026, "Chompy", Some(Life), place("Mirror of Mystery", Some("Butterfly"))),
+    villain(1027, "Fisticuffs", Some(Dark), chapter(7, "Monster Marsh", Some("Smeekens"))),
+    villain(1028, "Trolling Thunder", Some(Tech), place("Nightmare Express", Some("Da Pinchy"))),
+    villain(1029, "Hood Sickle", Some(Undead), place("Skylanders Academy", Some("Hatterson"))),
+    villain(1030, "Bruiser Cruiser", Some(Tech), chapter(3, "Chompy Mountain", Some("Brady"))),
+    villain(1031, "Brawlrus", Some(Tech), chapter(6, "Rainfish Riviera", Some("Argle Bargle"))),
+    villain(1032, "Tussle Sprout", Some(Earth), chapter(4, "Phoenix Psanctuary", Some("Arbo"))),
+    villain(1033, "Krankenstein", Some(Air), chapter(14, "Operation: Troll Rocket Steal", Some("Wooster"))),
+    villain(1034, "Scrap Shooter", Some(Fire), chapter(11, "Wilikin Workshop", Some("Yoho"))),
+    villain(1035, "Slobber Trap", Some(Water), chapter(2, "Know-It-All Island", Some("Gumbus"))),
+    villain(1036, "Grinnade", Some(Fire), chapter(15, "Skyhighlands", Some("Diggs"))),
+    villain(1037, "Bad Juju", Some(Air), chapter(17, "Lair of the Golden Queen", Some("Glumshanks"))),
+    villain(1038, "Blaster-Tron", Some(Light), chapter(16, "The Golden Desert", Some("Diggs"))),
+    villain(1039, "Tae Kwon Crow", Some(Dark), chapter(16, "The Golden Desert", Some("Tessa"))),
+    villain(1040, "Pain-yatta", Some(Magic), chapter(10, "Secret Sewers of Supreme Stink", Some("Bag O' Bones"))),
+    villain(1041, "Smoke Scream", Some(Fire), chapter(18, "The Ultimate Weapon", None)),
+    villain(1042, "Eye Five", Some(Light), chapter(6, "Rainfish Riviera", Some("Doublooney"))),
+    villain(1043, "Grave Clobber", Some(Earth), chapter(17, "Lair of the Golden Queen", Some("Cali"))),
+    villain(1044, "Threatpack", Some(Water), chapter(15, "Skyhighlands", None)),
+    villain(1045, "Mab Lobs", Some(Tech), place("Mirror of Mystery", Some("Kaos"))),
+    villain(1046, "Eye Scream", Some(Dark), chapter(7, "Monster Marsh", Some("Cali"))),
 ];
 
 /// The villain's variant form, for the six that have one. The first word is
@@ -95,6 +121,20 @@ mod tests {
         for (at, each) in VILLAINS.iter().enumerate() {
             assert_eq!(each.id, 1001 + at as u16, "{}", each.name);
         }
+    }
+
+    #[test]
+    fn a_chapter_has_one_name_and_a_quest_one_place() {
+        let mut names = std::collections::BTreeMap::new();
+        for Villain { name, quest, .. } in VILLAINS {
+            assert!(!quest.place.is_empty(), "{name}");
+            if let Some(chapter) = quest.chapter {
+                assert!((1..=18).contains(&chapter), "{name}");
+                assert_eq!(*names.entry(chapter).or_insert(quest.place), quest.place, "{name}");
+            }
+        }
+        let gulper = VILLAINS[8].quest;
+        assert_eq!((gulper.chapter, gulper.place, gulper.giver), (Some(2), "Know-It-All Island", Some("Mags")));
     }
 
     #[test]

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { availableTrap, fits, soldIn } from "./availableTrap.ts";
 
 const rust = (file) => readFileSync(new URL(`../src-tauri/src/core/${file}`, import.meta.url), "utf8");
-const villains = [...rust("villains.rs").matchAll(/villain\((\d+), "([^"]+)", (?:Some\((\w+)\)|None)\)/g)].map(([, id, name, element]) => ({
+const villains = [...rust("villains.rs").matchAll(/villain\((\d+), "([^"]+)", (?:Some\((\w+)\)|None), /g)].map(([, id, name, element]) => ({
   id: Number(id),
   name,
   element: element?.toLowerCase() ?? null,
