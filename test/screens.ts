@@ -1334,8 +1334,10 @@ test("With only the game's own figures, those from earlier games are in a tab of
   check(tiles(menu) === "My Bash,My Spyro,My Fiesta,Mystery", tiles(menu));
 
   menu = await portalMenu("superchargers", "ps3", "none", figures, MADE, ["", ""], true);
-  check(tabsOf(menu).join() === `Saved,Undead,Trophies,${EARLIER},Game modes`, tabsOf(menu).join());
+  check(tabsOf(menu).join() === `Saved,Favourites,Undead,Trophies,${EARLIER},Game modes`, tabsOf(menu).join());
   check(tiles(menu) === "My Fiesta,Mystery", tiles(menu));
+  open(menu, "Favourites");
+  check(tiles(menu) === "My Bash", `a favourite from an earlier game is there too: ${tiles(menu)}`);
   open(menu, EARLIER);
   check(tiles(menu) === "My Bash,My Spyro,Wildfire,Snap Shot,Air Hourglass,Water Log Holder,Water Tiki,Blast Zone,Wash Buckler", tiles(menu));
   const heads = [...menu.querySelectorAll(".portal-grid .portal-shelf-head b")].map((head) => head.textContent).join();
@@ -1364,6 +1366,7 @@ test("With only the game's own figures, those from earlier games are in a tab of
 
   menu = await portalMenu("spyro", "wii", "none", [older], MADE, ["", ""], true);
   check(!tabsOf(menu).includes(EARLIER), "the first game has none before it");
+  check(!tabsOf(menu).includes("Favourites"), "no tab for favourites before there is one");
 });
 
 /// A portal that takes figures and gives them up, named by their files.

@@ -958,6 +958,10 @@ body {
   color: var(--kind-trap);
 }
 
+.portal-tab-mark.favourite {
+  color: var(--warn);
+}
+
 .portal-tab-mark.villain {
   color: var(--ink);
 }

@@ -161,6 +161,7 @@ const MARKS: Record<string, string> = {
   swapper: lines("shuffle"),
   special: lines("tag"),
   earlier: lines("history"),
+  favourite: lines("star"),
   search: lines("search"),
 };
 
@@ -802,7 +803,7 @@ function buildTabs() {
       return top && bottom ? [{ name: mixedName(top, bottom), element: top.element, kind: top.kind, swap: { top, bottom }, pair: true }] : [];
     })
     .filter((each, index, all) => all.findIndex((other) => keyOf(other) === keyOf(each)) === index);
-  // The favourites first, and only here: the first of a character in `mine`
+  // The favourites first, also in a tab of their own: the first of a character in `mine`
   // is the one its tile puts on, the one used last.
   const saved: Tab = {
     label: t("Saved"),
@@ -908,7 +909,10 @@ function buildTabs() {
   };
   const order: (Tab | null)[] = (game && orders[game]) || usual;
   if (ownFiguresOnly && game && game !== FIRST_GAME) order.push(takeEarlier(game, [saved, ...order.filter((each) => each !== null)]));
-  tabs = [saved, ...order.filter((each): each is Tab => Boolean(each && (each.tray || each.entries.length > 0)))];
+  // Made after the earlier games' figures are taken out: a favourite is there
+  // whichever game it is from.
+  const favourites: Tab = { label: t("Favourites"), mark: "favourite", mine: true, entries: own(mine.filter((figure) => figure.favourite)) };
+  tabs = [saved, ...[favourites, ...order].filter((each): each is Tab => Boolean(each && (each.tray || each.entries.length > 0)))];
   // Last, out of the way of everyone who doesn't use them, and first while
   // a run is on. The modes go by chapters, and Racing has none.
   const modesTab: Tab = { label: t("Game modes"), mark: "modes", entries: [], modes: true };
