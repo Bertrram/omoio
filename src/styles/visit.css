@@ -316,6 +316,12 @@ body {
   margin-bottom: 0.4em;
 }
 
+/* As tall with two figures under a tab as with forty, so the tabs stay where
+   they are. */
+.visit-figures:has(.visit-nav:not([hidden])) {
+  height: calc(var(--text) * 28);
+}
+
 /* The tabs, as over the shelf on the host's PC. */
 .visit-nav {
   display: flex;
@@ -332,9 +338,18 @@ body {
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  /* A tab there is no room for fades out, and there is room past the last. */
+  mask-image: linear-gradient(to right, currentColor calc(100% - var(--text) * 2), transparent);
+}
+
+.visit-tabs::after {
+  content: "";
+  flex: none;
+  width: calc(var(--text) * 1.2);
 }
 
 .visit-tab {
+  scroll-margin-inline: calc(var(--text) * 2.4);
   display: flex;
   flex: none;
   align-items: center;
@@ -482,6 +497,8 @@ body {
   max-width: 100%;
   display: -webkit-box;
   overflow: hidden;
+  /* For the tails of letters such as g. */
+  padding-bottom: 0.15em;
   line-height: 1.2;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

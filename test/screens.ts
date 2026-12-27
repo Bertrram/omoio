@@ -2636,6 +2636,8 @@ test("A friend finds a Skylander by typing, and goes back from it", async () => 
   const now: Figures = { t: "figures", on: [], mine: [], said: null };
   const menu = figureMenu(now, { host: "Mia" }, [offered(4, "Bash", "earth"), offered(6, "Old Terrafin", "earth", { variant: 9, same_look: true })], (place) => place, () => {}, () => {});
   onScreen(menu.box);
+  // A sheet an earlier test left open holds the page behind it.
+  document.getElementById("app")!.inert = false;
   await until(() => menu.does() === "Put on", "something to pick");
   check(!menu.back(), "nothing to go back from");
   check(menu.types(new KeyboardEvent("keydown", { key: "t" })), "a letter begins a search");
