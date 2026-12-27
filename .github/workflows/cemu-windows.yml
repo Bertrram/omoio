@@ -1,0 +1,77 @@
+name: Build Cemu for Windows
+# Builds one commit of Bertrram/Cemu for Windows and packs it as the releases there
+# are packed. It makes no release and no tag.
+on:
+  push:
+    branches:
+      - try-cemu-build
+permissions:
+  contents: read
+env:
+  COMMIT: 0d97888bf1b3582b7adf478d0bda7f4b52bffdc2
+  VERSION: 2.6-6
+  VCPKG_ROOT: "${{ github.workspace }}/dependencies/vcpkg"
+  VCPKG_BINARY_SOURCES: "clear;files,D:/vcpkg-cache,readwrite"
+  VCPKG_DISABLE_METRICS: "1"
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Bertrram/Cemu
+          ref: ${{ env.COMMIT }}
+          submodules: recursive
+      - run: mkdir -Force D:/vcpkg-cache
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: D:/vcpkg-cache
+          key: vcpkg-${{ hashFiles('vcpkg.json') }}
+      - uses: jwlawson/actions-setup-cmake@v2
+        with:
+          cmake-version: "3.29.0"
+      - run: ./dependencies/vcpkg/bootstrap-vcpkg.bat
+      - run: |
+          mkdir -Force build
+          cd build
+          cmake .. -DCMAKE_BUILD_TYPE=release -DVCPKG_INSTALL_OPTIONS="--clean-after-build"
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: D:/vcpkg-cache
+          key: vcpkg-${{ hashFiles('vcpkg.json') }}
+      # The same optimised program, with symbols beside it so a crash can be read
+      - run: cmake --build build --config release
+        env:
+          CL: /Z7
+          LINK: /DEBUG:FULL /OPT:REF /OPT:ICF /PDBALTPATH:Cemu.pdb
+      - name: Pack it
+        shell: bash
+        run: |
+          mv bin/Cemu_release.exe Cemu.exe
+          mv bin/Cemu_release.pdb Cemu.pdb
+          git archive --format=zip -o files.zip HEAD bin
+          cat > pack.py <<'END'
+          import os, zipfile
+          top = f"Cemu_{os.environ['VERSION']}/"
+          with zipfile.ZipFile(f"cemu-{os.environ['VERSION']}-windows-x64.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
+              out.write("Cemu.exe", top + "Cemu.exe")
+              with zipfile.ZipFile("files.zip") as files:
+                  for each in files.infolist():
+                      if not each.is_dir():
+                          out.writestr(zipfile.ZipInfo(top + each.filename[len("bin/"):], each.date_time), files.read(each), zipfile.ZIP_DEFLATED)
+              print(len(out.namelist()), "files")
+          END
+          python pack.py
+          git rev-parse HEAD
+          sha256sum Cemu.exe cemu-*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cemu-windows-x64
+          path: cemu-*-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cemu-symbols
+          path: Cemu.pdb
