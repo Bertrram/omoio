@@ -240,7 +240,7 @@ fn driver_of(id: &str) -> Driver {
 }
 
 /// Empty when the device hasn't got it.
-fn property(node: u32, key: &DEVPROPKEY) -> Vec<u8> {
+pub(crate) fn property(node: u32, key: &DEVPROPKEY) -> Vec<u8> {
     // Longer than a service's name or an inf's can be.
     let mut room = vec![0u8; 1024];
     let (mut size, mut kind) = (room.len() as u32, DEVPROPTYPE(0));
@@ -250,9 +250,15 @@ fn property(node: u32, key: &DEVPROPKEY) -> Vec<u8> {
     room
 }
 
-fn text(bytes: &[u8]) -> String {
+pub(crate) fn text(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
     until_zero(&units)
+}
+
+/// Each of a property's texts, when it is a list of them.
+pub(crate) fn texts(bytes: &[u8]) -> Vec<String> {
+    let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    units.split(|&unit| unit == 0).filter(|text| !text.is_empty()).map(String::from_utf16_lossy).collect()
 }
 
 fn until_zero(units: &[u16]) -> String {

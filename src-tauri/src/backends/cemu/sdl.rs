@@ -42,8 +42,24 @@
 //!
 //! So Omoio reads the same HID devices the way SDL does on Windows
 //! (`hid_enumerate` in SDL's `hidapi/windows/hid.c`) and works the GUID out
-//! here. A Cemu built with SDL 3 makes its GUIDs differently, and this would
-//! need reading again then.
+//! here.
+//!
+//! A Cemu made from its main branch is built with SDL 3 instead, 3.4.20 by its
+//! `vcpkg.json` (read 27 December 2026 with SDL's own source, the same files
+//! as above). The GUID has the same 16 bytes there, but for three things:
+//!
+//! - the bus is Bluetooth (0x0005) for a pad Windows has over Bluetooth, as
+//!   hidapi now asks for it (`hid_internal_detect_bus_type`)
+//! - a pad on a cable that reports version 0 has the version in Windows'
+//!   hardware ids, and one that gives no manufacturer has the one Windows
+//!   gives it, which the CRC is then of too (`hid_internal_get_usb_info`)
+//!
+//! The names the drivers give, the `h` and the last byte are the same. SDL 3
+//! numbers buttons, sticks and triggers as SDL 2 does, but reports a Switch
+//! pad's face buttons by where they sit, on a cable as well, where the GUID
+//! can't tell the two apart. So a pad's file is written for the SDL in the
+//! Cemu installed (`release::sdl`), and again before every game, which is what
+//! takes a player from one Cemu to the other and back.
 
 /// The pads SDL's HID drivers take in Cemu, by vendor and product id, with
 /// which driver it is: Sony's PS5 and PS4 pads and Nintendo's Pro Controller,
@@ -75,10 +91,20 @@ const GILRS_NAMES: [(u16, u16, &str); 6] = [
     (NINTENDO, 0x2009, "Nintendo Switch Pro Controller"),
 ];
 
+/// `SDL_HARDWARE_BUS_USB` and `SDL_HARDWARE_BUS_BLUETOOTH`.
+const USB: u16 = 0x0003;
+const BLUETOOTH: u16 = 0x0005;
 /// What SDL marks its HID drivers' GUIDs with.
 const HIDAPI: u8 = b'h';
 /// What a Pro Controller reports itself as (`k_eSwitchDeviceInfoControllerType_ProController`).
 const SWITCH_PRO: u8 = 3;
+
+/// The SDL a Cemu is built with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Sdl {
+    Two,
+    Three,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
@@ -87,8 +113,8 @@ enum Kind {
     SwitchPro,
 }
 
-/// A HID device as SDL's enumeration on Windows sees it: its attributes and
-/// strings, each string `None` where Windows had none to give. With it,
+/// A HID device as the enumeration of `sdl` on Windows sees it: its attributes
+/// and strings, each string `None` where Windows had none to give. With it,
 /// whether Windows has it over Bluetooth, which SDL 2.30 never asks (`pick`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct HidPad {
@@ -98,6 +124,7 @@ pub struct HidPad {
     pub manufacturer: Option<String>,
     pub product_name: Option<String>,
     pub bluetooth: bool,
+    pub sdl: Sdl,
 }
 
 /// Cemu's name for a pad, and whether its face buttons go by the letters on
@@ -139,7 +166,8 @@ pub fn find_named(name: &str, ordinal: usize, hid: &[HidPad]) -> Option<Found> {
 /// SDL gives a pad on Bluetooth no joystick while the same pad is on USB too
 /// ("Prefer the USB device over the Bluetooth device", with
 /// `HIDAPI_HasConnectedUSBDevice`, in the PS4, PS5 and Switch drivers'
-/// `InitDevice`, release-2.30.3, read 8 October 2026). It knows the same pad
+/// `InitDevice`, release-2.30.3, read 8 October 2026, and the same in 3.4.20,
+/// read 27 December 2026). It knows the same pad
 /// by a serial number it asks the pad for, and asking a DualSense over
 /// Bluetooth switches it to reports other programs cannot read until it is
 /// turned off (`HIDAPI_DriverPS5_InitDevice`, `SDL_hints.h`). So Omoio does
@@ -156,7 +184,7 @@ fn pick(ours: &[&HidPad], ordinal: usize) -> Option<Found> {
     let before = ours[..ordinal].iter().filter(|other| self::guid(other) == Some(guid)).count();
     Some(Found {
         uuid: format!("{before}_{}", hex(&guid)),
-        by_label: kind(pad.vendor, pad.product) == Some(Kind::SwitchPro),
+        by_label: pad.sdl == Sdl::Two && kind(pad.vendor, pad.product) == Some(Kind::SwitchPro),
     })
 }
 
@@ -174,13 +202,14 @@ fn kind(vendor: u16, product: u16) -> Option<Kind> {
         .map(|(_, _, kind)| *kind)
 }
 
-/// The GUID SDL 2.30 gives this pad in Cemu, or `None` for one its HID
+/// The GUID its SDL gives this pad in Cemu, or `None` for one its HID
 /// drivers do not take there.
 pub fn guid(pad: &HidPad) -> Option<[u8; 16]> {
     let kind = kind(pad.vendor, pad.product)?;
     let manufacturer = pad.manufacturer.as_deref();
     let product = pad.product_name.as_deref();
-    let mut guid = create_guid(pad.vendor, pad.product, pad.version, manufacturer, product);
+    let bus = if pad.sdl == Sdl::Three && pad.bluetooth { BLUETOOTH } else { USB };
+    let mut guid = create_guid(bus, pad.vendor, pad.product, pad.version, manufacturer, product);
     match kind {
         Kind::Ps5(name) => rename(&mut guid, pad, name),
         Kind::Ps4 => rename(&mut guid, pad, "PS4 Controller"),
@@ -198,14 +227,21 @@ fn rename(guid: &mut [u8; 16], pad: &HidPad, name: &str) {
 }
 
 /// `SDL_CreateJoystickGUID` for a HID pad, which always has both ids.
-fn create_guid(vendor: u16, product: u16, version: u16, manufacturer: Option<&str>, name: Option<&str>) -> [u8; 16] {
+fn create_guid(
+    bus: u16,
+    vendor: u16,
+    product: u16,
+    version: u16,
+    manufacturer: Option<&str>,
+    name: Option<&str>,
+) -> [u8; 16] {
     let crc = match (manufacturer, name) {
         (Some(m), Some(p)) if !m.is_empty() && !p.is_empty() => crc16(format!("{m} {p}").as_bytes()),
         (_, Some(p)) => crc16(p.as_bytes()),
         _ => 0,
     };
     let mut guid = [0u8; 16];
-    guid[0..2].copy_from_slice(&0x0003u16.to_le_bytes());
+    guid[0..2].copy_from_slice(&bus.to_le_bytes());
     guid[2..4].copy_from_slice(&crc.to_le_bytes());
     guid[4..6].copy_from_slice(&vendor.to_le_bytes());
     guid[8..10].copy_from_slice(&product.to_le_bytes());
@@ -236,7 +272,9 @@ fn hex(guid: &[u8; 16]) -> String {
 /// name of its own in SDL's list of controllers, so the name comes from the
 /// pad's strings or, failing those, from its kind.
 fn joystick_name(vendor: u16, product: u16, manufacturer: Option<&str>, name: Option<&str>) -> String {
-    const REPLACEMENTS: [(&str, &str); 12] = [
+    const REPLACEMENTS: [(&str, &str); 13] = [
+        // Only in SDL 3, and only there does a pad have it (`fill_in`).
+        ("(Standard system devices) ", ""),
         ("ASTRO Gaming", "ASTRO"),
         ("Bensussen Deutsch & Associates,Inc.(BDA)", "BDA"),
         ("Guangzhou Chicken Run Network Technology Co., Ltd.", "GameSir"),
@@ -305,12 +343,34 @@ fn joystick_name(vendor: u16, product: u16, manufacturer: Option<&str>, name: Op
     String::from_utf8_lossy(&full).into_owned()
 }
 
-/// The HID devices SDL would look at, in the order it finds them: present
+/// What SDL 3 adds to a pad on a cable from the USB device it is part of: the
+/// version in its hardware ids, `USB\VID_054C&PID_0CE6&REV_0100&MI_03`, when
+/// the pad reports none, and Windows' name for its maker, in Windows'
+/// language, when the pad has none of its own (`hid_internal_get_usb_info`).
+fn fill_in(pad: &mut HidPad, hardware_ids: &[String], manufacturer: String) {
+    if pad.version == 0 {
+        pad.version = hardware_ids.iter().find_map(|id| revision(id)).unwrap_or(0);
+    }
+    if pad.manufacturer.as_deref().unwrap_or("").is_empty() {
+        pad.manufacturer = Some(manufacturer);
+    }
+}
+
+fn revision(hardware_id: &str) -> Option<u16> {
+    let id = hardware_id.to_uppercase();
+    let digits = id.split("REV_").nth(1)?.split(|c: char| !c.is_ascii_hexdigit()).next()?;
+    u16::from_str_radix(digits, 16).ok().filter(|&version| version != 0)
+}
+
+/// The HID devices `sdl` would look at, in the order it finds them: present
 /// ones with a driver, not XInput (whose paths hold `&ig_`), that open for
 /// reading and writing, and whose top usage is a joystick, a gamepad or a
 /// multi-axis controller (`hid_enumerate`, SDL's `hidapi/windows/hid.c`).
+/// SDL 3 asks Windows for the same devices another way, and no document says
+/// in the same order, which could only swap two pads of one model.
 #[cfg(windows)]
-pub fn hid_pads() -> Vec<HidPad> {
+pub fn hid_pads(sdl: Sdl) -> Vec<HidPad> {
+    use crate::real_portal::{property, text, texts};
     use windows::core::PCWSTR;
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
         CM_Get_DevNode_Registry_PropertyW, CM_Get_Parent, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo,
@@ -326,6 +386,7 @@ pub fn hid_pads() -> Vec<HidPad> {
     use std::os::windows::ffi::OsStringExt;
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Devices::Properties::{DEVPKEY_Device_HardwareIds, DEVPKEY_Device_Manufacturer};
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 
@@ -372,40 +433,44 @@ pub fn hid_pads() -> Vec<HidPad> {
         }
     }
 
-    /// Whether Windows has the device over Bluetooth, told by the compatible
-    /// ids of the device it hangs from, as hidapi 0.14 tells a HID device's
+    enum Bus {
+        Usb,
+        Bluetooth,
+        Other,
+    }
+
+    /// The bus Windows has the device on, told by the compatible ids of
+    /// `parent`, the device it hangs from, as hidapi 0.14 tells a HID device's
     /// bus (`hid_internal_get_info` in its `windows/hid.c`, read 8 October
     /// 2026): the first id naming USB makes it USB, the first naming BTHENUM
     /// or BTHLEDEVICE Bluetooth.
-    fn on_bluetooth(device: u32) -> bool {
-        let mut parent = 0u32;
+    fn bus_of(parent: u32) -> Bus {
         let mut ids = [0u16; 1024];
         let mut length = std::mem::size_of_val(&ids) as u32;
         // Calls into Windows with a buffer of the size handed over.
         let read = unsafe {
-            CM_Get_Parent(&mut parent, device, 0) == CR_SUCCESS
-                && CM_Get_DevNode_Registry_PropertyW(
-                    parent,
-                    CM_DRP_COMPATIBLEIDS,
-                    None,
-                    Some(ids.as_mut_ptr().cast()),
-                    &mut length,
-                    0,
-                ) == CR_SUCCESS
+            CM_Get_DevNode_Registry_PropertyW(
+                parent,
+                CM_DRP_COMPATIBLEIDS,
+                None,
+                Some(ids.as_mut_ptr().cast()),
+                &mut length,
+                0,
+            ) == CR_SUCCESS
         };
         if !read {
-            return false;
+            return Bus::Other;
         }
         for id in ids.split(|&c| c == 0).take_while(|id| !id.is_empty()) {
             let id = String::from_utf16_lossy(id).to_uppercase();
             if id.contains("USB") {
-                return false;
+                return Bus::Usb;
             }
             if id.contains("BTHENUM") || id.contains("BTHLEDEVICE") {
-                return true;
+                return Bus::Bluetooth;
             }
         }
-        false
+        Bus::Other
     }
 
     let mut found = Vec::new();
@@ -479,14 +544,23 @@ pub fn hid_pads() -> Vec<HidPad> {
                 && caps.UsagePage == GENERIC_DESKTOP
                 && [JOYSTICK, GAMEPAD, MULTI_AXIS].contains(&caps.Usage)
             {
-                found.push(HidPad {
+                let mut parent = 0u32;
+                let hangs = CM_Get_Parent(&mut parent, device.DevInst, 0) == CR_SUCCESS;
+                let bus = if hangs { bus_of(parent) } else { Bus::Other };
+                let mut pad = HidPad {
                     vendor: attributes.VendorID,
                     product: attributes.ProductID,
                     version: attributes.VersionNumber,
                     manufacturer: read_string(|buffer, length| HidD_GetManufacturerString(handle, buffer, length)),
                     product_name: read_string(|buffer, length| HidD_GetProductString(handle, buffer, length)),
-                    bluetooth: on_bluetooth(device.DevInst),
-                });
+                    bluetooth: matches!(bus, Bus::Bluetooth),
+                    sdl,
+                };
+                if sdl == Sdl::Three && matches!(bus, Bus::Usb) {
+                    let ids = texts(&property(parent, &DEVPKEY_Device_HardwareIds));
+                    fill_in(&mut pad, &ids, text(&property(parent, &DEVPKEY_Device_Manufacturer)));
+                }
+                found.push(pad);
             }
             drop(file);
         }
@@ -496,7 +570,7 @@ pub fn hid_pads() -> Vec<HidPad> {
 }
 
 #[cfg(not(windows))]
-pub fn hid_pads() -> Vec<HidPad> {
+pub fn hid_pads(_sdl: Sdl) -> Vec<HidPad> {
     Vec::new()
 }
 
@@ -512,7 +586,17 @@ mod tests {
             manufacturer: manufacturer.map(str::to_string),
             product_name: name.map(str::to_string),
             bluetooth: false,
+            sdl: Sdl::Two,
         }
+    }
+
+    fn in_sdl3(mut pad: HidPad) -> HidPad {
+        pad.sdl = Sdl::Three;
+        pad
+    }
+
+    fn switch_pro() -> HidPad {
+        pad(NINTENDO, 0x2009, 0x0210, Some("Nintendo Co., Ltd."), Some("Pro Controller"))
     }
 
     fn dualsense() -> HidPad {
@@ -591,6 +675,58 @@ mod tests {
         let ps4 = pad(SONY, 0x09CC, 0x0100, Some("Sony Interactive Entertainment"), Some("Wireless Controller"));
         let hid = [over_bluetooth(ps4.clone(), 0x0000), ps4];
         assert_eq!(find(SONY, 0x09CC, 0, &hid).unwrap().uuid, "0_03008fe54c050000cc09000000016800");
+    }
+
+    #[test]
+    fn sdl_3_says_bluetooth_in_the_guid_and_changes_no_other_byte() {
+        let ps4 = pad(SONY, 0x09CC, 0x0100, Some("Sony Interactive Entertainment"), Some("Wireless Controller"));
+        for (pad, bluetooth) in [
+            (dualsense(), "050057564c050000e60c000000016800"),
+            (ps4, "05008fe54c050000cc09000000016800"),
+            (switch_pro(), "0500bb977e0500000920000010026803"),
+        ] {
+            let version = pad.version;
+            assert_eq!(guid(&in_sdl3(pad.clone())), guid(&pad), "on a cable it is as in SDL 2");
+            let wireless = over_bluetooth(pad, version);
+            assert_eq!(hex(&guid(&wireless).unwrap()), format!("0300{}", &bluetooth[4..]), "SDL 2");
+            assert_eq!(hex(&guid(&in_sdl3(wireless)).unwrap()), bluetooth, "SDL 3");
+        }
+    }
+
+    #[test]
+    fn sdl_3_has_a_switch_pads_buttons_by_place() {
+        for wireless in [false, true] {
+            let mut pro = switch_pro();
+            pro.bluetooth = wireless;
+            assert!(find(NINTENDO, 0x2009, 0, &[pro.clone()]).unwrap().by_label);
+            assert!(!find(NINTENDO, 0x2009, 0, &[in_sdl3(pro)]).unwrap().by_label);
+        }
+    }
+
+    #[test]
+    fn sdl_3_counts_a_pad_on_bluetooth_apart_from_one_on_a_cable() {
+        let hid = [over_bluetooth(dualsense(), 0x0100), dualsense(), over_bluetooth(dualsense(), 0x0100)].map(in_sdl3);
+        let uuid = |at| find(SONY, 0x0CE6, at, &hid).unwrap().uuid;
+        assert_eq!(uuid(0), "0_030057564c050000e60c000000016800", "the one on a cable first");
+        assert_eq!(uuid(1), "0_050057564c050000e60c000000016800");
+        assert_eq!(uuid(2), "1_050057564c050000e60c000000016800");
+    }
+
+    #[test]
+    fn sdl_3_fills_in_what_a_pad_on_a_cable_leaves_out() {
+        let ids = [r"USB\VID_057E&PID_2009&REV_0210".to_string(), r"USB\VID_057E&PID_2009".to_string()];
+        let windows = || "(Standard system devices)".to_string();
+        let mut bare = in_sdl3(pad(NINTENDO, 0x2009, 0, None, Some("Pro Controller")));
+        fill_in(&mut bare, &ids, windows());
+        // CRC-16 of "(Standard system devices) Pro Controller" is 0xC80A.
+        assert_eq!(hex(&guid(&bare).unwrap()), "03000ac87e0500000920000010026803");
+
+        let mut whole = in_sdl3(switch_pro());
+        fill_in(&mut whole, &[r"USB\VID_057E&PID_2009&REV_0999".to_string()], windows());
+        assert_eq!(whole, in_sdl3(switch_pro()), "what the pad says itself stands");
+
+        assert_eq!(revision(r"usb\vid_054c&pid_0ce6&rev_0100&mi_03"), Some(0x0100));
+        assert_eq!(revision(r"USB\VID_054C&PID_0CE6"), None);
     }
 
     #[test]
