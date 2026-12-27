@@ -119,7 +119,7 @@ pub trait EmulatorBackend: Sync {
     /// The newest official release, in the form `detect_version` reports, so
     /// the two can be compared. Boxed for the same reason as
     /// `refresh_catalogue`; `'static` because it borrows nothing.
-    fn newest_version(&self) -> futures_util::future::BoxFuture<'static, Result<String, String>>;
+    fn newest_version(&self, app: &AppHandle) -> futures_util::future::BoxFuture<'static, Result<String, String>>;
 
     /// Whether the player chose the release installed over the one Omoio
     /// would update to, so no update replaces it.
@@ -131,6 +131,12 @@ pub trait EmulatorBackend: Sync {
     /// build of its own to put there instead.
     fn on_official(&self, _app: &AppHandle) -> bool {
         false
+    }
+
+    /// Whether a faster build of Omoio's own that is still being tested is the
+    /// one installed. `None` where it isn't and there is none to switch to.
+    fn on_faster(&self, _app: &AppHandle) -> Option<bool> {
+        None
     }
 
     /// The program of Omoio's own copy of the emulator, there or not.
@@ -1757,7 +1763,9 @@ mod tests {
         for refused in [None, Some("2.6"), Some("2.6-1"), Some("2.6-2"), Some("2.7"), Some("nightly")] {
             assert!(cemu::checks_pads(refused).is_err(), "{refused:?}");
         }
-        assert_eq!(cemu::checks_pads(Some("2.6-3")), Ok(()));
+        for taken in ["2.6-3", "2.6-4", "2.6-6"] {
+            assert_eq!(cemu::checks_pads(Some(taken)), Ok(()), "{taken}");
+        }
         // The way out differs: another Cemu, or a newer one.
         assert!(cemu::checks_pads(Some("2.6")).unwrap_err().contains("Omoio's own Cemu"));
         assert!(cemu::checks_pads(Some("2.6-2")).unwrap_err().contains("Update"));

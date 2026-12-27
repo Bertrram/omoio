@@ -3133,6 +3133,9 @@ pub struct EmulatorVersion {
     pub chosen: bool,
     /// It is the emulator's own release, where Omoio has its own build too.
     pub official: bool,
+    /// Whether it is a faster build of Omoio's own that is still being tested.
+    /// `None` where it isn't and there is none to switch to.
+    pub faster: Option<bool>,
 }
 
 /// What each emulator Omoio runs has installed, for the Emulators screen.
@@ -3146,6 +3149,7 @@ pub async fn emulator_versions(app: AppHandle) -> Result<Vec<EmulatorVersion>, S
                 version: backend.detect_version(&app),
                 chosen: backend.stays_as_it_is(&app),
                 official: backend.on_official(&app),
+                faster: backend.on_faster(&app),
             })
             .collect()
     })
@@ -3188,7 +3192,7 @@ pub async fn emulator_updates(app: AppHandle, asked: bool) -> Vec<EmulatorUpdate
         if !asked && installed == rpcs3::UNKNOWN_VERSION {
             continue;
         }
-        let Ok(newest) = backend.newest_version().await else {
+        let Ok(newest) = backend.newest_version(&app).await else {
             continue;
         };
         if crate::core::versions::is_newer_release(&newest, &installed) {
@@ -3203,10 +3207,10 @@ pub async fn emulator_updates(app: AppHandle, asked: bool) -> Vec<EmulatorUpdate
     behind
 }
 
-/// Installs Cemu: the official one or Omoio's own build when `official`
-/// says which, and otherwise whichever was chosen last.
+/// Installs Cemu: the one `build` names, and otherwise whichever was chosen
+/// last.
 #[tauri::command]
-pub async fn install_cemu(app: AppHandle, state: State<'_, InstallState>, official: Option<bool>) -> Result<String, String> {
+pub async fn install_cemu(app: AppHandle, state: State<'_, InstallState>, build: Option<crate::backends::cemu::release::Build>) -> Result<String, String> {
     refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
     let _installing = state.begin_install(&crate::backends::cemu::Cemu)?;
     // Asked once marked as installing, as for Dolphin below.
@@ -3215,7 +3219,7 @@ pub async fn install_cemu(app: AppHandle, state: State<'_, InstallState>, offici
     }
     state.cancel_cemu.store(false, Ordering::Relaxed);
     let cancel = state.cancel_cemu.clone();
-    crate::backends::cemu::install(app, official, cancel).await
+    crate::backends::cemu::install(app, build, cancel).await
 }
 
 /// Puts a Wii U game on OpenGL, offered after Vulkan failed for it.

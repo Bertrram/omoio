@@ -73,12 +73,14 @@ const NOT_LISTED: &str = "Cemu didn't list this game's disc. Its key may be miss
 const LOOKS_DIFFERENT: &str = "Cemu's Title Manager looks different from what Omoio knows.";
 
 /// Has the Cemu at `exe`, whose settings are in `settings`, make a .wua of the
-/// disc image `disc`, the game called `title` in the library, at `into`.
+/// disc image `disc`, with `english` as its number for English (`super::english`),
+/// the game called `title` in the library, at `into`.
 /// `progress` hears how far it is, out of 100. Cemu is closed again
 /// afterwards, and its settings are put back as they were.
 pub fn make_wua(
     exe: &Path,
     settings: &Path,
+    english: &str,
     disc: &Path,
     title: &str,
     into: &Path,
@@ -94,7 +96,7 @@ pub fn make_wua(
     let ours = format!("<GamePaths>\n        <Entry>{}</Entry>\n    </GamePaths>", escaped(&folder.to_string_lossy()));
     let mut text = with_game_paths(&before, &ours);
     // The Title Manager's labels are found by their English names.
-    text = super::set_setting(&text, &[], "language", super::ENGLISH);
+    text = super::set_setting(&text, &[], "language", english);
     text = super::set_setting(&text, &["window_position"], "x", super::OFF_SCREEN);
     text = super::set_setting(&text, &["window_position"], "y", super::OFF_SCREEN);
     crate::core::files::replace(settings, text).map_err(|_| "Couldn't change Cemu's settings.".to_string())?;

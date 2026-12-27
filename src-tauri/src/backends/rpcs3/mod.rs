@@ -493,7 +493,7 @@ impl super::EmulatorBackend for Rpcs3 {
         "RPCS3"
     }
 
-    fn newest_version(&self) -> futures_util::future::BoxFuture<'static, Result<String, String>> {
+    fn newest_version(&self, _app: &AppHandle) -> futures_util::future::BoxFuture<'static, Result<String, String>> {
         Box::pin(newest_version())
     }
 

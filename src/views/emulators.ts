@@ -161,7 +161,7 @@ async function rpcs3Rows(): Promise<HTMLElement[]> {
 /// user brings. Omoio adds the file's keys where Cemu looks and nothing more.
 /// Omoio's Cemu is its own, apart from any the user already has, so keys in
 /// theirs don't show here until they are brought over.
-async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElement[]> {
+async function cemuRows({ official, chosen, faster }: EmulatorVersion): Promise<HTMLElement[]> {
   const keys = row(t("Wii U disc keys"), KEYS_ARE_FOR);
   const counted = (n: number) => (n === 0 ? t("No keys added") : plural(n, "1 key", "{n} keys"));
   const count = value(counted(await cemuKeys()));
@@ -185,6 +185,15 @@ async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElem
     })
   );
 
+  if (faster) {
+    const using = row(
+      t("Using the faster Cemu"),
+      t("It is still being tested, and controllers may not work in it. Your saves, keys and settings stay when you switch back.")
+    );
+    using.right.append(installer("wiiu", t("Switch to Omoio's usual Cemu"), "switch", () => installCemu("omoio")));
+    return [keys.row, using.row, reinstallRow("wiiu")];
+  }
+
   // Omoio's own build of Cemu crashes as a game starts on some PCs, so the
   // official one can take its place. Updates leave that choice alone.
   const which = official
@@ -199,9 +208,18 @@ async function cemuRows({ official, chosen }: EmulatorVersion): Promise<HTMLElem
         t("Omoio normally uses its own version of Cemu. In the official one the portal menu is slower, Trap Team's portal makes no sound, and Imaginators' Mystery Chests and last two level pieces are missing. Your saves, keys and settings stay when you switch.")
       );
   which.right.append(
-    installer("wiiu", official ? t("Switch to Omoio's Cemu") : t("Switch to the official Cemu"), "switch", () => installCemu(!official))
+    installer("wiiu", official ? t("Switch to Omoio's Cemu") : t("Switch to the official Cemu"), "switch", () => installCemu(official ? "omoio" : "official"))
   );
-  return [keys.row, which.row, reinstallRow("wiiu")];
+  const rows = [keys.row, which.row];
+  if (faster === false) {
+    const offer = row(
+      t("Faster Cemu, still being tested"),
+      t("Some Wii U games run faster in it, but controllers may not work and other things may go wrong. You can switch back here, and your saves, keys and settings stay.")
+    );
+    offer.right.append(installer("wiiu", t("Switch to the faster Cemu"), "faster", () => installCemu("faster")));
+    rows.push(offer.row);
+  }
+  return [...rows, reinstallRow("wiiu")];
 }
 
 /// Achievements for Wii and GameCube games are Dolphin's own, and so is the

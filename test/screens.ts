@@ -38,6 +38,7 @@ import { setUp } from "../src/modes/setup";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
 import { renderController } from "../src/views/controller";
+import { renderEmulators } from "../src/views/emulators";
 import { renderHomebrew } from "../src/views/homebrew";
 import { renderLibrary } from "../src/views/library";
 import { renderLogs } from "../src/views/logs";
@@ -1045,6 +1046,50 @@ test("The controller step has one place when only 3DS games are played", async (
   check(one.said === "Player 1" && !one.line.includes("player 2"), `${one.said}: ${one.line}`);
   const two = names("n3ds", "wii");
   check(two.said === "Player 1, Player 2" && two.line.includes("player 2"), `${two.said}: ${two.line}`);
+});
+
+test("The faster Cemu is offered only where there is one, with a way back", async () => {
+  const FASTER = "Switch to the faster Cemu";
+  const BACK = "Switch to Omoio's usual Cemu";
+  const asked: unknown[] = [];
+  let cemu = {};
+  answer("emulator_versions", () => [{ console: "wiiu", version: "2.6-4", chosen: false, official: false, faster: null, ...cemu }]);
+  answer("old_emulators", () => []);
+  answer("cemu_keys", () => 0);
+  answer("get_settings", () => ({ auto_update_emulators: true }));
+  answer("install_cemu", ({ build }) => (asked.push(build), "2.6-6"));
+  const page = async (now: object) => {
+    cemu = now;
+    const content = onScreen((await renderEmulators()).content);
+    const buttons = [...content.querySelectorAll("button")].map((each) => each.textContent!.trim());
+    return { content, buttons, text: content.textContent! };
+  };
+  const press = async (content: HTMLElement, label: string) => {
+    const before = asked.length;
+    buttonSaying(label, content).click();
+    await until(() => asked.length > before, label);
+    await until(() => !buttonSaying(label, content).disabled, "the install ending");
+  };
+
+  const hidden = await page({});
+  check(!hidden.text.toLowerCase().includes("faster"), "one that isn't out is spoken of");
+  check(hidden.buttons.includes("Switch to the official Cemu") && hidden.buttons.includes("Reinstall"), hidden.buttons.join(", "));
+
+  const offered = await page({ faster: false });
+  check(offered.text.includes("Faster Cemu, still being tested"), offered.text);
+  check(offered.text.includes("controllers may not work") && offered.text.includes("You can switch back here"), offered.text);
+  await press(offered.content, FASTER);
+  await press(offered.content, "Switch to the official Cemu");
+
+  const using = await page({ version: "2.6-6", faster: true });
+  check(using.text.includes("Using the faster Cemu"), using.text);
+  check(!using.buttons.includes(FASTER) && !using.buttons.includes("Switch to the official Cemu"), using.buttons.join(", "));
+  await press(using.content, BACK);
+
+  const official = await page({ version: "2.6", official: true, chosen: true, faster: false });
+  check(official.buttons.includes(FASTER), "from the official one too");
+  await press(official.content, "Switch to Omoio's Cemu");
+  check(asked.join() === "faster,official,omoio,omoio", asked.join());
 });
 
 test("Set-up can be answered with the games to play", async () => {

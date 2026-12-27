@@ -68,7 +68,7 @@ pub fn refusal(user: &Path, console: Console, since: SystemTime) -> Option<&'sta
     if written + Duration::from_secs(5) < since {
         return None;
     }
-    ending::early_end(console, &files::read_ends(&path, files::LOG_END).ok()?, false, false)
+    ending::early_end(console, &files::read_ends(&path, files::LOG_END).ok()?, false, None)
 }
 
 /// How long Dolphin may take to open a game's window before the player is

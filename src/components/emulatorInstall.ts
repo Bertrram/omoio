@@ -72,9 +72,9 @@ export const EMULATORS: { console: Console; games: string; needIt: string }[] = 
   { console: "n3ds", games: t("Nintendo 3DS games"), needIt: t("Your Nintendo 3DS games need it.") },
 ];
 
-/// Cemu can also change to the other of its two builds, which is an install
-/// with a button of its own.
-type Job = "install" | "switch";
+/// Cemu can also change to another of its builds, which is an install with a
+/// button of its own: one for the official or the usual, one for the faster.
+type Job = "install" | "switch" | "faster";
 
 /// How far an install has come, or how the last one ended. Kept here rather
 /// than with a button, since an install goes on while pages come and go.
@@ -137,7 +137,7 @@ export async function installEmulator(kind: Console, job: Job = "install", insta
 
 /// A button that installs an emulator, with its progress and a way to stop in
 /// the button's place while it does. Every one for the same emulator and job
-/// shows the same install, and one for its other job waits.
+/// shows the same install, and one for another job waits.
 export function installer(
   kind: Console,
   label: string,

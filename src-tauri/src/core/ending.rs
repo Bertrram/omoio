@@ -635,22 +635,33 @@ fn screen_effect_failed(log: &str) -> bool {
     log.contains("GLSL parsing failed for 0000000000000000_0000000000000000")
 }
 
+/// The Cemu a player whose games crash can switch to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherCemu {
+    Official,
+    Usual,
+}
+
 /// One line for the player when a game ended within `EARLY` of starting and
 /// it crashed (`decide`), or the emulator's log says why. Players whose game
 /// closed at once couldn't tell what was wrong (Discord, Koveo, 8 December
 /// 2026; four PS3 players whose game closed right after Play, December 2026).
 /// The log itself, Cemu's crash report with its stack included, is kept on
 /// the Logs page.
-/// `other_cemu` is whether there is another Cemu to switch to: Omoio's own
+/// `other_cemu` is the Cemu to switch to, if there is one: Omoio's own
 /// build crashes this way on some PCs where a player ran the same game in
-/// the official one (issue 43), so that is offered until it is the one used.
-pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: bool) -> Option<&'static str> {
+/// the official one (issue 43), so that is offered until it is the one used,
+/// and the usual one to a player trying the faster.
+pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: Option<OtherCemu>) -> Option<&'static str> {
     match console {
         Console::WiiU if vulkan_failed(log) => Some(VULKAN_FAILED),
         Console::WiiU if crashed && screen_effect_failed(log) => Some(
             "Cemu couldn't use the screen effect in one of the game's community packs. Turn off the pack you turned on last under Community packs, then start the game again.",
         ),
-        Console::WiiU if crashed && other_cemu => Some(
+        Console::WiiU if crashed && other_cemu == Some(OtherCemu::Usual) => Some(
+            "Cemu crashed as the game started. You are on the faster Cemu, which is still being tested. Switch back in Settings, under Emulators. Your saves stay. The Logs page has the details.",
+        ),
+        Console::WiiU if crashed && other_cemu == Some(OtherCemu::Official) => Some(
             "Cemu crashed as the game started. If it happens every time, switch to the official Cemu in Settings, under Emulators. Your saves stay. The Logs page has the details.",
         ),
         Console::WiiU if crashed => Some("Cemu crashed as the game started. The Logs page has the details."),
@@ -678,7 +689,7 @@ pub fn start_trouble(
     ran: std::time::Duration,
     ours: bool,
     crashed: bool,
-    other_cemu: bool,
+    other_cemu: Option<OtherCemu>,
 ) -> Option<&'static str> {
     let dolphins = matches!(console, Console::Wii | Console::GameCube);
     if dolphins && ran < UNREAD_WITHIN && log.contains(DOLPHIN_UNREAD) {
@@ -1114,20 +1125,22 @@ mod tests {
 
     #[test]
     fn a_cemu_crash_as_the_game_starts_says_so_in_one_line() {
+        const OFFICIAL: Option<OtherCemu> = Some(OtherCemu::Official);
         let cemu = |other| early_end(Console::WiiU, "", true, other).unwrap();
-        assert!(cemu(false).starts_with("Cemu crashed"));
-        assert!(!cemu(false).contains("official"), "nothing to switch to");
-        assert!(cemu(true).contains("switch to the official Cemu"));
-        assert_eq!(early_end(Console::WiiU, "", false, true), None);
+        assert!(cemu(None).starts_with("Cemu crashed"));
+        assert!(!cemu(None).contains("official"), "nothing to switch to");
+        assert!(cemu(OFFICIAL).contains("switch to the official Cemu"));
+        assert!(cemu(Some(OtherCemu::Usual)).contains("Switch back"));
+        assert_eq!(early_end(Console::WiiU, "", false, OFFICIAL), None);
         // A fail-fast skips Cemu's crash handler, so its log says nothing.
         let fail_fast = Evidence { exit_code: Some(0xC000_0409), ..Evidence::default() };
         let crashed = decide(&fail_fast) == Ending::Crashed;
-        assert!(early_end(Console::WiiU, "", crashed, true).is_some_and(|line| line.contains("official Cemu")));
+        assert!(early_end(Console::WiiU, "", crashed, OFFICIAL).is_some_and(|line| line.contains("official Cemu")));
         let vulkan = "[20:31:39.880] Unrecoverable error in Vulkan swapchain\n[20:31:39.880] Msg: x";
-        assert_eq!(early_end(Console::WiiU, vulkan, true, true), Some(VULKAN_FAILED), "not a reason to change Cemu");
+        assert_eq!(early_end(Console::WiiU, vulkan, true, OFFICIAL), Some(VULKAN_FAILED), "not a reason to change Cemu");
         let effect = "[19:24:52.027] GLSL parsing failed for 0000000000000000_0000000000000000: \"ERROR: 0:2: 'location'";
-        assert!(early_end(Console::WiiU, effect, true, true).is_some_and(|line| line.contains("community packs")));
-        let ps3 = |log: &str| early_end(Console::Ps3, log, false, false);
+        assert!(early_end(Console::WiiU, effect, true, OFFICIAL).is_some_and(|line| line.contains("community packs")));
+        let ps3 = |log: &str| early_end(Console::Ps3, log, false, None);
         assert!(ps3("·E 0:00:01.5 SYS: Failed to decrypt SELF: x").is_some_and(|line| line.contains("damaged")));
         assert!(ps3("·E 0:00:00.9 SYS: Invalid disc directory for the disc game BLES01272. (x)")
             .is_some_and(|line| line.contains("missing or damaged")));
@@ -1140,12 +1153,12 @@ mod tests {
 
     #[test]
     fn a_wii_game_dolphin_gives_up_on_says_why() {
-        let wii = |log: &str, crashed| early_end(Console::Wii, log, crashed, false);
+        let wii = |log: &str, crashed| early_end(Console::Wii, log, crashed, None);
         let booting = "00:01:200 Core\\Core.cpp:279 N[CORE]: Active title: A game (SSPP52)\n\
 00:01:900 Core\\Boot\\Boot.cpp:529 N[BOOT]: Booting from disc: D:/Games/game.iso\n";
         // A disc whose game partition can't be read: Dolphin says no more.
         assert_eq!(wii(booting, false), Some(DOLPHIN_STOPPED));
-        assert_eq!(early_end(Console::GameCube, booting, false, false), Some(DOLPHIN_STOPPED));
+        assert_eq!(early_end(Console::GameCube, booting, false, None), Some(DOLPHIN_STOPPED));
         // What Dolphin may still log as it lets go of a start that failed.
         let let_go = format!(
             "{booting}00:02:000 DiscIO\\VolumeWii.cpp:98 E[DIO]: Invalid TMD size\n\
@@ -1165,7 +1178,7 @@ mod tests {
         let no_picture = "00:01:000 Core\\Core.cpp:604 W[MASTER]: Warning: Failed to initialize video backend!";
         assert!(wii(no_picture, false).is_some_and(|line| line.contains("graphics driver")));
         assert_eq!(wii("00:00:100 N[CI]: Added device: XInput/0/Gamepad", false), None);
-        assert_eq!(early_end(Console::N3ds, booting, true, false), None);
+        assert_eq!(early_end(Console::N3ds, booting, true, None), None);
     }
 
     #[test]
@@ -1176,7 +1189,7 @@ mod tests {
         let online = "33:05:199 Core\\IOS\\Network\\SSL.cpp:168 W[MASTER]: Warning: IOS: Could not read a file required for SSL services\n";
         let closed = "33:09:000 VideoBackends\\D3D\\D3DBase.cpp:164 N[Video]: Successfully released all device references!\n";
         for ran in [drew, online] {
-            assert_eq!(early_end(Console::Wii, &format!("{booting}{ran}{closed}"), false, false), None);
+            assert_eq!(early_end(Console::Wii, &format!("{booting}{ran}{closed}"), false, None), None);
         }
     }
 
@@ -1184,7 +1197,7 @@ mod tests {
     fn a_disc_that_cant_be_read_is_said_even_when_the_player_stopped_the_game() {
         use std::time::Duration;
         let unread = "00:05:000 Core\\HW\\DVD\\DVDThread.cpp:275 W[MASTER]: Warning: The disc could not be read (at 0x100000000 - 0x100008000).";
-        let said = |log, seconds, ours| start_trouble(Console::Wii, log, Duration::from_secs(seconds), ours, false, false);
+        let said = |log, seconds, ours| start_trouble(Console::Wii, log, Duration::from_secs(seconds), ours, false, None);
         assert_eq!(said(unread, 90, true), Some(DISC_UNREAD));
         assert_eq!(said(unread, 90, false), Some(DISC_UNREAD));
         assert_eq!(said(unread, 3600, true), None);
@@ -1192,7 +1205,7 @@ mod tests {
         assert_eq!(said(booting, 5, false), Some(DOLPHIN_STOPPED));
         assert_eq!(said(booting, 5, true), None, "stopped by the player");
         assert_eq!(said(booting, 60, false), None);
-        assert_eq!(start_trouble(Console::Ps3, unread, Duration::from_secs(90), true, false, false), None);
+        assert_eq!(start_trouble(Console::Ps3, unread, Duration::from_secs(90), true, false, None), None);
     }
 
     // ---- exit codes -------------------------------------------------------

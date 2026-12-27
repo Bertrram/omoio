@@ -1556,7 +1556,7 @@ fn keep_session_log(
         .and_then(|process| ended_at.duration_since(process.started()).ok())
         .and_then(|ran| {
             let crashed = ending::decide(&evidence) == crate::core::playlog::Ending::Crashed;
-            ending::start_trouble(console, said, ran, ours, crashed, !crate::backends::cemu::on_official(app))
+            ending::start_trouble(console, said, ran, ours, crashed, crate::backends::cemu::other_cemu(app))
         });
     // In the kept log too, so a report shows what the player was told.
     ended.notes.extend(told.map(|line| format!("Omoio told the player: {line}")));

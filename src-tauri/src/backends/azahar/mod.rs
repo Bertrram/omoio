@@ -163,7 +163,7 @@ impl super::EmulatorBackend for Azahar {
         "Azahar"
     }
 
-    fn newest_version(&self) -> futures_util::future::BoxFuture<'static, Result<String, String>> {
+    fn newest_version(&self, _app: &AppHandle) -> futures_util::future::BoxFuture<'static, Result<String, String>> {
         Box::pin(async { Ok(release::VERSION.to_string()) })
     }
 

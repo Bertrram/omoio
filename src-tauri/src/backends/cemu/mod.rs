@@ -25,6 +25,7 @@ use super::{not_unpacked, not_written, Seat, Temporary};
 use crate::core::console::{Console, Features};
 use crate::core::coop::turns::Way;
 use crate::core::files::{change_list, read_list};
+use crate::core::ending::OtherCemu;
 use crate::core::import_warning::Imported;
 use crate::core::library::Game;
 use crate::core::picture::{Picture, Screen};
@@ -149,10 +150,11 @@ fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
     );
 }
 
-/// The release Omoio installs and updates to, as `detect_version` reports
+/// The release the Cemu installed is updated to, as `detect_version` reports
 /// it: the newest one checked (release.rs), never Cemu's latest.
-pub async fn newest_version() -> Result<String, String> {
-    Ok(release::version().to_string())
+fn newest_version(app: &AppHandle) -> String {
+    let settings = settings_file(app).map(|file| Settings::load(&file)).unwrap_or_default();
+    release::newest(release::Build::chosen(&settings), detect_version(app).as_deref()).to_string()
 }
 
 /// Whether the official Cemu is installed, chosen or left by an older Omoio.
@@ -160,16 +162,29 @@ pub fn on_official(app: &AppHandle) -> bool {
     release::is_official(detect_version(app).as_deref())
 }
 
+/// The Cemu to try instead when games crash in the one installed.
+pub fn other_cemu(app: &AppHandle) -> Option<OtherCemu> {
+    if on_faster(app) == Some(true) {
+        return Some(OtherCemu::Usual);
+    }
+    (!on_official(app)).then_some(OtherCemu::Official)
+}
+
+/// Whether the faster Cemu is installed. `None` where there is none to switch
+/// to either.
+pub fn on_faster(app: &AppHandle) -> Option<bool> {
+    release::on_faster(detect_version(app).as_deref())
+}
+
 /// Downloads a release Omoio was checked against (release.rs), checks it is
 /// the file that was published, and unpacks it into Omoio's folder. Returns
-/// the version installed. `official` switches to the official Cemu or back
-/// to Omoio's build, and `None` keeps to whichever was chosen last. Either
-/// goes over the other: the saves, keys and settings are all in `portable`,
-/// which no release holds, so they stay.
-pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicBool>) -> Result<String, String> {
+/// the version installed. `build` switches to another of them, and `None`
+/// keeps to whichever was chosen last. Each goes over the one before: the
+/// saves, keys and settings are all in `portable`, which no release holds, so
+/// they stay.
+pub async fn install(app: AppHandle, build: Option<release::Build>, cancel: Arc<AtomicBool>) -> Result<String, String> {
     let settings_file = settings_file(&app)?;
-    let official = official.unwrap_or_else(|| Settings::load(&settings_file).official_cemu);
-    let release = if official { release::OFFICIAL } else { release::OMOIO };
+    let (build, release) = build.unwrap_or_else(|| release::Build::chosen(&Settings::load(&settings_file))).to_install();
     let client = crate::net::client();
 
     emit(&app, "checking", 0, 0);
@@ -230,8 +245,8 @@ pub async fn install(app: AppHandle, official: Option<bool>, cancel: Arc<AtomicB
     std::fs::create_dir_all(dir.join("portable")).map_err(not_written)?;
     // The choice is kept first, so the version written is never one the next
     // update check would replace.
-    if Settings::load(&settings_file).official_cemu != official {
-        Settings::edit(&settings_file, |settings| settings.official_cemu = official)?;
+    if release::Build::chosen(&Settings::load(&settings_file)) != build {
+        Settings::edit(&settings_file, |settings| build.keep(settings))?;
     }
     std::fs::write(dir.join(VERSION_FILE), release.tag).map_err(not_written)?;
 
@@ -1144,8 +1159,7 @@ const OFF_SCREEN: &str = "-30000";
 /// wxWidgets Cemu v2.6 is built with, 3.2.5 (vcpkg.json's builtin-baseline
 /// a4275b7, whose ports/wxwidgets is 3.2.5; include/wx/language.h at
 /// v3.2.5, counted and checked against misc/languages/genlang.py; read 20
-/// October 2026). wxWidgets 3.3 numbers it 177, so a Cemu built on it needs
-/// this read again.
+/// October 2026). In a Cemu from the main branch it is `ENGLISH_FROM_MAIN`.
 ///
 /// Omoio finds Cemu's windows, menu items and buttons by their English names
 /// (portal.rs, convert.rs), and Cemu shows its interface in Windows' own
@@ -1160,6 +1174,15 @@ const OFF_SCREEN: &str = "-30000";
 /// a save from there; `wxLANGUAGE_ENGLISH_US` would read as English too but
 /// matches no entry in that list and is saved back as 0.
 const ENGLISH: &str = "175";
+
+/// The same in wxWidgets 3.3.3, which Cemu's main branch is built with
+/// (vcpkg.json at 0d97888b; include/wx/language.h at v3.3.3, counted 27
+/// December 2026). 175 is Embu there.
+const ENGLISH_FROM_MAIN: &str = "177";
+
+fn english(installed: Option<&str>) -> &'static str {
+    if release::from_main(installed) { ENGLISH_FROM_MAIN } else { ENGLISH }
+}
 
 /// What Omoio sets in Cemu's settings.xml before each game. Cemu v2.6 reads
 /// all of these at start (`CemuConfig.cpp`), and a user's own sound device is
@@ -1266,6 +1289,32 @@ fn tune_settings(settings: &Path, toy: Option<Toy>, port: u16, omoio: &mut Setti
     }
     if setting(&text, &["Audio"], "TVVolume").is_none_or(|volume| matches!(volume.trim(), "" | "20")) {
         text = set_setting(&text, &["Audio"], "TVVolume", "100");
+    }
+    if text != before {
+        crate::core::files::replace(settings, text)?;
+    }
+    Ok(())
+}
+
+/// What a Cemu from the main branch needs in settings.xml besides
+/// `tune_settings`, or otherwise than there. v2.6 has no use for the second,
+/// and gets its own number for the first again before its next game.
+///
+/// - Its number for English.
+/// - The volume of the portal's own speaker, `PortalVolume`, which it starts
+///   at 20 of 100 as it does the TV's (CemuConfig.cpp line 207, 0d97888b). It
+///   goes for a sound device picked for the portal in Cemu; with none the
+///   speaker is in the TV's sound (`FeedPortalDevice`, Skylander.cpp). So it
+///   follows the TV's volume, silence included, until such a device is picked,
+///   and a volume someone set for that device stays.
+fn fit_to_main(settings: &Path) -> std::io::Result<()> {
+    let before = std::fs::read_to_string(settings)?;
+    let mut text = set_setting(&before, &[], "language", ENGLISH_FROM_MAIN);
+    let audio = |name: &str| setting(&before, &["Audio"], name).map(|value| value.trim().to_string()).unwrap_or_default();
+    let untouched = audio("PortalDevice").is_empty() || matches!(audio("PortalVolume").as_str(), "" | "20");
+    let tv = audio("TVVolume");
+    if untouched && !tv.is_empty() {
+        text = set_setting(&text, &["Audio"], "PortalVolume", &tv);
     }
     if text != before {
         crate::core::files::replace(settings, text)?;
@@ -1498,8 +1547,8 @@ impl super::EmulatorBackend for Cemu {
         "Cemu"
     }
 
-    fn newest_version(&self) -> futures_util::future::BoxFuture<'static, Result<String, String>> {
-        Box::pin(newest_version())
+    fn newest_version(&self, app: &AppHandle) -> futures_util::future::BoxFuture<'static, Result<String, String>> {
+        Box::pin(std::future::ready(Ok(newest_version(app))))
     }
 
     fn stays_as_it_is(&self, app: &AppHandle) -> bool {
@@ -1509,6 +1558,10 @@ impl super::EmulatorBackend for Cemu {
 
     fn on_official(&self, app: &AppHandle) -> bool {
         on_official(app)
+    }
+
+    fn on_faster(&self, app: &AppHandle) -> Option<bool> {
+        on_faster(app)
     }
 
     fn exe(&self, app: &AppHandle) -> Result<PathBuf, String> {
@@ -1729,7 +1782,9 @@ impl super::EmulatorBackend for Cemu {
         let mut omoio = omoio_file.as_deref().map(Settings::load).unwrap_or_default();
         let kept = |omoio: &Settings| (omoio.language_kept.clone(), omoio.vsync_kept.clone(), omoio.vsync_put.clone());
         let before = kept(&omoio);
+        let from_main = release::from_main(detect_version(app).as_deref());
         let tuned = tune_settings(&portable.join("settings.xml"), toy, portal::server_port(toy.is_some()), &mut omoio)
+            .and_then(|()| if from_main { fit_to_main(&portable.join("settings.xml")) } else { Ok(()) })
             .and_then(|()| {
                 forget_replaced_vsync(&std::fs::read_to_string(portable.join("settings.xml"))?, &mut omoio);
                 let chosen = vsync_for(app, game, &portable.join("settings.xml"), &omoio, screen_rate.unwrap_or(60));
@@ -1777,7 +1832,9 @@ impl super::EmulatorBackend for Cemu {
     /// won't add the item. Why Windows won't is not known.
     /// `RecreateMenu` is the same in the official 2.6.
     fn is_game_window(&self, title: &str) -> bool {
-        title.contains(" - loading...") || title.contains(" - FPS: ")
+        // With a capital in Cemu's main branch (wxWindowSystem.cpp line 87,
+        // `UpdateWindowTitles`, 0d97888b).
+        [" - loading...", " - Loading...", " - FPS: "].iter().any(|said| title.contains(said))
     }
 
     fn tidy_window(&self, pid: u32, _game: isize) {
@@ -1828,7 +1885,7 @@ impl super::EmulatorBackend for Cemu {
         let portable = install_dir(app)?.join("portable");
         let _ = write_first_settings(&portable);
         let wua = into.join("game.wua");
-        convert::make_wua(&exe, &portable.join("settings.xml"), &game.path, &game.title, &wua, progress, cancel)?;
+        convert::make_wua(&exe, &portable.join("settings.xml"), english(detect_version(app).as_deref()), &game.path, &game.title, &wua, progress, cancel)?;
         Ok(wua)
     }
 
@@ -2385,6 +2442,7 @@ mod tests {
         let cemu = Cemu;
         assert!(!cemu.is_game_window("Cemu 2.6-2"));
         assert!(cemu.is_game_window("Cemu 2.6-2 - loading..."));
+        assert!(cemu.is_game_window("Cemu 0d97888 - Loading..."), "a Cemu from the main branch");
         assert!(cemu.is_game_window("Cemu 2.6-2 - FPS: 60.00 [Vulkan] [NVIDIA GPU] [TitleId: 00050000-1017c600] Skylanders Trap Team [EU v1]"));
     }
 
@@ -3143,6 +3201,93 @@ Deluxe");
         tune_settings(&file, SKYLANDERS, 28014, &mut Settings::default()).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains("<TVDevice>default</TVDevice>"), "an empty one is filled in");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A settings.xml as the faster Cemu left it, cut down (home-c1, 27
+    /// December 2026).
+    const FROM_MAIN: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n    <console_language>1</console_language>\n\
+        \x20   <Graphic>\n        <api>1</api>\n    </Graphic>\n\
+        \x20   <Audio>\n        <api>0</api>\n        <TVVolume>100</TVVolume>\n        <PadVolume>0</PadVolume>\n\
+        \x20       <InputVolume>20</InputVolume>\n        <PortalVolume>20</PortalVolume>\n        <TVDevice>default</TVDevice>\n\
+        \x20       <PortalDevice></PortalDevice>\n    </Audio>\n    <language>177</language>\n</content>\n";
+
+    #[test]
+    fn the_portals_own_speaker_follows_the_tv_until_it_has_a_device() {
+        let dir = scratch("from-main");
+        let file = dir.join("settings.xml");
+        let fitted = |before: &str| {
+            std::fs::write(&file, before).unwrap();
+            fit_to_main(&file).unwrap();
+            std::fs::read_to_string(&file).unwrap()
+        };
+        let volume = |text: &str| setting(text, &["Audio"], "PortalVolume").unwrap();
+        assert_eq!(volume(&fitted(FROM_MAIN)), "100");
+        let muted = FROM_MAIN.replace("<TVVolume>100<", "<TVVolume>0<");
+        assert_eq!(volume(&fitted(&muted)), "0", "silent with the TV");
+        assert_eq!(volume(&fitted(&fitted(&muted).replace("<TVVolume>0<", "<TVVolume>70<"))), "70", "and heard with it again");
+
+        let own = FROM_MAIN.replace("<PortalDevice><", "<PortalDevice>{abc}<");
+        assert_eq!(volume(&fitted(&own)), "100", "only its starting value is raised");
+        assert_eq!(volume(&fitted(&own.replace("<PortalVolume>20<", "<PortalVolume>35<"))), "35", "one someone set stays");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cemu_from_the_main_branch_is_in_english_and_so_is_the_one_gone_back_to() {
+        assert_eq!([Some("2.6"), Some(release::version()), None].map(english), [ENGLISH; 3]);
+        assert_eq!(english(Some(release::FASTER.version())), ENGLISH_FROM_MAIN);
+        let dir = scratch("to-main-and-back");
+        let file = dir.join("settings.xml");
+        let usual = tuned(&dir, CEMU_SETTINGS, SKYLANDERS);
+        fit_to_main(&file).unwrap();
+        let faster = std::fs::read_to_string(&file).unwrap();
+        assert!(faster.contains("<language>177</language>"), "{faster}");
+        assert!(faster.contains("<TVVolume>100</TVVolume>") && faster.contains("<EmulateSkylanderPortal>true"), "{faster}");
+
+        // v2.6-4 leaves the one setting it doesn't know unread.
+        let back = tuned(&dir, &faster, SKYLANDERS);
+        assert_eq!(back.replace("<PortalVolume>100</PortalVolume>\n", ""), usual, "as it was before");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn going_to_the_faster_cemu_and_back_leaves_everything_in_portable() {
+        use std::io::Write;
+        let dir = scratch("switch-and-back");
+        let zipped = |version: &str, exe: &str| {
+            let path = dir.join(format!("cemu-{version}.zip"));
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            for (name, text) in [("Cemu.exe", exe), ("resources/de/cemu.mo", exe), ("portable/settings.xml", "theirs")] {
+                zip.start_file(format!("Cemu_{version}/{name}"), zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(text.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+            path
+        };
+        let (usual, faster) = (zipped("2.6-4", "usual"), zipped("2.6-6", "faster"));
+        let cemu = dir.join("cemu");
+        let kept = [
+            ("portable/settings.xml", "mine"),
+            ("portable/keys.txt", "keys"),
+            ("portable/controllerProfiles/My pad.xml", "profile"),
+            ("portable/gameProfiles/0005000010140400.ini", "game"),
+            ("portable/mlc01/usr/save/00050000/10140400/user/80000001/save.dat", "save"),
+        ];
+        unpack(&usual, &cemu).unwrap();
+        for (name, text) in kept {
+            std::fs::create_dir_all(cemu.join(name).parent().unwrap()).unwrap();
+            std::fs::write(cemu.join(name), text).unwrap();
+        }
+        for (zip, exe) in [(&faster, "faster"), (&usual, "usual")] {
+            unpack(zip, &cemu).unwrap();
+            for name in ["Cemu.exe", "resources/de/cemu.mo"] {
+                assert_eq!(std::fs::read_to_string(cemu.join(name)).unwrap(), exe, "{name}");
+            }
+            for (name, text) in kept {
+                assert_eq!(std::fs::read_to_string(cemu.join(name)).unwrap(), text, "{name} with {exe}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
