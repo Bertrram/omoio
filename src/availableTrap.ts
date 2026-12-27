@@ -10,6 +10,7 @@ interface Trap {
   variant: number | null;
   element: FigureElement | null;
   kind: FigureKind | null;
+  edition?: unknown;
 }
 
 /// The villain, with `null` for Kaos's element.
@@ -54,6 +55,10 @@ const UNKNOWN_USE = [
   [217, 0x3002],
 ];
 
+/// Another number the lists call Oak Eagle, so it would read as Broccoli
+/// Guy's.
+const ALSO_OAK_EAGLE = [217, 0x3001];
+
 const is = (trap: Trap, [id, variant]: number[]) => trap.id === id && trap.variant === variant;
 
 /// Whether a figure is a trap that can hold `villain`.
@@ -69,8 +74,10 @@ export function soldIn(villain: Holds, trap: Trap): boolean {
 
 /// The trap for `villain`: an empty one of the player's own, the one it was
 /// sold in first and the ones other villains were sold in last, or else what
-/// to make a new one from. `null` when there is none of either. One that
-/// isn't known to be empty is never picked.
+/// to make a new one from: one with a name the player's traps don't have yet,
+/// so the page doesn't say that Weed Whacker takes Weed Whacker off. `null`
+/// when there is none of either. One that isn't known to be empty is never
+/// picked.
 export function availableTrap<S extends Trap & { empty: boolean }, O extends Trap>(villain: Holds, saved: S[], offers: O[]): { saved: S } | { offer: O } | null {
   const can = (trap: Trap) => fits(villain, trap) && !UNKNOWN_USE.some((each) => is(trap, each));
   const anothers = (trap: Trap) => Object.values(SOLD_IN).some((own) => is(trap, own)) && !soldIn(villain, trap);
@@ -79,6 +86,14 @@ export function availableTrap<S extends Trap & { empty: boolean }, O extends Tra
   if (own) return { saved: own };
   const makes = offers.filter(can);
   const plain = PLAIN[villain.element ?? "kaos"];
-  const offer = makes.find((trap) => soldIn(villain, trap)) ?? makes.find((trap) => trap.variant === plain) ?? makes.find((trap) => !anothers(trap)) ?? makes[0];
+  const order = [
+    ...makes.filter((trap) => soldIn(villain, trap)),
+    ...makes.filter((trap) => trap.variant === plain),
+    ...makes.filter((trap) => !anothers(trap) && !trap.edition && !is(trap, ALSO_OAK_EAGLE)),
+    ...makes,
+  ];
+  // Kaos has the one trap, and the others of his are for show.
+  const fresh = villain.element && order.find((trap) => !saved.some((mine) => mine.id === trap.id && mine.variant === trap.variant));
+  const offer = fresh || order[0];
   return offer ? { offer } : null;
 }
