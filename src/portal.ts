@@ -472,7 +472,10 @@ function pictureOf(id: number | null | undefined, variant: number | null | undef
   const plain = `${id}-0000`;
   const here = [own, plain].find((name) => pictures?.names.has(name)) ?? pictures?.firstOf.get(id);
   if (here) return fileOf(here);
-  return fileOf(own) ?? fileOf(plain) ?? fileOf(pictures?.firstElsewhere.get(id) ?? "");
+  const found = fileOf(own) ?? fileOf(plain) ?? fileOf(pictures?.firstElsewhere.get(id) ?? "");
+  // Trap Team has no picture of a swapper's bottom half. Without one from
+  // another game it gets its top's, whose id is 1,000 higher.
+  return found ?? (id >= 1000 && id <= 1015 ? pictureOf(id + 1000, variant) : null);
 }
 
 /// For each figure id, the name of its picture with the lowest variant.

@@ -1723,6 +1723,16 @@ test("One half put on beside a whole swapper takes that half's place when the pl
   await until(() => notice().includes("Blast Zone (Top) came off."), "what made way");
 });
 
+test("A swapper's bottom half without a picture gets its top's", async () => {
+  const dot = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=";
+  answer("figure_pictures", () => ({ folder: "/nowhere", names: [], elsewhere: { "2004-2000": dot }, to_get: false }));
+  const menu = await portalMenu("trapteam", "wiiu", "none", [saved("Blast Zone (Bottom)", 1004), saved("Wash Buckler (Bottom)", 1015)], MADE);
+  const picture = (name: string) => [...menu.querySelectorAll<HTMLElement>(".portal-item")].find((tile) => tile.textContent!.includes(name))?.querySelector("img");
+  await until(() => picture("Blast Zone (Bottom)"), "the top's picture");
+  check(!picture("Wash Buckler (Bottom)"), "a picture for one whose top has none");
+  answer("figure_pictures", () => ({ folder: "", names: [], elsewhere: {}, to_get: false }));
+});
+
 test("Two saved halves become a second swapper beside another player's", async () => {
   const theirs = ["Blast Zone (Top)", "Blast Zone (Bottom)", "", ""];
   const menu = await portalMenu("swapforce", "wiiu", "none", [saved("Wash Buckler (Top)", 2015), saved("Wash Buckler (Bottom)", 1015)], MADE, theirs);
