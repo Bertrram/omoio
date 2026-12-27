@@ -7,9 +7,9 @@
 //! (sdl.rs), which a profile has to match byte for byte. A later Cemu can
 //! change any of that. Cemu's own main branch has moved on to SDL 3 since
 //! v2.6 (its `vcpkg.json`), and SDL 3 names a Bluetooth pad differently and
-//! reports a Switch pad's face buttons by place (`HIDAPI_AddDevice`, its
-//! migration notes), so a profile written for v2.6 would leave such a pad
-//! without a player. Omoio updates Cemu without
+//! reports a Switch pad's face buttons by place (sdl.rs), so a profile
+//! written for v2.6 would leave such a pad without a player. Omoio's builds
+//! from that branch start at `FIRST_WITH_SDL3`. Omoio updates Cemu without
 //! asking, so it goes no further than this release until the next one has
 //! been read and tried.
 //!
@@ -33,6 +33,9 @@
 //! checked it (6 October 2026). GitHub gives no checksum for Cemu's own
 //! Windows build, only for files uploaded later (its `digest` is null, read
 //! 22 December 2026, when the file still had the same SHA-256).
+
+use super::sdl::Sdl;
+use crate::core::versions::is_newer_release;
 
 pub struct Release {
     pub tag: &'static str,
@@ -62,10 +65,16 @@ pub const OFFICIAL: Release = Release {
     sha256: "a6bcc2bc42a362d10213819948f3152fae7d47f70067f25939b51d3ddcfb0896",
 };
 
-/// Cemu's own release this one is built from, and Omoio's earlier builds of
-/// it, which name SDL pads the same way and are what an Omoio before this
-/// build installed. A pad stays named while such a Cemu waits to be updated.
-const BUILT_FROM: [&str; 4] = ["2.6", "2.6-1", "2.6-2", "2.6-3"];
+/// The first of Omoio's builds that has SDL 3 in it, as `detect_version`
+/// reports a version, so without the `v`. Every build before it has SDL 2.
+/// None has been published yet: this is the one place to name it, together
+/// with `OMOIO`.
+const FIRST_WITH_SDL3: Option<&str> = None;
+
+/// Cemu's own v2.6 and Omoio's builds up to now, whose SDL has been read and
+/// which an earlier Omoio installed. A pad stays named while such a Cemu waits
+/// to be updated.
+const READ_BEFORE: [&str; 5] = ["2.6", "2.6-1", "2.6-2", "2.6-3", "2.6-4"];
 
 /// The first of Omoio's builds of v2.6, by the number after the dash, that
 /// drops a pad's packet for a place past the eighth or from a sender it
@@ -131,23 +140,26 @@ pub fn chosen_official(chosen: bool, installed: Option<&str>) -> bool {
     chosen && is_official(installed)
 }
 
-/// Whether the Cemu installed, by the version `detect_version` reports, is
-/// the release Omoio was checked against, or Cemu's own release it is built
-/// from, so its SDL pads are named the way sdl.rs names them. Any other
-/// version, or one not known, is not: its PlayStation and Switch pads are
-/// then left to stand in for or warn about, rather than named in a way Cemu
-/// may not find.
-pub fn names_sdl_pads_as_checked(installed: Option<&str>) -> bool {
-    installed.is_some_and(|got| {
-        let got = got.trim().strip_prefix('v').unwrap_or(got.trim());
-        got == version() || BUILT_FROM.contains(&got)
-    })
+/// The SDL in the Cemu installed, by the version `detect_version` reports,
+/// which decides how sdl.rs names its pads. `None` for any version but those
+/// Omoio was checked against, or one not known: its PlayStation and Switch
+/// pads are then left to stand in for or warn about, rather than named in a
+/// way Cemu may not find.
+pub fn sdl(installed: Option<&str>) -> Option<Sdl> {
+    sdl_with(installed?, FIRST_WITH_SDL3)
+}
+
+fn sdl_with(installed: &str, first_with_3: Option<&str>) -> Option<Sdl> {
+    let got = installed.trim();
+    let got = got.strip_prefix('v').unwrap_or(got);
+    let read = got == version() || READ_BEFORE.contains(&got) || first_with_3 == Some(got);
+    let three = first_with_3.is_some_and(|first| !is_newer_release(first, got));
+    read.then_some(if three { Sdl::Three } else { Sdl::Two })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::versions::is_newer_release;
 
     #[test]
     fn the_downloads_are_the_tagged_releases() {
@@ -215,17 +227,28 @@ mod tests {
     }
 
     #[test]
-    fn only_the_checked_release_has_its_sdl_pads_named() {
-        assert!(names_sdl_pads_as_checked(Some("2.6-4")));
-        assert!(names_sdl_pads_as_checked(Some("v2.6-4")));
-        assert!(names_sdl_pads_as_checked(Some("2.6-3")), "the build before, until it is updated");
-        assert!(names_sdl_pads_as_checked(Some("2.6-1")), "Omoio's earlier build, until it is updated");
-        assert!(names_sdl_pads_as_checked(Some("v2.6-1")));
-        assert!(names_sdl_pads_as_checked(Some("2.6")), "the release it is built from");
-        assert!(names_sdl_pads_as_checked(Some("v2.6")));
-        assert!(!names_sdl_pads_as_checked(Some("2.7")), "not read yet");
-        assert!(!names_sdl_pads_as_checked(Some("2.5")), "not read either");
-        assert!(!names_sdl_pads_as_checked(Some("2.6.1")));
-        assert!(!names_sdl_pads_as_checked(None), "no version file");
+    fn only_a_checked_release_has_its_sdl_pads_named() {
+        for with_2 in ["2.6-4", "v2.6-4", "2.6-3", "2.6-1", "v2.6-1", "2.6", "v2.6"] {
+            assert_eq!(sdl(Some(with_2)), Some(Sdl::Two), "{with_2}");
+        }
+        for not_read in ["2.7", "2.5", "2.6.1", ""] {
+            assert_eq!(sdl(Some(not_read)), None, "{not_read}");
+        }
+        assert_eq!(sdl(None), None, "no version file");
+    }
+
+    #[test]
+    fn from_the_first_build_with_sdl_3_on_pads_are_named_as_it_names_them() {
+        // Whatever number it gets, a player still on an older build, or gone
+        // back to one, keeps SDL 2's names.
+        for first in ["2.6-5", "2.7", "2.7-1", "3.0"] {
+            assert_eq!(sdl_with(first, Some(first)), Some(Sdl::Three), "{first}");
+            assert_eq!(sdl_with(&format!("v{first}"), Some(first)), Some(Sdl::Three), "v{first}");
+            for older in READ_BEFORE {
+                assert_eq!(sdl_with(older, Some(first)), Some(Sdl::Two), "{older} before {first}");
+            }
+        }
+        assert_eq!(sdl_with("2.8", Some("2.7-1")), None, "a later one nobody has read");
+        assert_eq!(version(), "2.6-4", "if the new build has SDL 3, name it in FIRST_WITH_SDL3");
     }
 }
