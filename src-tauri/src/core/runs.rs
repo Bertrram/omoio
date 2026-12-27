@@ -10,7 +10,7 @@
 //! the lists it was drawn from (core/draws.rs, core/roster.rs).
 
 use crate::core::draws::{self, DailyRule, Drawn, Part, Stream};
-use crate::core::figures::{class, element, reads, Class, Element, Game};
+use crate::core::figures::{class, element, reads, Character, Class, Element, Game};
 use crate::core::roster::{self, family};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -187,6 +187,61 @@ pub struct Run {
     pub kept: bool,
     #[serde(default)]
     pub steps: Vec<Step>,
+    /// The versions of its Skylanders it has been played with, the one picked
+    /// last at the end. Empty while only plain ones have been.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<Version>,
+}
+
+/// A figure a run has of a Skylander in it, or of half a swapper. What is
+/// drawn is a Skylander; which version of it plays, such as its second
+/// series, is the player's to pick.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Version {
+    /// The figure's id as it was drawn.
+    pub of: u16,
+    /// `None` for the emulator's plain figure of it.
+    pub figure: Option<Character>,
+}
+
+/// What tells one version from another. Emulators name the same one apart.
+fn numbers(figure: Option<&Character>) -> Option<(u16, u16)> {
+    figure.map(|one| (one.id, one.variant))
+}
+
+/// The version of `of` that goes on: the one picked last of those `game`
+/// reads, and `None` for the plain one.
+pub fn version(run: &Run, of: u16, game: Game) -> Option<&Character> {
+    let reads = |one: &&Version| one.figure.as_ref().is_none_or(|figure| reads(game, figure.id, figure.variant));
+    run.versions.iter().rev().filter(|one| one.of == of).find(reads)?.figure.as_ref()
+}
+
+/// Every version of `of` the run has been played with, once it has been.
+pub fn versions_played(run: &Run, of: u16) -> Vec<Option<&Character>> {
+    let played: Vec<_> = run.versions.iter().filter(|one| one.of == of).map(|one| one.figure.as_ref()).collect();
+    if played.is_empty() { vec![None] } else { played }
+}
+
+/// Whether `figure` of `of` has been on, `of` being the Skylander `id` or
+/// half of it.
+pub fn had_on(run: &Run, id: u16, of: u16, figure: Option<&Character>) -> bool {
+    run.steps.iter().any(|step| matches!(step.did, Did::On { id: on, .. } if on == id))
+        && versions_played(run, of).into_iter().any(|played| numbers(played) == numbers(figure))
+}
+
+/// Notes which version of `of` goes on now. Before the step that it is on.
+pub fn goes_on_as(run: &mut Run, id: u16, of: u16, figure: Option<Character>) {
+    if !run.versions.iter().any(|one| one.of == of) {
+        if figure.is_none() {
+            return;
+        }
+        // On before any version was picked, so it was the plain one.
+        if had_on(run, id, of, None) {
+            run.versions.push(Version { of, figure: None });
+        }
+    }
+    run.versions.retain(|one| one.of != of || numbers(one.figure.as_ref()) != numbers(figure.as_ref()));
+    run.versions.push(Version { of, figure });
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1062,7 +1117,40 @@ mod tests {
             seconds: 0,
             kept: false,
             steps: Vec::new(),
+            versions: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_version_picked_last_is_the_one_that_goes_on() {
+        let mut run = started(setup(Mode::Unboxing, Game::Giants));
+        let id = ids(&run)[0];
+        let series_2 = Character { name: "Series 2".to_string(), id, variant: 0x1801 };
+        let drawn = run.steps.clone();
+        put_on(&mut run, id);
+        assert_eq!(version(&run, id, Game::Giants), None);
+        assert!(had_on(&run, id, id, None) && !had_on(&run, id, id, Some(&series_2)));
+
+        goes_on_as(&mut run, id, id, Some(series_2.clone()));
+        put_on(&mut run, id);
+        assert_eq!(version(&run, id, Game::Giants), Some(&series_2));
+        assert_eq!(versions_played(&run, id), [None, Some(&series_2)], "the plain one was played with first");
+        assert_eq!(version(&run, id, Game::Spyro), None, "Spyro's Adventure doesn't read the second series");
+        assert_eq!(run.steps[..drawn.len()], drawn[..], "nobody else is drawn for it");
+
+        goes_on_as(&mut run, id, id, None);
+        assert_eq!(version(&run, id, Game::Giants), None);
+        assert_eq!(run.versions.len(), 2);
+    }
+
+    #[test]
+    fn a_run_with_only_plain_figures_is_kept_as_before() {
+        let mut run = started(setup(Mode::Unboxing, Game::Giants));
+        let id = ids(&run)[0];
+        goes_on_as(&mut run, id, id, None);
+        put_on(&mut run, id);
+        assert!(serde_json::to_value(&run).unwrap().get("versions").is_none());
+        assert_eq!(versions_played(&run, id), [None]);
     }
 
     fn started(setup: Setup) -> Run {

@@ -3,11 +3,14 @@ import {
   runDo,
   runHere,
   runPictures,
+  type Character,
+  type Figure,
   type FigureClass,
   type FigureElement,
   type FigureKind,
   type Here,
   type Member,
+  type Offer,
   type Run,
   type RunAction,
   type RunMember,
@@ -23,6 +26,15 @@ import { t } from "../language";
 /// (src/portal.ts), and what their own pages share: the run that is on, its
 /// Skylanders' pictures, and the page that is up over the menu.
 
+/// A figure picked in the menu: the character, and its saved figure when
+/// there is one, otherwise what the emulator makes it from.
+export interface Pick {
+  id: number;
+  name: string;
+  figure?: Figure;
+  offer?: Offer;
+}
+
 export interface Host {
   /// Draws the menu again.
   draw(): void;
@@ -31,8 +43,10 @@ export interface Host {
   change(saying: Notice, job: () => Promise<{ names: string[] }>, said: () => Notice): Promise<boolean>;
   takeOffSlot(slot: number, name: string): Promise<boolean>;
   /// Puts the player's own saved figures of a Skylander on, and gives the
-  /// slots they went in.
-  putSaved(one: RunMember): Promise<number[] | null>;
+  /// slots they went in: those `picked`, or the ones used last.
+  putSaved(one: RunMember, picked: Pick[]): Promise<number[] | null>;
+  /// What the emulator makes a picked figure from, by the name it shows.
+  characterOf(pick: Pick): Character;
   /// Says how player 2 joins, when a Skylander just put on may be theirs.
   /// Whether it did.
   tellJoining(): boolean;
