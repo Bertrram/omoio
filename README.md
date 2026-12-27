@@ -310,7 +310,7 @@ in Cemu or RPCS3 works in Dolphin too.
 <summary>Traps and villains in Trap Team</summary>
 <br>
 
-![The Villains tab in Trap Team, with 31 of 46 villains caught and Golden Queen in a Rock Hawk trap](design/screenshots/portal-villains.jpg)
+![The Villains tab in Trap Team, with 2 of 46 villains caught and Sheep Creep in a Shrub Shrieker trap](design/screenshots/portal-villains.jpg)
 
 In Trap Team, traps go on one at a time, as on a real portal. The Villains tab
 shows all 46 villains, which ones you've caught and which of your traps holds
