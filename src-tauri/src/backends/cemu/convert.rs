@@ -456,7 +456,7 @@ mod tests {
         let into = std::path::PathBuf::from(std::env::var("OMOIO_INTO").unwrap());
         let title = std::env::var("OMOIO_TITLE").unwrap();
         let before = std::fs::read_to_string(&settings).unwrap();
-        let made = make_wua(&exe, &settings, &disc, &title, &into, &|pct| println!("{pct}%"), &AtomicBool::new(false));
+        let made = make_wua(&exe, &settings, super::super::ENGLISH, &disc, &title, &into, &|pct| println!("{pct}%"), &AtomicBool::new(false));
         assert_eq!(made, Ok(()));
         assert!(into.is_file());
         assert_eq!(std::fs::read_to_string(&settings).unwrap(), before, "Cemu's settings as they were");

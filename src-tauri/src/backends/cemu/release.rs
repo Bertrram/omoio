@@ -187,7 +187,8 @@ pub fn lacks_toys(installed: Option<&str>) -> bool {
 
 /// The build of Omoio's that Cemu's list of Skylanders figures last changed in
 /// (`s_listSkylanders`, Skylander.cpp, the same 488 lines in v2.6-3 and
-/// v2.6-4, and in 0d97888b, which v2.6-6 is made from). While a game runs, Cemu takes some five seconds to show that list.
+/// v2.6-4). 0d97888b, which `FASTER` is made from, has them too. While a game
+/// runs, Cemu takes some five seconds to show that list.
 const LISTS_FIGURES: u32 = 3;
 
 pub fn figures_as_of(version: &str) -> String {
