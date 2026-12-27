@@ -1379,6 +1379,34 @@ test("With only the game's own figures, those from earlier games are in a tab of
   check(!tabsOf(menu).includes("Favourites"), "no tab for favourites before there is one");
 });
 
+test("A whole swapper is one favourite, and goes on in one press", async () => {
+  const figures = [saved("Blast Zone (Top)", 2004), saved("Blast Zone (Bottom)", 1004), saved("Wash Buckler (Top)", 2015), saved("Spyro", 16)];
+  answer("favourite_figure", ({ path, on }: { path: string; on: boolean }) => {
+    figures.find((figure) => figure.path === path)!.favourite = on;
+  });
+  const menu = await portalMenu("swapforce", "wiiu", "none", figures, MADE);
+  const on = workingPortal(["", "", "", ""]);
+  const key = (name: string) => document.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  const open = (name: string) => [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === name)!.click();
+  const tiles = () => [...menu.querySelectorAll(".portal-name")].map((name) => name.textContent).join();
+  open("Swappers");
+  check(menu.querySelector(".portal-item.sel .portal-name")?.textContent === "Blast Zone", "the first swapper is picked");
+  key("f");
+  await until(() => tabsOf(menu).includes("Favourites"), "the tab");
+  check(figures.map((figure) => Boolean(figure.favourite)).join() === "true,true,false,false", "both halves are starred and no other");
+  check(notice().includes("Blast Zone is first"), notice());
+  check(menu.querySelectorAll(".portal-item .portal-star").length === 1, "a star on the swapper's own tile");
+  open("Favourites");
+  check(tiles() === "Blast Zone", `one tile: ${tiles()}`);
+  menu.querySelector<HTMLButtonElement>(".portal-item")!.click();
+  await until(() => on.includes("Blast Zone (Top)") && on.includes("Blast Zone (Bottom)"), "both halves on the portal");
+  figures[1].favourite = false;
+  send("portal-menu", { open: false, family: "keyboard" });
+  const half = await portalMenu("swapforce", "wiiu", "none", figures, MADE);
+  open("Favourites");
+  check([...half.querySelectorAll(".portal-name")].map((name) => name.textContent).join() === "Blast Zone (Top)", "a half alone is itself");
+});
+
 test("Hidden special editions are only where the player saved them", async () => {
   const mine = [{ ...saved("My Jawbreaker", 462), variant: 0x3402, game: "trapteam" as const }];
   const tiles = (menu: HTMLElement) => [...menu.querySelectorAll(".portal-name")].map((name) => name.textContent).join();
