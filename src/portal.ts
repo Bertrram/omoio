@@ -1802,14 +1802,18 @@ function renderVillain(villain: Villain | undefined): HTMLElement {
     );
   }
   const plan = trapPlan(villain);
-  if (plan) card.append(...renderPlan(villain, plan));
+  if (plan) {
+    card.classList.add("with-trap");
+    if (!face) card.classList.add("no-face");
+    card.append(...renderPlan(villain, plan));
+  }
   if (onWii && plan?.does !== "unsure" && filled().some(({ slot }) => holds(slot, "trap"))) {
     card.appendChild(node("p", "portal-villain-note", t("A villain you catch shows here once its trap is off the portal.")));
   }
   const kin = villainList.filter((other) => other.element === villain.element);
   if (kin.length > 1) {
-    card.appendChild(node("div", "portal-label", t("{element} villains", { element: elementWords(villain.element) })));
-    const row = node("div", "portal-kin");
+    card.appendChild(node("div", "portal-label portal-element-villains", t("{element} villains", { element: elementWords(villain.element) })));
+    const row = node("div", "portal-kin portal-element-villains");
     for (const other of kin) {
       const spot = node("span", other === villain ? "portal-kin-villain me" : "portal-kin-villain");
       const face = villainPicture(other);
@@ -1902,7 +1906,9 @@ function renderPlan(villain: Villain, plan: TrapPlan): HTMLElement[] {
   const shown: HTMLElement[] = [node("div", "portal-label", on ? t("Trap") : t("Available trap")), held];
   if (plan.does === "unsure") shown.push(node("p", "portal-villain-note", t("Omoio can't tell if it is empty while it is on. Take it off to use another.")));
   if (plan.does !== "put") return shown;
-  if (plan.leaves.length > 0) shown.push(node("p", "portal-villain-note portal-leaves", t("Takes {names} off the portal.", { names: list(plan.leaves.map(calledIn)) })));
+  // What comes off stays in sight with the button, however low the screen.
+  const foot = node("div", "portal-trap-foot");
+  if (plan.leaves.length > 0) foot.append(node("p", "portal-villain-note", t("Takes {names} off the portal.", { names: list(plan.leaves.map(calledIn)) })));
   const put = node("button", "portal-card-action portal-trap-action");
   if (zone === "grid") put.append(node("kbd", "", named("North")));
   put.append(t("Put available trap on"));
@@ -1912,7 +1918,8 @@ function renderPlan(villain: Villain, plan: TrapPlan): HTMLElement[] {
     zone = "grid";
     void act(putAvailableTrap);
   };
-  shown.push(put);
+  foot.append(put);
+  shown.push(foot);
   return shown;
 }
 
@@ -2938,6 +2945,11 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
       () => modes.putOther(own, slot),
       (names) => ({ kind: "done", title: t("{name} is on the portal", { name: names[slot] || own.name }), detail: detail ?? t("This game mode has its own. Your saved ones stay as they are."), picture })
     );
+    // One that had no file until now is told from one that can't be read.
+    if (done && kind === "trap") {
+      modeTraps = await ownModeTraps();
+      render();
+    }
   } else if (figure) {
     const called = fileName(figure.path);
     done = await change(

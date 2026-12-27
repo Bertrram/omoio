@@ -1495,6 +1495,42 @@ test("A trap that filled up since it was shown stays off, and one that can't be 
   check(other.portal.join() === "Water Tiki,,,", `${other.portal}`);
 });
 
+test("A friend's trap stays, and a game mode with new figures uses only traps of its own", async () => {
+  answer("portal_guests", () => [{ slot: 1, id: 212, variant: 0x300e }]);
+  const friends = await villainsTab([water("My flask")], ["", "Mia's Air Hourglass", "", ""]);
+  check(friends.card().includes("A friend's trap is on the portal") && !friends.hinted(), friends.card());
+  await friends.press();
+  check(friends.portal.join() === ",Mia's Air Hourglass,,", `${friends.portal}`);
+
+  answer("portal_guests", () => []);
+  const run = {
+    id: "one", title: "One element", count: "", setup: { mode: "one_element", game: "trapteam", element: "fire", team: 1, falls: "out", minutes: null, players: "one", seed: 1 },
+    code: null, day: null, rule: null, picks: "luck", own: false, guests_allowed: false, on_in: null, games: [], kept: false, members: [], chapters: 0, seconds: 0, guests: 0,
+    pack: null, last: null, undo: null, can_fall: false, can_redraw: false, ended: null, practice: false,
+  };
+  let slots: [number, number, string][] = [];
+  const now = () => ({ run, slots, others: [], unread: 0 });
+  answer("run_here", now);
+  answer("run_pictures", () => []);
+  const traps = [water("Water Tiki", { variant: 0x3001, empty: false })];
+  answer("run_traps", () => traps);
+  const { portal, card, press } = await villainsTab([water("My flask")]);
+  check(card().includes("Water Log HolderNew Water trap"), card());
+  answer("run_put_other", ({ character, slot }) => {
+    slots = [[slot, character.id, character.name]];
+    traps.push(water(character.name, { variant: character.variant }));
+    portal[slot] = character.name;
+    return { names: [...portal], here: now(), note: null };
+  });
+  await press();
+  await until(() => card().includes("Water Log HolderEmpty Water trapOn the portal"), "the mode's own trap on");
+  check(!called.includes("portal_load") && !called.includes("portal_create"), "none of the player's own");
+  answer("run_here", () => ({ run: null, slots: [], others: [], unread: 0 }));
+  send("portal-menu", { open: false, family: "keyboard" });
+  send("portal-menu", { open: true, family: "keyboard" });
+  await until(() => !document.getElementById("portal")!.textContent!.includes("One element"), "the menu without the mode");
+});
+
 test("An item put on beside two Skylanders says nothing about player 2", async () => {
   const figures = [saved("Snap Shot", 455), saved("Wildfire", 460), { ...saved("Anvil Rain", 200), kind: "item" } as Partial<Figure>];
   const menu = await portalMenu("trapteam", "wiiu", "none", figures, MADE);

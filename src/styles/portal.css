@@ -1711,14 +1711,77 @@ body {
   height: 50%;
 }
 
-.portal-leaves {
-  margin-top: 10px;
+.portal-trap-foot {
+  position: sticky;
+  bottom: -20px;
+  padding: 1px 0 6px;
+  background: var(--raise);
+}
+
+.portal-trap-foot .portal-villain-note {
+  margin-top: 8px;
 }
 
 .portal-trap-action {
-  margin-top: 12px;
+  position: static;
+  width: 100%;
+  margin-top: 10px;
   background: color-mix(in srgb, var(--tint) 14%, var(--raise2));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 40%, transparent);
+}
+
+/* The trap takes the room of a smaller picture, and with larger text or on a
+   low screen that of the element's villains too, whose column in the tray
+   shows the same, and of the empty shape of a villain without a picture. */
+.with-trap .portal-villain-card-art {
+  height: 158px;
+}
+
+.with-trap .portal-villain-card-art > img {
+  width: 150px;
+  height: 150px;
+}
+
+.with-trap .portal-villain-card-art > .portal-slot {
+  width: 116px;
+  height: 116px;
+}
+
+.with-trap .portal-villain-note {
+  margin-top: 12px;
+}
+
+.with-trap .portal-label {
+  margin-top: 16px;
+}
+
+:root:is([data-text="large"], [data-text="larger"]) .with-trap .portal-villain-card-art {
+  height: 92px;
+  margin-bottom: 6px;
+}
+
+:root:is([data-text="large"], [data-text="larger"]) .with-trap .portal-villain-card-art > :is(img, .portal-slot) {
+  width: 84px;
+  height: 84px;
+}
+
+:root:is([data-text="large"], [data-text="larger"]) :is(.with-trap .portal-element-villains, .with-trap.no-face .portal-villain-card-art) {
+  display: none;
+}
+
+@media (max-height: 860px) {
+  .with-trap .portal-villain-card-art {
+    height: 92px;
+    margin-bottom: 6px;
+  }
+  .with-trap .portal-villain-card-art > :is(img, .portal-slot) {
+    width: 84px;
+    height: 84px;
+  }
+  .with-trap .portal-element-villains,
+  .with-trap.no-face .portal-villain-card-art {
+    display: none;
+  }
 }
 
 /* A smaller picture leaves a low screen room for the lines over the button. */
