@@ -20,8 +20,8 @@
 //!
 //! A PlayStation pad or a Switch Pro Controller is one of Cemu's SDL pads,
 //! named by the GUID SDL gives it (sdl.rs), which is worked out from the pad
-//! itself, so it is named only while it is plugged in, and only in the Cemu
-//! release sdl.rs was read against (release.rs). Omoio writes the files again
+//! itself, so it is named only while it is plugged in, and only in a Cemu
+//! whose SDL sdl.rs was read against (release.rs). Omoio writes the files again
 //! before every game, with the pads plugged in then. Any other pad gets none
 //! in Cemu: its GUID would be a guess.
 //!
@@ -32,8 +32,9 @@
 //! for a joystick of its GUID and number (`SDLControllerProvider::event_thread`,
 //! `InputManager::on_device_changed`, `SDLController::connect`). That holds
 //! for a pad back the way it went. Back over the other of cable and
-//! Bluetooth, it has the same GUID only if Windows gives it the same version
-//! there (sdl.rs), and otherwise plays again from the next game.
+//! Bluetooth, it has the same GUID only in a Cemu with SDL 2, and only if
+//! Windows gives it the same version there (sdl.rs), and otherwise plays again
+//! from the next game.
 //!
 //! The keyboard and mouse are a pad Omoio serves to Cemu while their game
 //! runs (dsu.rs, keyboard_pad.rs), which Cemu reads as one of its DSU pads,
@@ -60,7 +61,8 @@
 //! v1ad, ticket #5, 10 October 2026: Cross and Circle swapped on a PS5 pad
 //! for one game changed nothing in it).
 
-use super::{release, sdl};
+use super::release;
+use super::sdl::{self, Sdl};
 use crate::backends::friend;
 use crate::core::coop::turns::Way;
 use crate::core::keys;
@@ -171,7 +173,8 @@ pub const WII_U: [(&str, &str); 24] = [
 /// in `VPADController::set_default_mapping`). SDL 2.30 reports the face
 /// buttons of a Switch pad by their letters (`RemapButton` in its Switch
 /// driver, which Cemu leaves as it is), Nintendo's A sitting where an Xbox
-/// pad has B, so `by_label` puts those by letter.
+/// pad has B, so `by_label` puts those by letter. SDL 3 has the same numbers
+/// (`SDL_GamepadButton`) and goes by place for a Switch pad too.
 fn sdl_number(input: &str, by_label: bool) -> Option<u64> {
     Some(match (input, by_label) {
         ("South", false) | ("East", true) => 0,
@@ -520,16 +523,14 @@ fn number(pad: &Pad) -> Option<usize> {
 }
 
 /// The HID devices plugged in, as `find` lists them, for naming SDL pads in
-/// the Cemu installed, `cemu` by its version. None when that Cemu is not the
-/// release sdl.rs was read against (release.rs): its SDL may name the pads
-/// otherwise, so they are left to stand in for or warn about instead. Looked
-/// for only when someone plays on a pad gilrs reads, since SDL's way of
-/// finding them opens every HID device.
-fn hid_for(players: &[Player], cemu: Option<&str>, find: fn() -> Vec<sdl::HidPad>) -> Vec<sdl::HidPad> {
-    if release::names_sdl_pads_as_checked(cemu) && players.iter().any(|p| p.pad.handler == "SDL") {
-        find()
-    } else {
-        Vec::new()
+/// the Cemu installed, whose SDL is `sdl`. None when that isn't known
+/// (`release::sdl`): it may name the pads otherwise, so they are left to stand
+/// in for or warn about instead. Looked for only when someone plays on a pad
+/// gilrs reads, since SDL's way of finding them opens every HID device.
+fn hid_for(players: &[Player], sdl: Option<Sdl>, find: fn(Sdl) -> Vec<sdl::HidPad>) -> Vec<sdl::HidPad> {
+    match sdl {
+        Some(sdl) if players.iter().any(|p| p.pad.handler == "SDL") => find(sdl),
+        _ => Vec::new(),
     }
 }
 
@@ -654,7 +655,7 @@ pub fn only_player_one(players: &[Player], plugged: &[Pad]) -> Vec<Player> {
 /// `stand_in` has had its go with the pads `connected`, worded for the person
 /// about to press Play. `None` when they have one.
 pub fn missing_first_player(app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {
-    let hid = hid_for(players, super::detect_version(app).as_deref(), sdl::hid_pads);
+    let hid = hid_for(players, release::sdl(super::detect_version(app).as_deref()), sdl::hid_pads);
     let ids = |device: &str| crate::pads::usb_ids(device);
     let served = friend::served(players);
     missing(players, connected, &|player: &Player| reader_for(player, &hid, &ids, &served).is_some())
@@ -785,7 +786,7 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
         return Ok(());
     }
     friend::is_served(players)?;
-    let hid = hid_for(players, super::detect_version(app).as_deref(), sdl::hid_pads);
+    let hid = hid_for(players, release::sdl(super::detect_version(app).as_deref()), sdl::hid_pads);
     let ids = |device: &str| crate::pads::usb_ids(device);
     let served = friend::served(players);
     let usable = |player: &Player| reader_for(player, &hid, &ids, &served).is_some();
@@ -1269,6 +1270,7 @@ mod tests {
             manufacturer: Some("Sony Interactive Entertainment".to_string()),
             product_name: Some("Wireless Controller".to_string()),
             bluetooth: false,
+            sdl: Sdl::Two,
         }
     }
 
@@ -1366,11 +1368,11 @@ mod tests {
         assert_eq!(missing(&players, &[], &usable_with(&[])), None);
     }
 
-    fn plugged_dualsense() -> Vec<sdl::HidPad> {
+    fn plugged_dualsense(_: Sdl) -> Vec<sdl::HidPad> {
         vec![dualsense_hid()]
     }
 
-    fn not_looked_for() -> Vec<sdl::HidPad> {
+    fn not_looked_for(_: Sdl) -> Vec<sdl::HidPad> {
         panic!("the HID devices were looked at")
     }
 
@@ -1381,13 +1383,13 @@ mod tests {
         let plugged = [xinput(1), dualsense()];
 
         // Cemu v2.6, which sdl.rs was read against, plays the PS5 pad itself.
-        let hid = hid_for(&players, Some("2.6"), plugged_dualsense);
+        let hid = hid_for(&players, release::sdl(Some("2.6")), plugged_dualsense);
         assert_eq!(hid, [dualsense_hid()]);
         assert_eq!(stand_in(&players, &plugged, &usable_with(&hid)), players);
 
         // A later Cemu, built with another SDL, is not told about it: its
         // XInput twin from DS4Windows stands in, ...
-        let hid = hid_for(&players, Some("2.7"), plugged_dualsense);
+        let hid = hid_for(&players, release::sdl(Some("2.7")), plugged_dualsense);
         assert!(hid.is_empty());
         assert_eq!(devices(&stand_in(&players, &plugged, &usable_with(&hid)))[0], "XInput Pad #1");
         // ... and with no XInput pad plugged in, Play says so.
@@ -1395,6 +1397,45 @@ mod tests {
         assert!(why.is_some_and(|why| why.contains("PS5 Controller")));
 
         assert!(hid_for(&players, None, plugged_dualsense).is_empty(), "nor a Cemu of no known version");
+    }
+
+    /// A DualSense and a Switch Pro Controller, both over Bluetooth.
+    fn wireless_pads(sdl: Sdl) -> Vec<sdl::HidPad> {
+        let pro = sdl::HidPad {
+            vendor: 0x057E,
+            product: 0x2009,
+            version: 0x0210,
+            manufacturer: Some("Nintendo Co., Ltd.".to_string()),
+            product_name: Some("Pro Controller".to_string()),
+            bluetooth: true,
+            sdl,
+        };
+        vec![sdl::HidPad { bluetooth: true, sdl, ..dualsense_hid() }, pro]
+    }
+
+    #[test]
+    fn a_cemu_with_the_other_sdl_finds_wireless_pads_after_an_update_and_after_going_back() {
+        let dir = scratch("other-sdl");
+        let players = [Player::on(dualsense()), Player::on(switch_pro())];
+        let start = |sdl: Sdl| {
+            let hid = hid_for(&players, Some(sdl), wireless_pads);
+            let readers: Vec<Option<Reader>> = players.iter().map(|p| reader_for(p, &hid, &no_ids, &unserved)).collect();
+            write_all(&dir, &players, &readers).unwrap();
+            seat_in(&dir, Some(0), false, false).unwrap();
+            [0, 1].map(|player| std::fs::read_to_string(dir.join(format!("controller{player}.xml"))).unwrap())
+        };
+        let before = start(Sdl::Two);
+        assert!(before[0].contains("<uuid>0_030057564c050000e60c000000016800</uuid>"), "{}", before[0]);
+        assert!(before[1].contains("<uuid>0_0300bb977e0500000920000010026803</uuid>"), "{}", before[1]);
+        assert!(before[1].contains(&entry(1, 0)) && before[1].contains(&entry(3, 2)), "A and X by letter: {}", before[1]);
+
+        let updated = start(Sdl::Three);
+        assert_eq!(updated[0], before[0].replace("<uuid>0_0300", "<uuid>0_0500"), "nothing else of a PS5 pad's changes");
+        assert!(updated[1].contains("<uuid>0_0500bb977e0500000920000010026803</uuid>"), "{}", updated[1]);
+        assert!(updated[1].contains(&entry(1, 1)) && updated[1].contains(&entry(3, 3)), "A and X by place: {}", updated[1]);
+
+        assert_eq!(start(Sdl::Two), before, "gone back to the Cemu before");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// gilrs has lost sight of every pad.
@@ -1436,6 +1477,7 @@ mod tests {
             manufacturer: Some("Nintendo Co., Ltd.".to_string()),
             product_name: Some("Pro Controller".to_string()),
             bluetooth: true,
+            sdl: Sdl::Two,
         };
         assert_eq!(reader_for(&Player::on(switch_pro()), &[pro], &no_ids, &unserved), Some(sdl_switch_pro()));
     }
@@ -1829,8 +1871,8 @@ mod tests {
     #[test]
     fn hid_devices_are_only_looked_at_for_a_pad_gilrs_reads() {
         let players = vec![Player::on(xinput(1)), Player::on(xinput(2))];
-        assert!(hid_for(&players, Some("2.6"), not_looked_for).is_empty());
+        assert!(hid_for(&players, Some(Sdl::Two), not_looked_for).is_empty());
         let later = vec![Player::on(dualsense())];
-        assert!(hid_for(&later, Some("2.7"), not_looked_for).is_empty(), "nor for a Cemu it would not name");
+        assert!(hid_for(&later, None, not_looked_for).is_empty(), "nor for a Cemu it would not name");
     }
 }

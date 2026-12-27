@@ -89,6 +89,7 @@
   "Cemu crashed as the game started. If it happens every time, switch to the official Cemu in Settings, under Emulators. Your saves stay. The Logs page has the details.": {},
   "Cemu couldn't use the screen effect in one of the game's community packs. Turn off the pack you turned on last under Community packs, then start the game again.": {},
   "Cemu crashed as the game started. The Logs page has the details.": {},
+  "Cemu crashed as the game started. You are on the faster Cemu, which is still being tested. Switch back in Settings, under Emulators. Your saves stay. The Logs page has the details.": {},
   "Cemu didn't ask for the figure. Try again.": {},
   "Cemu didn't ask where to keep the figure. Try again.": {},
   "Cemu didn't list this game's disc. Its key may be missing from the keys file you chose in Settings, under Emulators.": {},
@@ -435,6 +436,7 @@
   "It is the only version the base menu works in. It hasn't been tested from start to finish yet.": {},
   "It is the only version the portal menu has been tested in.": {},
   "It needs a code that Dolphin leaves out while hardcore mode is on for RetroAchievements.": {},
+  "It needs a fast processor. When we tried it, only menus and films reached 60. The first level ran at about 24 with it and without it.": {},
   "It works in {1}.": {
     "1": "phrase"
   },

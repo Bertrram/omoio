@@ -2361,16 +2361,23 @@ export interface EmulatorVersion {
   chosen: boolean;
   /// It is the emulator's own release, where Omoio has its own build too.
   official: boolean;
+  /// It is a faster build of Omoio's own that is still being tested. Null
+  /// when it isn't and there is none to switch to.
+  faster: boolean | null;
 }
 
 export function emulatorVersions(): Promise<EmulatorVersion[]> {
   return invoke("emulator_versions");
 }
 
-/// `official` switches to the official Cemu or back to Omoio's own build.
-/// Left out, it installs whichever was chosen last.
-export function installCemu(official?: boolean): Promise<string> {
-  return invoke("install_cemu", { official });
+/// Omoio's usual build of Cemu, the official one, and Omoio's faster one that
+/// is still being tested.
+export type CemuBuild = "omoio" | "official" | "faster";
+
+/// `build` switches to another Cemu. Left out, it installs whichever was
+/// chosen last.
+export function installCemu(build?: CemuBuild): Promise<string> {
+  return invoke("install_cemu", { build });
 }
 
 export function cancelCemuInstall(): Promise<void> {

@@ -1,17 +1,17 @@
 //! The Cemu releases Omoio installs: its own build of the newest Cemu it has
-//! been checked against, and the official release that build is made from, for
-//! a PC the build crashes on.
+//! been checked against, the official release that build is made from, for
+//! a PC the build crashes on, and a faster build still being tested, for a
+//! player who asks for it.
 //!
 //! Omoio's Cemu code was read out of Cemu's source at one tag: the folders it
 //! uses, the settings it writes, and above all how its SDL input names a pad
 //! (sdl.rs), which a profile has to match byte for byte. A later Cemu can
 //! change any of that. Cemu's own main branch has moved on to SDL 3 since
 //! v2.6 (its `vcpkg.json`), and SDL 3 names a Bluetooth pad differently and
-//! reports a Switch pad's face buttons by place (`HIDAPI_AddDevice`, its
-//! migration notes), so a profile written for v2.6 would leave such a pad
-//! without a player. Omoio updates Cemu without
-//! asking, so it goes no further than this release until the next one has
-//! been read and tried.
+//! reports a Switch pad's face buttons by place (sdl.rs), so a profile
+//! written for v2.6 would leave such a pad without a player. Omoio updates
+//! Cemu without asking, so it goes no further than this release until the next
+//! one has been read and tried.
 //!
 //! The release is Cemu v2.6 with some additions (github.com/Bertrram/Cemu,
 //! branch omoio-portal-ipc, tag v2.6-4): a server on 127.0.0.1 that puts
@@ -28,11 +28,23 @@
 //! does, and packed as Cemu packs a release. An installed v2.6, or an
 //! earlier build of Omoio's, is replaced by it, as by any newer release.
 //!
+//! The faster one (`FASTER`) has the same additions on Cemu's main branch as
+//! of 22 December 2026 (branch omoio-on-upstream, commit 0d97888b), which
+//! draws with less work for the processor. Omoio's builds of that branch start
+//! at `FIRST_FROM_MAIN`, and what else is different in them for Omoio is in
+//! `fit_to_main` (mod.rs) and sdl.rs. Nobody gets it without choosing it. All
+//! three unpack over one another and share `portable`, so going from one to
+//! another keeps saves, keys and settings.
+//!
 //! Each download is a fixed file, so it is checked against the SHA-256 it had
 //! when it was published (25 December 2026) or, for Cemu's own, when Omoio
 //! checked it (6 October 2026). GitHub gives no checksum for Cemu's own
 //! Windows build, only for files uploaded later (its `digest` is null, read
 //! 22 December 2026, when the file still had the same SHA-256).
+
+use super::sdl::Sdl;
+use crate::core::settings::Settings;
+use serde::Deserialize;
 
 pub struct Release {
     pub tag: &'static str,
@@ -62,10 +74,96 @@ pub const OFFICIAL: Release = Release {
     sha256: "a6bcc2bc42a362d10213819948f3152fae7d47f70067f25939b51d3ddcfb0896",
 };
 
-/// Cemu's own release this one is built from, and Omoio's earlier builds of
-/// it, which name SDL pads the same way and are what an Omoio before this
-/// build installed. A pad stays named while such a Cemu waits to be updated.
-const BUILT_FROM: [&str; 4] = ["2.6", "2.6-1", "2.6-2", "2.6-3"];
+/// The faster Cemu, which a player can switch to on the Emulators screen. It
+/// isn't published yet. Until `download` and `sha256` are filled in, here and
+/// nowhere else, no screen offers it.
+pub const FASTER: Release = Release {
+    tag: "v2.6-6",
+    download: "",
+    file: "cemu-2.6-6-windows-x64.zip",
+    sha256: "",
+};
+
+/// The first of Omoio's builds made from Cemu's main branch rather than from
+/// v2.6, by the number after the dash. It has SDL 3 and wxWidgets 3.3 in it;
+/// every build before it has SDL 2 and wxWidgets 3.2.
+const FIRST_FROM_MAIN: u32 = 6;
+
+/// The Cemus Omoio can put in, one at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Build {
+    Omoio,
+    Official,
+    Faster,
+}
+
+impl Build {
+    /// The one chosen last.
+    pub fn chosen(settings: &Settings) -> Build {
+        match (settings.official_cemu, settings.faster_cemu) {
+            (true, _) => Build::Official,
+            (_, true) => Build::Faster,
+            _ => Build::Omoio,
+        }
+    }
+
+    pub fn keep(self, settings: &mut Settings) {
+        settings.official_cemu = self == Build::Official;
+        settings.faster_cemu = self == Build::Faster;
+    }
+
+    /// What to download for it. A faster one that isn't out, or no longer is,
+    /// gives Omoio's usual one, which is then the one chosen.
+    pub fn to_install(self) -> (Build, &'static Release) {
+        match (self, faster()) {
+            (Build::Official, _) => (self, &OFFICIAL),
+            (Build::Faster, Some(faster)) => (self, faster),
+            _ => (Build::Omoio, &OMOIO),
+        }
+    }
+}
+
+/// The faster Cemu, once it can be downloaded and checked.
+pub fn faster() -> Option<&'static Release> {
+    published(&FASTER)
+}
+
+fn published(release: &Release) -> Option<&Release> {
+    (!release.download.is_empty() && !release.sha256.is_empty()).then_some(release)
+}
+
+/// Whether the Cemu installed is made from Cemu's main branch.
+pub fn from_main(installed: Option<&str>) -> bool {
+    installed.and_then(omoios_build).is_some_and(|build| build >= FIRST_FROM_MAIN)
+}
+
+/// Whether the Cemu installed is the faster one, for the Emulators screen:
+/// `None` where it isn't and there is none to switch to. One installed stays
+/// known as it when it can't be downloaded any more, so there is a way back.
+pub fn on_faster(installed: Option<&str>) -> Option<bool> {
+    let on = is_faster(installed);
+    (on || faster().is_some()).then_some(on)
+}
+
+fn is_faster(installed: Option<&str>) -> bool {
+    from_main(installed) && installed != Some(version())
+}
+
+/// What the Cemu installed is updated to, as `detect_version` reports it. A
+/// player on the faster one by choice gets the next of those. Any other, one
+/// that was taken back included, gets Omoio's usual once that is newer.
+pub fn newest(chosen: Build, installed: Option<&str>) -> &'static str {
+    match faster() {
+        Some(faster) if chosen == Build::Faster && is_faster(installed) => faster.version(),
+        _ => version(),
+    }
+}
+
+/// Cemu's own v2.6 and Omoio's builds up to now, whose SDL has been read and
+/// which an earlier Omoio installed. A pad stays named while such a Cemu waits
+/// to be updated.
+const READ_BEFORE: [&str; 5] = ["2.6", "2.6-1", "2.6-2", "2.6-3", "2.6-4"];
 
 /// The first of Omoio's builds of v2.6, by the number after the dash, that
 /// drops a pad's packet for a place past the eighth or from a sender it
@@ -89,7 +187,8 @@ pub fn lacks_toys(installed: Option<&str>) -> bool {
 
 /// The build of Omoio's that Cemu's list of Skylanders figures last changed in
 /// (`s_listSkylanders`, Skylander.cpp, the same 488 lines in v2.6-3 and
-/// v2.6-4). While a game runs, Cemu takes some five seconds to show that list.
+/// v2.6-4). 0d97888b, which `FASTER` is made from, has them too. While a game
+/// runs, Cemu takes some five seconds to show that list.
 const LISTS_FIGURES: u32 = 3;
 
 pub fn figures_as_of(version: &str) -> String {
@@ -99,7 +198,7 @@ pub fn figures_as_of(version: &str) -> String {
     }
 }
 
-/// Which of Omoio's builds of v2.6 the Cemu installed is, by the version
+/// Which of Omoio's builds the Cemu installed is, by the version
 /// `detect_version` reports. `None` for any other Cemu.
 pub fn omoios_build(installed: &str) -> Option<u32> {
     let installed = installed.trim();
@@ -131,17 +230,16 @@ pub fn chosen_official(chosen: bool, installed: Option<&str>) -> bool {
     chosen && is_official(installed)
 }
 
-/// Whether the Cemu installed, by the version `detect_version` reports, is
-/// the release Omoio was checked against, or Cemu's own release it is built
-/// from, so its SDL pads are named the way sdl.rs names them. Any other
-/// version, or one not known, is not: its PlayStation and Switch pads are
-/// then left to stand in for or warn about, rather than named in a way Cemu
-/// may not find.
-pub fn names_sdl_pads_as_checked(installed: Option<&str>) -> bool {
-    installed.is_some_and(|got| {
-        let got = got.trim().strip_prefix('v').unwrap_or(got.trim());
-        got == version() || BUILT_FROM.contains(&got)
-    })
+/// The SDL in the Cemu installed, by the version `detect_version` reports,
+/// which decides how sdl.rs names its pads. `None` for any version but those
+/// Omoio was checked against, or one not known: its PlayStation and Switch
+/// pads are then left to stand in for or warn about, rather than named in a
+/// way Cemu may not find.
+pub fn sdl(installed: Option<&str>) -> Option<Sdl> {
+    let got = installed?.trim();
+    let got = got.strip_prefix('v').unwrap_or(got);
+    let read = [version(), FASTER.version()].contains(&got) || READ_BEFORE.contains(&got);
+    read.then_some(if from_main(Some(got)) { Sdl::Three } else { Sdl::Two })
 }
 
 #[cfg(test)]
@@ -154,7 +252,7 @@ mod tests {
         assert_eq!(version(), "2.6-4");
         assert_eq!(OFFICIAL.version(), "2.6");
         assert!(OFFICIAL.download.starts_with("https://github.com/cemu-project/Cemu/"), "Cemu's own");
-        for release in [OMOIO, OFFICIAL] {
+        for release in [Some(&OMOIO), Some(&OFFICIAL), faster()].into_iter().flatten() {
             assert!(release.download.contains(&format!("/releases/download/{}/", release.tag)));
             assert!(release.download.ends_with(&format!("/{}", release.file)));
             assert!(release.file.ends_with(&format!("-{}-windows-x64.zip", release.version())), "the Windows build");
@@ -162,6 +260,56 @@ mod tests {
             assert!(release.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
         }
         assert_ne!(OMOIO.sha256, OFFICIAL.sha256);
+        assert_ne!(FASTER.sha256, OMOIO.sha256);
+    }
+
+    #[test]
+    fn the_faster_cemu_is_offered_only_once_it_can_be_downloaded_and_checked() {
+        let with = |download, sha256| Release { download, sha256, ..FASTER };
+        assert!(published(&with("", "")).is_none());
+        assert!(published(&with("https://github.com/x.zip", "")).is_none(), "nothing to check it by");
+        assert!(published(&with("", "ab")).is_none(), "nowhere to get it");
+        assert!(published(&with("https://github.com/x.zip", "ab")).is_some());
+
+        let out = faster().is_some();
+        let Release { download, sha256, .. } = FASTER;
+        assert_eq!(download.is_empty(), sha256.is_empty(), "both or neither");
+        for other in [Some(version()), Some("2.6"), Some("2.6-3"), None] {
+            assert_eq!(on_faster(other), out.then_some(false), "{other:?}");
+        }
+        assert_eq!(on_faster(Some(FASTER.version())), Some(true), "whoever has it is shown the way back");
+        let (build, release) = Build::Faster.to_install();
+        assert_eq!(build, if out { Build::Faster } else { Build::Omoio });
+        assert_eq!(release.tag, if out { FASTER.tag } else { OMOIO.tag });
+    }
+
+    #[test]
+    fn nobody_gets_another_cemu_than_omoios_usual_without_choosing_it() {
+        let mut settings = Settings::default();
+        assert_eq!(Build::chosen(&settings), Build::Omoio);
+        assert_eq!(Build::Omoio.to_install().1.tag, OMOIO.tag);
+        for build in [Build::Faster, Build::Official, Build::Omoio] {
+            build.keep(&mut settings);
+            assert_eq!(Build::chosen(&settings), build);
+        }
+        assert!(!settings.official_cemu && !settings.faster_cemu);
+        for (said, build) in [("omoio", Build::Omoio), ("official", Build::Official), ("faster", Build::Faster)] {
+            assert_eq!(serde_json::from_str::<Build>(&format!("\"{said}\"")).unwrap(), build);
+        }
+    }
+
+    #[test]
+    fn an_update_leaves_the_faster_cemu_until_there_is_a_newer_one() {
+        let on = Some(FASTER.version());
+        for chosen in [Build::Omoio, Build::Official, Build::Faster] {
+            assert_eq!(newest(chosen, Some("2.6-3")), version(), "{chosen:?} gone back from");
+            assert!(!is_newer_release(newest(chosen, on), FASTER.version()), "{chosen:?}");
+        }
+        if faster().is_some() {
+            assert_eq!(newest(Build::Faster, on), FASTER.version());
+        }
+        assert!(!from_main(Some(version())) && !from_main(Some("2.6")) && !from_main(Some("2.7")) && !from_main(None));
+        assert!(from_main(Some("2.6-6")) && from_main(Some("2.6-12")));
     }
 
     #[test]
@@ -200,6 +348,7 @@ mod tests {
     #[test]
     fn the_figures_are_read_again_only_from_a_cemu_that_lists_others() {
         assert_eq!(figures_as_of("2.6-3"), figures_as_of(version()));
+        assert_eq!(figures_as_of(FASTER.version()), figures_as_of(version()));
         assert_ne!(figures_as_of("2.6-2"), figures_as_of("2.6-3"));
         assert_eq!(figures_as_of("2.7"), "2.7");
         assert_eq!(version(), "2.6-4", "compare a new build's list with v2.6-4's, and set LISTS_FIGURES if it changed");
@@ -210,22 +359,32 @@ mod tests {
         assert!(lacks_toys(Some(OFFICIAL.version())));
         assert!(lacks_toys(Some("2.6-1")) && lacks_toys(Some("2.6-2")));
         assert!(!lacks_toys(Some(version())), "what everyone gets has them");
-        assert!(!lacks_toys(Some("2.6-4")));
+        assert!(!lacks_toys(Some("2.6-4")) && !lacks_toys(Some(FASTER.version())));
         assert!(!lacks_toys(None), "not known, so not said");
     }
 
     #[test]
-    fn only_the_checked_release_has_its_sdl_pads_named() {
-        assert!(names_sdl_pads_as_checked(Some("2.6-4")));
-        assert!(names_sdl_pads_as_checked(Some("v2.6-4")));
-        assert!(names_sdl_pads_as_checked(Some("2.6-3")), "the build before, until it is updated");
-        assert!(names_sdl_pads_as_checked(Some("2.6-1")), "Omoio's earlier build, until it is updated");
-        assert!(names_sdl_pads_as_checked(Some("v2.6-1")));
-        assert!(names_sdl_pads_as_checked(Some("2.6")), "the release it is built from");
-        assert!(names_sdl_pads_as_checked(Some("v2.6")));
-        assert!(!names_sdl_pads_as_checked(Some("2.7")), "not read yet");
-        assert!(!names_sdl_pads_as_checked(Some("2.5")), "not read either");
-        assert!(!names_sdl_pads_as_checked(Some("2.6.1")));
-        assert!(!names_sdl_pads_as_checked(None), "no version file");
+    fn only_a_checked_release_has_its_sdl_pads_named() {
+        for with_2 in ["2.6-4", "v2.6-4", "2.6-3", "2.6-1", "v2.6-1", "2.6", "v2.6"] {
+            assert_eq!(sdl(Some(with_2)), Some(Sdl::Two), "{with_2}");
+        }
+        for not_read in ["2.7", "2.5", "2.6.1", ""] {
+            assert_eq!(sdl(Some(not_read)), None, "{not_read}");
+        }
+        assert_eq!(sdl(None), None, "no version file");
+    }
+
+    #[test]
+    fn a_cemu_from_the_main_branch_has_its_pads_named_as_sdl_3_does() {
+        assert_eq!(FASTER.version(), "2.6-6", "a new one needs its SDL and its list of figures read again");
+        for with_3 in ["2.6-6", "v2.6-6"] {
+            assert_eq!(sdl(Some(with_3)), Some(Sdl::Three), "{with_3}");
+        }
+        assert_eq!(sdl(Some("2.6-60")), None, "a later one nobody has read");
+        // Gone back to, or never left.
+        for with_2 in READ_BEFORE {
+            assert_eq!(sdl(Some(with_2)), Some(Sdl::Two), "{with_2}");
+        }
+        assert_eq!(sdl(Some(version())), Some(Sdl::Two), "until what everyone gets is from that branch too");
     }
 }

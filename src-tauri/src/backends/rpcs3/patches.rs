@@ -44,7 +44,28 @@ fn patch_url() -> String {
 }
 
 /// The patches Omoio made itself, by the one game each file is for.
-const OWN: &[(&str, &str)] = &[("BLES01689", include_str!("own_patches/BLES01689_patch.yml"))];
+const OWN: &[(&str, &str)] = &[
+    ("BLES01689", include_str!("own_patches/BLES01689_patch.yml")),
+    ("BLES02055", include_str!("own_patches/BLES02055_patch.yml")),
+];
+
+/// Those of them that fix nothing, by serial and name, so they stay off until
+/// the player switches them on, and what to know before that.
+///
+/// Trap Team's was tried on the European disc on 27 December 2026. The menus
+/// went from 30 to 60, the opening film to 60 in one run and 31 to 43 in
+/// another. The first level kept to about 24 with it on and off, all eight
+/// threads of that processor being busy, so 60 in play has never been seen.
+const ASKED_FOR: &[(&str, &str, &str)] = &[(
+    "BLES02055",
+    "60 FPS",
+    "It needs a fast processor. When we tried it, only menus and films reached 60. The first level ran at about 24 with it and without it.",
+)];
+
+fn asked_for(patch: &Patch) -> Option<&'static str> {
+    let (_, _, know) = ASKED_FOR.iter().find(|(serial, name, _)| *serial == patch.serial && *name == patch.name)?;
+    is_own(&patch.serial, &patch.hash, &patch.name).then_some(*know)
+}
 
 /// Keys as RPCS3 spells them, from patch_key in bin_patch.h.
 const K_GAMES: &str = "Games";
@@ -116,6 +137,7 @@ pub fn as_pack(patch: Patch) -> Pack {
     } else {
         String::new()
     };
+    let warning = asked_for(&patch).map(str::to_string);
     Pack {
         id: pack_id(&patch),
         kind: "Patches".to_string(),
@@ -131,7 +153,7 @@ pub fn as_pack(patch: Patch) -> Pack {
             format!("Written for version {}. {waits}", patch.versions.join(", ")).trim_end().to_string()
         }),
         on_because: patch.fix.filter(|_| patch.applies),
-        warning: None,
+        warning,
         added: false,
         choices: Vec::new(),
         name: patch.name,
@@ -1274,10 +1296,11 @@ PPU-abc:
             assert_eq!(parse(text).unwrap()["Version"].as_f64(), PATCH_ENGINE_VERSION.parse().ok());
             let fixed = super::super::fixes::for_game(serial).len();
             let patches = in_text(text, serial, "", &[]);
-            assert_eq!(patches.len(), fixed, "each is on the list of fixes");
+            let waiting = ASKED_FOR.iter().filter(|(of, ..)| of == serial).count();
+            assert_eq!(patches.len(), fixed + waiting, "each is on the list of fixes or waits for the player");
             for patch in &patches {
                 assert_eq!((patch.serial.as_str(), patch.author.as_str()), (*serial, "Omoio"));
-                assert!(patch.fix.is_some() && patch.group.is_empty(), "{}", patch.name);
+                assert!(patch.fix.is_some() != asked_for(patch).is_some() && patch.group.is_empty(), "{}", patch.name);
                 assert!(is_own(serial, &patch.hash, &patch.name));
             }
         }
@@ -1288,6 +1311,27 @@ PPU-abc:
         // The American disc has another program, whose addresses nobody has.
         assert!(own_text("BLUS30968").is_none());
         assert!(in_text(own_text(GIANTS).unwrap(), "BLUS30968", "01.00", &[]).is_empty());
+    }
+
+    #[test]
+    fn trap_teams_60_fps_waits_for_the_player_and_says_what_was_seen() {
+        const TRAP_TEAM: &str = "BLES02055";
+        let there = |serial: &str, version: &str, on: &[[String; 5]]| in_text(own_text(TRAP_TEAM).unwrap(), serial, version, on);
+        assert!(super::super::fixes::for_game(TRAP_TEAM).is_empty(), "Omoio never switches it on");
+        let [patch] = &there(TRAP_TEAM, "01.00", &[])[..] else { panic!("one patch, and no other") };
+        let pack = as_pack(patch.clone());
+        assert!(pack.applies && !pack.on && pack.on_because.is_none());
+        let warning = pack.warning.unwrap();
+        assert!(warning.contains("fast processor") && warning.contains("only menus and films"), "{warning}");
+
+        let mut config = Hash::new();
+        switch(&mut config, &entry_keys(patch, TRAP_TEAM, "01.00"), true);
+        assert!(there(TRAP_TEAM, "01.00", &switched_on(&config))[0].enabled);
+        // Another version, or another disc, is another program.
+        assert!(!there(TRAP_TEAM, "01.01", &switched_on(&config))[0].applies);
+        assert!(there("BLUS00001", "01.00", &[]).is_empty());
+        // One of the same name in RPCS3's own list is not ours to speak for.
+        assert_eq!(as_pack(Patch { hash: "PPU-other".into(), ..patch.clone() }).warning, None);
     }
 
     #[test]
