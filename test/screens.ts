@@ -1309,7 +1309,7 @@ test("SuperChargers Racing says what its pieces do there, and offers no game mod
   check(!tabsOf(menu).includes("Game modes"), tabsOf(menu).join());
   const under = (tab: string) => {
     [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === tab)!.click();
-    return menu.querySelector(".portal-item")!.textContent!;
+    return menu.querySelector(".portal-picked")!.textContent!;
   };
   check(under("Traps").includes("Gives your vehicle a boost"), under("Traps"));
   check(under("Trophies").includes("Opens a new tour with two more tracks") && !under("Trophies").includes("Someone"), under("Trophies"));

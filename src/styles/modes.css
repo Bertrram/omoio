@@ -83,7 +83,7 @@
 
 .modes-choice.sel {
   background: var(--raise2);
-  border-color: var(--brand);
+  border-color: var(--ink);
 }
 
 .modes-choice-mark {
@@ -263,7 +263,7 @@
 
 .modes-acts button.sel {
   background: var(--raise2);
-  border-color: var(--brand);
+  border-color: var(--ink);
 }
 
 .modes-acts button:disabled {
@@ -369,7 +369,7 @@
 
 .modes-word.sel {
   background: var(--raise2);
-  border-color: var(--brand);
+  border-color: var(--ink);
 }
 
 .modes-go {
@@ -439,7 +439,7 @@
 
 .modes-letter.sel {
   background: var(--raise2);
-  border-color: var(--brand);
+  border-color: var(--ink);
 }
 
 /* ---- the draw ---- */
