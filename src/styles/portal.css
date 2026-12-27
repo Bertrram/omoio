@@ -229,17 +229,31 @@ body {
   cursor: pointer;
 }
 
+/* There are more tabs that way, or none. */
+.portal-bumper.more {
+  color: var(--ink);
+}
+
+.portal-bumper.end {
+  color: var(--dim);
+}
+
 @media (hover: hover) and (pointer: fine) {
   .portal-bumper:hover {
     color: var(--ink);
   }
 }
 
+.portal-bumper.more {
+  color: var(--ink);
+}
+
 .portal-search-open {
   display: flex;
   align-items: center;
   gap: 7px;
-  margin-left: 6px;
+  margin-left: auto;
+  color: var(--mute);
 }
 
 .portal-search svg,
@@ -295,22 +309,76 @@ body {
 }
 
 /* A tab of figures: their pictures, and the one picked large beside them, as
-   the villains have it. The list scrolls and the card stays. */
+   the villains have it and as wide. The list scrolls and the card stays. */
 .portal-body.portal-browse {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(540px, 28 * var(--vw));
+  grid-template-columns: minmax(0, 1fr) min(340px + 60px * var(--menu-text), 28 * var(--vw));
   overflow: hidden;
   padding: 0;
 }
 
-/* The foot of the list fades, so a row that goes on below it reads as more
-   to come. The last row has that much room under it. */
+/* The list is measured by its own room, so its rows can end with it. */
 .portal-browse-main {
+  --gap: 18px;
+  container-type: size;
   min-height: 0;
   overflow: hidden auto;
-  padding: 22px 28px 36px 32px;
-  scroll-padding-bottom: 14px;
-  mask-image: linear-gradient(to top, transparent, currentColor 28px);
+  padding: 18px 24px 12px 32px;
+  scroll-padding-bottom: 12px;
+  scrollbar-gutter: stable;
+}
+
+/* Two rows stand whole, each with a name on two lines: a picture is as high
+   as they leave it, and no higher than its tile is wide. Where there is room
+   for more, the third row is cut in its picture and never in its words. Where
+   two rows would leave a strip of a picture, --low lets it have its height,
+   and the second row is the one cut. */
+.portal-browse-main .portal-grid {
+  --words: calc(2.4 * var(--menu-line) + 1.35 * var(--menu-small) + 10px);
+  --more: 0px;
+  --head: 0px;
+  --tile: calc((100cqi - (var(--columns) - 1) * 22px) / var(--columns));
+  --half: calc((100cqh - var(--gap) - var(--head)) / 2 - var(--words) - var(--more));
+  --low: clamp(0px, (var(--tile) * 0.6 - var(--half)) * 999, 999px);
+  --art: min(var(--tile) * 15 / 16, var(--half) + var(--low));
+  gap: var(--gap) 22px;
+}
+
+.portal-browse-main .portal-grid:has(.portal-shelf-head) {
+  --head: calc(1.4 * var(--menu-name) + 6px + var(--gap));
+}
+
+/* What a SuperCharger drives, or a mix makes, is a line more. The card has
+   it in full. */
+.portal-browse-main .portal-grid:has(.portal-drives) {
+  --more: calc(1.35 * var(--menu-small) + 2px);
+}
+
+.portal-browse-main .portal-item .portal-drives {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-browse-main .portal-item .portal-drives > :is(svg, .portal-symbol) {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -0.12em;
+}
+
+.portal-browse-main .portal-item {
+  gap: 2px;
+  min-height: calc(var(--art) + var(--words) + var(--more));
+  scroll-margin: var(--gap);
+}
+
+@media (max-height: 860px) {
+  .portal-browse-main {
+    --gap: 14px;
+    padding-block: 14px 10px;
+    scroll-padding-bottom: 10px;
+  }
 }
 
 /* Nothing to show: the line stands in the middle of the room it has. */
@@ -374,26 +442,39 @@ body {
   object-fit: contain;
 }
 
-/* A little wider than high, so two rows of larger text stand whole. */
 .portal-browse .portal-art {
-  aspect-ratio: 16 / 15;
+  aspect-ratio: auto;
+  height: var(--art);
   border-radius: 12px;
   overflow: hidden;
 }
 
-/* Trap Team draws each one as a rounded square with a soft white edge. That
-   edge falls outside the tile, wider on the right and with more to spare at
-   the foot than over the head, so the picture fills its place. */
-[data-game="trapteam"] .portal-browse .portal-art > img {
+/* Trap Team draws each one as a rounded square with a soft white edge, wider
+   on the right and at the foot. The edge is left out, so the picture fills
+   its place. A tile takes the head rather than the feet. */
+:is(.portal-browse, .modes-team) .portal-art.square > img {
   object-fit: cover;
-  object-position: top;
-  scale: 1.22;
-  transform-origin: 40% 50%;
+  object-view-box: inset(10% 13% 13% 11.5%);
+  object-position: 50% 45%;
 }
 
-/* Drawn at several times its size, its pixels' steps are smoothed. */
-[data-game="trapteam"] .portal-figure-card .portal-art > img {
-  filter: blur(1.2px);
+/* A trap is told by its head. Its grey backdrop gets a line around it. */
+.portal-browse .portal-art.trap.square > img {
+  object-position: top;
+}
+
+.portal-browse .portal-art.trap.square::after {
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+
+/* Giants, SuperChargers and Imaginators draw them in discs. */
+.portal-browse-main .portal-art.round {
+  width: var(--art);
+}
+
+:is(.portal-browse-main, .modes-team) .portal-art.round {
+  overflow: visible;
+  border-radius: 50%;
 }
 
 /* What a figure is stands over its picture and how it is with it under it,
@@ -414,13 +495,6 @@ body {
 .portal-browse .portal-art-face {
   top: 10px;
   bottom: auto;
-}
-
-/* These draw them round. */
-:is([data-game="giants"], [data-game="superchargers"], [data-game="imaginators"]) .portal-browse .portal-art {
-  aspect-ratio: 1;
-  overflow: visible;
-  border-radius: 50%;
 }
 
 /* The ring of a figure on the portal, or of a swapper's picked top, is drawn
@@ -492,6 +566,17 @@ body {
 .portal-star svg {
   width: 19px;
   height: 19px;
+}
+
+@media (max-height: 860px) {
+  .portal-art .portal-star {
+    width: 26px;
+    height: 26px;
+  }
+  .portal-art .portal-star svg {
+    width: 16px;
+    height: 16px;
+  }
 }
 
 .portal-star g {
@@ -821,18 +906,29 @@ body {
   }
 }
 
-/* With the largest text all eleven columns still stand side by side: the
+/* With larger text all eleven columns still stand side by side: the
    card says the picked one's name large. */
 @media (min-width: 1501px) {
-  :root[data-text="larger"] .portal-tray-columns :is(.portal-villain-name, .portal-tray-column-name) {
-    font-size: var(--menu-note);
+  :root:is([data-text="large"], [data-text="larger"]) .portal-tray-columns :is(.portal-villain-name, .portal-tray-column-name) {
+    font-size: 22px;
   }
-  :root[data-text="larger"] .portal-tray-columns {
-    gap: 4px;
+  :root:is([data-text="large"], [data-text="larger"]) .portal-tray-columns {
+    gap: 8px;
   }
-  :root[data-text="larger"] .portal-villain-art {
-    width: 58px;
-    height: 58px;
+  /* Six in a column stand whole. */
+  :root:is([data-text="large"], [data-text="larger"]) .portal-villain-art {
+    width: 48px;
+    height: 48px;
+  }
+  :root:is([data-text="large"], [data-text="larger"]) .portal-tray-main:has(.portal-tray-columns) {
+    padding-block: 14px 0;
+  }
+  :root:is([data-text="large"], [data-text="larger"]) .portal-tray-main .portal-tally {
+    padding-bottom: 8px;
+  }
+  :root:is([data-text="large"], [data-text="larger"]) .portal-tray-columns .portal-villain {
+    gap: 0;
+    padding-block: 2px;
   }
 }
 @media (min-width: 1201px) and (max-width: 1360px) {
@@ -842,6 +938,11 @@ body {
   }
   :root[data-text="larger"] .portal-tray-columns .portal-villain-name {
     font-size: 18px;
+  }
+  /* Five in a column stand whole, and the sixth is below. */
+  :root[data-text="larger"] .portal-tray-columns .portal-villain-art {
+    width: 42px;
+    height: 42px;
   }
   :root[data-text="larger"] .portal-tray-columns .portal-tray-column-name {
     font-size: 19px;
@@ -1177,15 +1278,35 @@ body {
   line-height: 1.15;
 }
 
-/* A figure in the list, picked. Its picture gives way first where there is
-   much to say about it. */
+/* A figure in the list, picked: on the panel a villain has, so the name is
+   at the same height on every tab. */
 .portal-figure-card .portal-art {
-  flex: 0 1 auto;
-  min-height: 45%;
-  margin-bottom: 18px;
+  flex: none;
+  height: clamp(190px, 28 * var(--vh), 300px);
+  margin-bottom: 16px;
+  background: color-mix(in srgb, var(--tint) 9%, var(--raise2));
 }
 
-.portal-figure-card .portal-class-corner {
+.portal-figure-card .portal-art > img {
+  inset: 5% 0;
+  height: 90%;
+  margin-inline: auto;
+}
+
+/* One with a backdrop of its own needs no panel, and is shown whole where its
+   tile has the head. */
+.portal-figure-card .portal-art.square {
+  align-self: start;
+  aspect-ratio: 1;
+}
+
+.portal-figure-card .portal-art.square > img {
+  inset: 0;
+  height: 100%;
+}
+
+/* Its tile has these. */
+.portal-figure-card :is(.portal-class-corner, .portal-star) {
   display: none;
 }
 

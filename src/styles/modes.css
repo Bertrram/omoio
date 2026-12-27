@@ -167,6 +167,23 @@
   aspect-ratio: 4 / 3;
 }
 
+/* As in the menu's lists, the picture fills its tile. */
+.modes-team .portal-art {
+  border-radius: 12px;
+}
+
+.modes-team .portal-art.square > img {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* On a low screen the words under it stand whole over the buttons. */
+@media (max-height: 860px) {
+  :root[data-text="larger"] .modes-team:not(.two) .portal-art {
+    aspect-ratio: 2;
+  }
+}
+
 .modes-team.two .portal-art {
   aspect-ratio: 3 / 2;
 }
@@ -249,21 +266,21 @@
 
 .modes-acts button,
 .modes-go {
-  flex: 1;
-  padding: clamp(12px, 1.9 * var(--vh), 20px) 12px;
-  background: var(--raise);
-  border: 2px solid var(--line2);
+  flex: 1 1 auto;
+  padding: clamp(10px, 1.6 * var(--vh), 18px) 16px;
+  background: var(--raise2);
+  border: 0;
   border-radius: var(--r);
   color: var(--ink);
   font: inherit;
-  font-size: var(--menu-name);
+  font-size: var(--menu-line);
   font-weight: 600;
   cursor: pointer;
 }
 
 .modes-acts button.sel {
-  background: var(--raise2);
-  border-color: var(--brand);
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .modes-acts button:disabled {
@@ -377,7 +394,6 @@
   align-self: flex-start;
   min-width: 240px;
   background: var(--brand);
-  border-color: var(--brand);
   color: var(--on-brand);
 }
 

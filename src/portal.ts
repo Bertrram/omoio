@@ -53,7 +53,7 @@ import {
   type Terrain,
   type Villain,
 } from "./api";
-import { centreHalf, image, node, svg } from "./menu/dom";
+import { centreHalf, image, node, shapeTo, svg } from "./menu/dom";
 import { icon, lines } from "./components/icons";
 import { couldChange, couldMakeWay, pairHalves, type Half } from "./halves";
 import { ask, asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
@@ -1182,11 +1182,16 @@ function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
     ? [entry.swap.bottom, pickedTop?.top ?? entry.swap.top].map((half) => pictureOf(half.id, half.variant))
     : [pictureOf(entry.offer?.id ?? entry.figure?.id, entry.offer?.variant ?? entry.figure?.variant)];
   if (sources.every((source) => source)) {
+    // The one on top is the one seen.
+    const ownGiants = game === "giants" && sources[sources.length - 1]!.startsWith(convertFileSrc(pictures!.folder));
+    if (ownGiants) spot.classList.add("round");
     for (const source of sources) {
       const drawn = image(source!);
       if (half && !entry.swap) centreHalf(drawn, half);
       spot.appendChild(drawn);
     }
+    shapeTo(spot.lastElementChild as HTMLImageElement, spot);
+    if (entry.kind === "trap") spot.classList.add("trap");
   } else {
     artless(spot, entry);
   }
@@ -1514,7 +1519,11 @@ function renderTabs(): HTMLElement {
   search.innerHTML = svg(MARKS.search);
   search.append(t("Search"), node("kbd", "", named("RT")));
   search.onclick = openSearch;
-  nav.append(bumper("LB", t("Previous tab")), bar, bumper("RB", t("Next tab")), search);
+  const before = bumper("LB", t("Previous tab"));
+  const after = bumper("RB", t("Next tab"));
+  before.classList.add(tab > 0 ? "more" : "end");
+  after.classList.add(tab < tabs.length - 1 ? "more" : "end");
+  nav.append(before, bar, after, search);
   return nav;
 }
 
@@ -2503,16 +2512,23 @@ function renderUnavailable(note: string) {
   root.replaceChildren(panel);
 }
 
-/// Leaves out the tabs that are only partly in the bar. The search has its
-/// field in the bar's place.
+/// Leaves out the tabs that are only partly in the bar, and ends the bar
+/// after the last whole one. The search has its field in the bar's place.
 function trimTabs() {
   const bar = root.querySelector<HTMLElement>(".portal-tabs");
   if (!bar) return;
-  const { left, right } = bar.getBoundingClientRect();
-  for (const each of bar.children) {
-    const spot = each.getBoundingClientRect();
-    each.classList.toggle("cut", spot.left < left - 1 || spot.right > right + 1);
+  bar.style.maxWidth = "";
+  const first = bar.firstElementChild as HTMLElement;
+  const left = bar.scrollLeft;
+  const right = left + bar.clientWidth;
+  let end = 0;
+  for (const each of bar.children as HTMLCollectionOf<HTMLElement>) {
+    const from = each.offsetLeft - first.offsetLeft;
+    const cut = from < left - 1 || from + each.offsetWidth > right + 1;
+    each.classList.toggle("cut", cut);
+    if (!cut) end = from + each.offsetWidth;
   }
+  if (end) bar.style.maxWidth = `${end - left}px`;
 }
 
 /// Moves the tab bar as little as it takes to show the tab picked and the
@@ -2520,6 +2536,7 @@ function trimTabs() {
 function placeTabs(was: number) {
   const bar = root.querySelector<HTMLElement>(".portal-tabs");
   if (!bar) return;
+  bar.style.maxWidth = "";
   const all = [...bar.children] as HTMLElement[];
   const start = (index: number) => all[index].offsetLeft - all[0].offsetLeft;
   const end = (index: number) => start(index) + all[index].offsetWidth;
@@ -2573,10 +2590,13 @@ function render() {
   for (const column of panel.querySelectorAll<HTMLElement>("[data-scroll]")) {
     column.scrollTo(columnsScrolled.get(column.dataset.scroll) ?? {});
   }
+  const list = panel.querySelector(".portal-browse-main");
+  const kept = list?.scrollTop;
   panel
     .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel, .modes-choice.sel")
     ?.scrollIntoView({ block: "nearest" });
-  wholeRows();
+  // Only a move past the list's edge brings it to a whole row.
+  if (list?.scrollTop !== kept) wholeRows();
   placeTabs(tabsScrolled);
   drawHold();
   attachAsk(root);
@@ -3975,7 +3995,6 @@ async function show() {
       return;
     }
     game = await portalGame().catch(() => null);
-    if (game) document.documentElement.dataset.game = game;
     const console = (await playingGame().catch(() => null))?.console;
     onWii = console === "wii";
     racing = game === "superchargers" && onWii;

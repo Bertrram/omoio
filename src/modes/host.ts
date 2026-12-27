@@ -16,7 +16,7 @@ import {
   type RunMember,
 } from "../api";
 import { lines } from "../components/icons";
-import { image, node, svg } from "../menu/dom";
+import { image, node, shapeTo, svg } from "../menu/dom";
 import { hintRow } from "../menu/input";
 import type { Notice } from "../menu/notices";
 import { ELEMENT_NAMES } from "../menu/elements";
@@ -144,7 +144,8 @@ export function layers(one: Member): string[] {
 }
 
 /// A Skylander's picture over its element's colour, or the element's shape
-/// when Omoio has none. Never drawn above twice its size, where it blurs.
+/// when Omoio has none or it won't load. Never drawn above twice its size,
+/// where it blurs.
 export function face(one: RunMember, className: string): HTMLElement {
   const spot = node("span", `modes-face ${className} tint-${one.element ?? "none"}`);
   const found = faces.get(keyOf(one)) ?? [];
@@ -153,7 +154,12 @@ export function face(one: RunMember, className: string): HTMLElement {
   for (const { src, width } of found) {
     const layer = image(src);
     layer.style.width = layer.style.height = `min(100%, ${width * 2}px)`;
+    layer.onerror = () => {
+      faces.set(keyOf(one), []);
+      host.draw();
+    };
     spot.appendChild(layer);
+    shapeTo(layer, spot);
   }
   return spot;
 }
