@@ -39,6 +39,7 @@ import {
   SHOULDERS,
   assignInput,
   consoleWords,
+  stickPress,
   groupTitle,
   padStage,
   type Callout,
@@ -230,7 +231,8 @@ function wiiMoves(draw: (cap: HTMLElement, place: string) => void): HTMLElement 
     draw(el, place);
     return el;
   };
-  line.append(...parts("When the game asks you to move the remote, press {shake} to shake it or {push} to push it forward.", { shake: key("RB"), push: key("RT") }));
+  line.append(...parts("When the game asks you to move the remote, press {shake} to shake it or {push} to push it forward.", { shake: key("RB"), push: key("RT") }), " ");
+  line.append(...parts("For the Wii's Home menu, press {left} and {right} at the same time.", { left: key("LS"), right: key("RS") }));
   return line;
 }
 
@@ -961,6 +963,10 @@ export async function renderController(): Promise<View> {
     words.className = "pad-words";
     words.innerHTML = `<span class="pad-word"></span><span class="pad-console">${t("Directions")}</span>`;
     words.querySelector(".pad-word")!.textContent = groupTitle(view.consoles, group);
+    // A stick's press sits behind this label, where nobody looked for it.
+    if (used(view, group.key)) {
+      words.append(stickPress(view.consoles, group.key));
+    }
     el.append(words);
     el.onclick = () => openDirections(group.key);
     callouts.push({ key: group.key, at: group.key, side: group.side, rows: [el] });

@@ -122,6 +122,14 @@ test("A controller whose buttons may be read wrong is said, with what to do", as
   check(eightBitDo.includes("set the switch on the back to 2.4G"), "an 8BitDo: " + eightBitDo);
 });
 
+test("A stick's label says what pressing it does", async () => {
+  const consoles = [{ console: "ps3", name: "PS3", buttons: { LS: "L3" } }, { console: "wii", name: "Wii", buttons: { LS: "2" } }];
+  const page = await controllersPage({ consoles });
+  const said = (stick: string) => page.querySelector(`[data-key="group:${stick}"]`)!.textContent!;
+  check(said("LS").includes("PressPS3 L3Wii 2"), said("LS"));
+  check(!said("RS").includes("Press"), "a press that does nothing: " + said("RS"));
+});
+
 test("Support is asked for once, in the library, and either answer closes it", async () => {
   const { askForSupportOnce } = await import("../src/components/support");
   let asked = 0;

@@ -352,3 +352,13 @@ export function consoleWords(consoles: Named[], place: string): HTMLElement {
   }
   return words;
 }
+
+/// What pressing a stick does, for the label its directions share.
+export function stickPress(consoles: Named[], stick: string): HTMLElement {
+  const words = consoleWords(consoles, stick);
+  const press = document.createElement("span");
+  press.className = "pad-console";
+  press.textContent = DIRECTION[stick];
+  words.prepend(press);
+  return words;
+}

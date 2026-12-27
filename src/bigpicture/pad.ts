@@ -10,6 +10,7 @@ import {
   SHOULDERS,
   assignInput,
   consoleWords,
+  stickPress,
   padStage,
   type Callout,
 } from "../components/padStage";
@@ -233,6 +234,9 @@ export function padScreen(kit: Kit, cap: (input: string) => string, start: numbe
         line.innerHTML = `<span class="cap">${capFace(family, group.key === "Dpad" ? "Dpad" : buttons[group.key])}</span>`;
         const words = h("span", "pad-words");
         words.append(h("span", "pad-word", group.title), h("span", "pad-console", t("Directions")));
+        if (known.consoles.some((console) => console.buttons[group.key])) {
+          words.append(stickPress(known.consoles, group.key));
+        }
         line.append(words);
         callouts.push({ key: group.key, at: group.key, side: group.side, rows: [line] });
       }

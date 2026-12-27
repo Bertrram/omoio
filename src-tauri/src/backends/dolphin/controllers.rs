@@ -97,9 +97,9 @@ pub const GAMECUBE: [(&str, &str); 20] = [
 /// and a shake opens a lock too. The push is Dolphin's swing forward: a
 /// quick 50 cm jab, then a slow way back that no game takes for a second
 /// move (`EmulateSwing`, Core/HW/WiimoteEmu/Dynamics.cpp). The home button
-/// stays Omoio's, for the portal menu, and the Wii's Home is left off: on a
-/// stick's press it came up whenever a player leant on the pointer, stopping
-/// the game.
+/// stays Omoio's, for the portal menu, and the Wii's Home is on both sticks
+/// pressed at once (`home`): on one stick's press it came up whenever a player
+/// leant on the pointer, stopping the game.
 pub const WII: [(&str, &str); 23] = [
     ("South", "A"),
     ("East", "B"),
@@ -366,6 +366,17 @@ fn expression(player: &Player, places: &[&str]) -> String {
         .join(" | ")
 }
 
+/// The Wii's Home: both sticks pressed at once, which no player does by
+/// leaning on one (`TOK_AND`, the smaller of the two, in the same parser).
+/// Nothing for a player with no key for one of them.
+fn home(player: &Player) -> String {
+    let (left, right) = (expression(player, &["LS"]), expression(player, &["RS"]));
+    if left.is_empty() || right.is_empty() {
+        return String::new();
+    }
+    format!("({left}) & ({right})")
+}
+
 /// Dolphin's device for the keyboard and mouse together.
 const KEYBOARD_MOUSE: &str = "DInput/0/Keyboard Mouse";
 
@@ -624,6 +635,9 @@ fn lines(console: Console, player: &Player, device: Option<&str>, emulated: bool
             None => expression(player, places),
         };
         lines.push(format!("{key} = {bound}"));
+    }
+    if console == Console::Wii {
+        lines.push(format!("Buttons/Home = {}", home(player)));
     }
     match console {
         Console::GameCube => {
@@ -1350,6 +1364,7 @@ mod tests {
              Nunchuk/Stick/Down = `Left Y-`\r\n\
              Nunchuk/Stick/Left = `Left X-`\r\n\
              Nunchuk/Stick/Right = `Left X+`\r\n\
+             Buttons/Home = (`Thumb L`) & (`Thumb R`)\r\n\
              Source = 1\r\n\
              Extension = Nunchuk\r\n\
              IR/Relative Input = True\r\n\
@@ -1585,6 +1600,7 @@ mod tests {
              Nunchuk/Stick/Down = `S`\r\n\
              Nunchuk/Stick/Left = `A`\r\n\
              Nunchuk/Stick/Right = `D`\r\n\
+             Buttons/Home = (`LSHIFT`) & (`C`)\r\n\
              Source = 1\r\n\
              Extension = Nunchuk\r\n\
              IR/Relative Input = False\r\n\
@@ -1790,6 +1806,7 @@ mod tests {
              Nunchuk/Stick/Down = `Left Y-`\r\n\
              Nunchuk/Stick/Left = `Left X-`\r\n\
              Nunchuk/Stick/Right = `Left X+`\r\n\
+             Buttons/Home = (`L3`) & (`R3`)\r\n\
              Source = 1\r\n\
              Extension = Nunchuk\r\n\
              IR/Relative Input = True\r\n\

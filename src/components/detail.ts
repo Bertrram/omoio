@@ -155,6 +155,7 @@ const MENU_CARD: Record<Toy, { name: string; more: string; pick: string; about: 
 
 /// What to press when a Wii game asks you to move the remote.
 const WII_MOVES = t("When a Wii game asks you to move the remote, press the right bumper to shake it or the right trigger to push it forward. If a game is played with the remote alone, held sideways, or by shaking the Nunchuk, choose that in Game settings.");
+const WII_HOME = t("For the Wii's Home menu, press both sticks in at the same time.");
 
 /// The library game whose page is open, if one is.
 export function gameOnPage({ view, selected, playing, games }: AppState): Game | undefined {
@@ -471,7 +472,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   // game, since a game asking for one shows only the remote, not a button.
   if (game.console === "wii") {
     const moves = body.querySelector<HTMLElement>("#detail-wii-moves")!;
-    moves.textContent = WII_MOVES;
+    moves.textContent = `${WII_MOVES} ${WII_HOME}`;
     moves.classList.remove("gone");
     runs.classList.remove("gone");
   }
