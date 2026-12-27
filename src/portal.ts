@@ -1189,7 +1189,10 @@ function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
     ? [entry.swap.bottom, pickedTop?.top ?? entry.swap.top].map((half) => pictureOf(half.id, half.variant))
     : [pictureOf(entry.offer?.id ?? entry.figure?.id, entry.offer?.variant ?? entry.figure?.variant)];
   if (sources.every((source) => source)) {
-    if (sources.every((source) => portrait(source!))) spot.classList.add("portrait");
+    if (sources.every((source) => portrait(source!))) {
+      spot.classList.add("portrait");
+      if ((entry.offer?.kind ?? entry.figure?.kind) === "trap") spot.classList.add("trap");
+    }
     for (const source of sources) {
       const drawn = image(source!);
       if (half && !entry.swap) centreHalf(drawn, half);
@@ -1495,7 +1498,7 @@ function renderTabs(): HTMLElement {
   if (searching) return renderSearch();
   const nav = node("div", "portal-nav");
   const bar = node("div", "portal-tabs");
-  bar.onscroll = trimTabs;
+  bar.onscroll = markTabs;
   bar.setAttribute("role", "tablist");
   tabs.forEach((each, index) => {
     const button = node("button", index === tab ? "portal-tab sel" : "portal-tab");
@@ -2479,30 +2482,34 @@ function renderUnavailable(note: string) {
   root.replaceChildren(panel);
 }
 
-/// Shows whole tabs only: one that is partly past an end of the bar is left
-/// out until the bar moves.
-function trimTabs() {
+/// Marks the ends of the tab bar with more tabs past them. The search has
+/// its field in the bar's place.
+function markTabs() {
   const bar = root.querySelector<HTMLElement>(".portal-tabs");
   if (!bar) return;
-  const { left, right } = bar.getBoundingClientRect();
-  for (const button of bar.children) {
-    const at = button.getBoundingClientRect();
-    button.classList.toggle("cut", at.left < left - 1 || at.right > right + 1);
-  }
+  const nav = bar.parentElement!;
+  nav.classList.toggle("more-before", bar.scrollLeft > 1);
+  nav.classList.toggle("more-after", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 2);
 }
 
-/// Moves the tab bar so the tab picked is in it and a tab starts at its left
-/// end. The search has its field in the bar's place.
+/// Makes the tab bar as wide as the whole tabs there is room for, with the
+/// tab picked among them, so it never ends in the middle of one.
 function placeTabs() {
   const bar = root.querySelector<HTMLElement>(".portal-tabs");
   if (!bar) return;
-  const starts = ([...bar.children] as HTMLElement[]).map((button) => button.offsetLeft - bar.offsetLeft);
-  // Room after the last tab, so a tab starts there at the far end as well.
-  const furthest = starts.find((start) => start >= bar.scrollWidth - bar.clientWidth - 1) ?? 0;
-  bar.style.paddingRight = `${Math.max(0, furthest + bar.clientWidth - bar.scrollWidth)}px`;
-  bar.querySelector(".sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  bar.scrollLeft = starts.find((start) => start >= bar.scrollLeft - 1) ?? 0;
-  trimTabs();
+  const buttons = [...bar.children] as HTMLElement[];
+  const starts = buttons.map((button) => button.offsetLeft - bar.offsetLeft);
+  const ends = buttons.map((button, index) => starts[index] + button.offsetWidth);
+  const room = bar.clientWidth + 1;
+  let first = Math.max(0, starts.findIndex((start) => start >= bar.scrollLeft - 1));
+  if (tab < first) first = tab;
+  while (first < tab && ends[tab] - starts[first] > room) first += 1;
+  // At the far end the room there is goes to the tabs before.
+  while (first > 0 && ends[ends.length - 1] - starts[first - 1] <= room) first -= 1;
+  const last = Math.max(ends[first], ...ends.filter((end) => end - starts[first] <= room));
+  bar.style.width = `${last - starts[first]}px`;
+  bar.scrollLeft = starts[first];
+  markTabs();
 }
 
 /// Draws the whole menu again, keeping where the grid and tabs were
