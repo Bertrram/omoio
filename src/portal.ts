@@ -2601,7 +2601,7 @@ function showTab(index: number) {
 
 /// How many tiles are in each row of a grid of `total`.
 function rowsOf(total: number): number[] {
-  return Array.from({ length: Math.ceil(total / columns()) }, (_, row) => Math.min(columns(), total - row * columns()));
+  return Array.from({ length: Math.ceil(total / columns) }, (_, row) => Math.min(columns, total - row * columns));
 }
 
 function moveGrid(move: Move) {
