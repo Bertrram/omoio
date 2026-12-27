@@ -44,10 +44,12 @@
 .toy-base {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  align-content: center;
+  align-content: safe center;
   gap: clamp(14px, 3 * var(--vh), 32px) 8px;
   padding: 20px 16px;
-  overflow: hidden;
+  /* Large text on a small screen: the place picked is scrolled to. */
+  overflow: hidden auto;
+  scrollbar-width: none;
   border-right: 1px solid var(--line);
   background: radial-gradient(ellipse at 50% 45%, var(--brand-soft), transparent 70%);
 }
@@ -339,6 +341,10 @@
   scroll-margin: 52px 18px 18px;
 }
 
+.toy-list .portal-name {
+  -webkit-line-clamp: 3;
+}
+
 .toy-quiet {
   margin-bottom: 4px;
 }
@@ -599,6 +605,7 @@
   flex-direction: column;
   align-items: center;
   min-height: 36px;
+  text-align: center;
   font-size: var(--menu-small);
   color: var(--mute);
 }

@@ -520,6 +520,7 @@ function render() {
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".toy-list")!.scrollTop = scrolled;
   panel.querySelector(".portal-item.sel")?.scrollIntoView({ block: "nearest" });
+  panel.querySelector(".toy-spot.sel")?.scrollIntoView({ block: "center" });
   drawHold();
   attachAsk(root);
   attachRename(root);

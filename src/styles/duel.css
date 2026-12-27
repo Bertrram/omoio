@@ -1,5 +1,6 @@
 /* A duel between two friends, in the portal menu on the host's PC and in the
-   friend's window. Both are read from a sofa. */
+   friend's window. Both are read from a sofa. The menu gives its own sizes of
+   text (portal.css), the friend's window the ones written here. */
 
 .duel {
   display: flex;
@@ -19,19 +20,19 @@
 }
 
 .duel-line {
-  font-size: 22px;
+  font-size: var(--menu-head, 22px);
   font-weight: 650;
 }
 
 .duel-more {
   max-width: 76ch;
   color: var(--mute);
-  font-size: 17px;
+  font-size: var(--menu-line, 17px);
 }
 
 .duel-said {
   color: var(--bad-text);
-  font-size: 17px;
+  font-size: var(--menu-line, 17px);
 }
 
 /* ---- who has whom ---- */
@@ -55,14 +56,14 @@
 
 .duel-name {
   overflow: hidden;
-  font-size: 18px;
+  font-size: var(--menu-name, 18px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .duel-wins {
   color: var(--mute);
-  font-size: 16px;
+  font-size: var(--menu-line, 16px);
   font-variant-numeric: tabular-nums;
 }
 
@@ -92,7 +93,7 @@
 
 .duel-card-name {
   max-width: 100%;
-  font-size: 15px;
+  font-size: var(--menu-line, 15px);
   overflow-wrap: anywhere;
 }
 
@@ -101,7 +102,7 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: clamp(56px, 11vh, 104px);
+  width: clamp(56px, 11 * var(--vh, 1vh), 104px);
   aspect-ratio: 1;
   color: var(--tint);
 }
@@ -140,7 +141,7 @@
   border-radius: var(--r);
   color: var(--ink);
   font: inherit;
-  font-size: 18px;
+  font-size: var(--menu-name, 18px);
   text-align: left;
   cursor: pointer;
 }
@@ -178,6 +179,6 @@
 .duel-time {
   min-height: 1.5em;
   color: var(--warn);
-  font-size: 16px;
+  font-size: var(--menu-line, 16px);
   font-variant-numeric: tabular-nums;
 }

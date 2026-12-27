@@ -134,7 +134,7 @@
 .modes-count small {
   margin-left: 20px;
   color: var(--mute);
-  font-size: clamp(18px, 2.2 * var(--vh), 24px);
+  font-size: var(--menu-name);
   font-weight: 400;
 }
 
@@ -160,6 +160,11 @@
 
 .modes-member .portal-art {
   aspect-ratio: 1;
+}
+
+/* Larger text gets the room under a lower picture. */
+:root:is([data-text="large"], [data-text="larger"]) .modes-member .portal-art {
+  aspect-ratio: 4 / 3;
 }
 
 .modes-team.two .portal-art {
@@ -346,7 +351,7 @@
 
 .modes-sentence {
   margin: 0;
-  font-size: clamp(26px, 3.2 * var(--vh), 34px);
+  font-size: calc(var(--menu-text) * clamp(26px, 3.2 * var(--vh), 34px));
   line-height: 1.75;
 }
 

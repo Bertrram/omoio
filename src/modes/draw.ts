@@ -155,8 +155,10 @@ export function startDraw(run: Run, who: RunMember[], plays: boolean, then: (pla
       const from = picture.getBoundingClientRect();
       const to = rows[index].getBoundingClientRect();
       const small = Math.min(to.height, to.width) / from.height;
-      const x = to.left + (from.width * small) / 2 - (from.left + from.width / 2);
-      const y = to.top + to.height / 2 - (from.top + from.height / 2);
+      // Measured on the screen, but moved in the menu's own zoomed pixels.
+      const zoom = from.width / picture.clientWidth || 1;
+      const x = (to.left + (from.width * small) / 2 - (from.left + from.width / 2)) / zoom;
+      const y = (to.top + to.height / 2 - (from.top + from.height / 2)) / zoom;
       await play(
         picture.animate([{ transform: "none" }, { transform: `translate(${x}px, ${y}px) scale(${small})` }], { duration: GOES, easing: EASE_IN_OUT }),
         GOES,

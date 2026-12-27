@@ -1549,7 +1549,7 @@ body {
   font-size: var(--menu-line);
   font-weight: 650;
   line-height: 1.2;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
 }
 
@@ -1841,7 +1841,7 @@ body {
 
 .portal-forge-row {
   display: grid;
-  grid-template-columns: calc(150px * var(--menu-text)) repeat(5, minmax(0, 1fr));
+  grid-template-columns: calc(6.9 * var(--menu-line)) repeat(5, minmax(0, 1fr));
   align-items: center;
   gap: 8px;
   padding: 4px 6px;
@@ -2013,9 +2013,9 @@ body {
 .portal-sensei {
   position: relative;
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-columns: 50px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding: 5px 4px;
   background: none;
   border: 0;
@@ -2352,12 +2352,12 @@ button.portal-hint:hover {
      the title, so a long one grows upwards and never covers the tabs, or
      the list of a toy's menu, below it. */
   right: calc(max(3 * var(--vw), 50 * var(--vw) - 900px) + 12px);
-  bottom: calc(100 * var(--vh) - max(3 * var(--vh), 50 * var(--vh) - 507px) - 73px);
+  bottom: calc(100 * var(--vh) - max(3 * var(--vh), 50 * var(--vh) - 507px) - 73px * var(--menu-text));
   display: flex;
   align-items: center;
   gap: 14px;
   width: max-content;
-  max-width: min(620px, 60 * var(--vw));
+  max-width: min(620px * var(--menu-text), 60 * var(--vw));
   padding: 7px 18px 7px 8px;
   box-sizing: border-box;
   background: var(--raise);

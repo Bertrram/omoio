@@ -3366,7 +3366,10 @@ function press(input: string) {
   if (questionUp()) return pressAsk(input);
   if (input === "Back" && !gettingPacks && !pickedTop && !searching) return openInvite();
   if (renaming()) return pressRename(input);
-  if (input === VIEW) return void openView(VIEW_ROWS, render);
+  if (input === VIEW) {
+    if (holding) stopHold();
+    return void openView(VIEW_ROWS, render);
+  }
   const { page } = modes;
   if (page) return page.press(input);
   // Anything else pressed lets go of a figure being held to delete it.
