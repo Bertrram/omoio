@@ -150,11 +150,15 @@ async function pressedPad() {
 /// what a click on it does.
 export type Hint = [place: string, words: string, press?: () => void];
 
+/// The face buttons that do something to what is picked. Such a hint, when it
+/// comes first, is the one shown loudest.
+const DOES = ["South", "West", "North", HOLD];
+
 /// The buttons and what each does. With `closing`, East closes the menu.
 export function hintRow(hints: Hint[], closing: boolean): HTMLElement {
   const row = node("div", "portal-hints");
-  for (const [input, words, press] of hints) {
-    const hint = node(press ? "button" : "span", "portal-hint");
+  for (const [index, [input, words, press]] of hints.entries()) {
+    const hint = node(press ? "button" : "span", index === 0 && DOES.includes(input) ? "portal-hint main" : "portal-hint");
     if (press) {
       hint.tabIndex = -1;
       hint.onclick = press;
@@ -166,6 +170,8 @@ export function hintRow(hints: Hint[], closing: boolean): HTMLElement {
     // pad Omoio can't read, so it is named where the menu says how to close.
     if (input === "East" && closing) hint.append(node("span", "portal-or", t("or ## between two keys")), node("kbd", "", MENU_KEY));
     hint.append(words);
+    // One that names a figure can be cut short (portal.css).
+    hint.classList.toggle("long", words.length > 24);
     row.appendChild(hint);
   }
   return row;

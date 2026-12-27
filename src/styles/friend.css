@@ -527,13 +527,15 @@
 }
 
 /* ---------- the card over the game ---------- */
+/* In the figure menu's own sizes (portal.css), which follow the size of text
+   the player has chosen. */
 .fr-card {
   display: grid;
-  gap: 14px;
-  width: min(560px, 90vw);
-  padding: 26px 28px 20px;
+  gap: 16px;
+  width: min(480px + 200px * var(--menu-text), 90 * var(--vw));
+  padding: 26px 30px 24px;
   background: var(--panel);
-  border: 1px solid var(--line2);
+  border: 1px solid var(--line);
   border-radius: var(--r-l);
   box-shadow: 0 24px 80px rgb(var(--shadow) / 0.55);
 }
@@ -544,31 +546,44 @@
 .fr-card-title {
   margin: 0;
   overflow: hidden;
-  font-size: 26px;
+  font-size: var(--menu-title);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.fr-card-line,
-.fr-card-now {
+.fr-card :is(.fr-card-line, .fr-card-now, .fr-said) {
   margin: 0;
-  color: var(--mute);
-  font-size: 16px;
+  font-size: var(--menu-line);
+  line-height: 1.35;
 }
 .fr-card-line {
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin-top: -6px;
+  gap: 10px;
+  color: var(--mute);
 }
 .fr-card-now {
-  color: var(--ink);
   overflow-wrap: anywhere;
 }
-.fr-card .fr-said {
-  margin: 0;
-  font-size: 16px;
+.fr-card-title + .fr-card-line {
+  margin-top: -10px;
+}
+.fr-card .friend-dot {
+  width: 0.5em;
+  height: 0.5em;
+}
+.fr-card .fr-code:not(.long) {
+  font-size: calc(var(--menu-big) * 1.2);
+}
+.fr-card .fr-code.long {
+  max-height: 5.4em;
+  font-size: var(--menu-note);
+  scrollbar-color: var(--line2) transparent;
+  scrollbar-width: thin;
+}
+.fr-card .portal-hints {
+  margin-top: 4px;
 }
 
 /* ---------- the line over the game ---------- */
