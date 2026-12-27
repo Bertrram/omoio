@@ -1759,6 +1759,7 @@ function renderTray(): HTMLElement {
   const body = node("div", "portal-body portal-tray");
   const order = trayOrder();
   const main = node("div", "portal-tray-main");
+  main.dataset.scroll = "villains";
   const columns = node("div", "portal-tray-columns");
   for (const column of trayColumns()) {
     const tint = `tint-${column.element ?? "kaos"}`;
@@ -2157,9 +2158,10 @@ function renderCrystal(entry: Entry | undefined): HTMLElement {
 }
 
 /// How many classes sit side by side in the Senseis tab. Eleven columns in
-/// one row would each be too narrow to read from a sofa, so they go in two
-/// rows of six, and the last place shows the Senseis on the portal.
-const BAND = 6;
+/// one row would each be too narrow to read from a sofa, so they go in rows
+/// of six, or five with larger text, and the last place shows the Senseis on
+/// the portal.
+const band = () => columns + 1;
 
 /// Imaginators' Senseis, a column to each battle class, so "I need a
 /// Knight" takes one look, and the Sensei picked beside.
@@ -2171,6 +2173,7 @@ function renderSenseis(): HTMLElement {
   const box = patchBox();
   if (box) main.appendChild(box);
   const classes = node("div", "portal-dojo-classes");
+  classes.style.setProperty("--band", String(band()));
   let index = 0;
   for (const column of senseiColumns(entries)) {
     const shown = node("div", `portal-dojo-class${column.battle === "kaos" ? " tint-kaos" : ""}`);
@@ -2431,9 +2434,10 @@ function render() {
   const scrolled = root.querySelector(".portal-body")?.scrollTop ?? 0;
   // The search takes the tabs' place while it is open.
   const tabsScrolled = root.querySelector(".portal-tabs")?.scrollLeft ?? 0;
-  // The garage's columns scroll on their own, each kept by its name.
+  // The garage's columns scroll on their own, each kept by its name, and the
+  // villains' tray sideways as well with larger text.
   const columnsScrolled = new Map(
-    [...root.querySelectorAll<HTMLElement>("[data-scroll]")].map((column) => [column.dataset.scroll, column.scrollTop])
+    [...root.querySelectorAll<HTMLElement>("[data-scroll]")].map((column) => [column.dataset.scroll, { top: column.scrollTop, left: column.scrollLeft }])
   );
   const panel = node("div", "portal-panel");
   panel.setAttribute("role", "dialog");
@@ -2444,7 +2448,7 @@ function render() {
   panel.querySelector(".portal-tabs")?.scrollTo({ left: tabsScrolled });
   if (typing) field.focus();
   for (const column of panel.querySelectorAll<HTMLElement>("[data-scroll]")) {
-    column.scrollTop = columnsScrolled.get(column.dataset.scroll) ?? 0;
+    column.scrollTo(columnsScrolled.get(column.dataset.scroll) ?? {});
   }
   panel
     .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel, .modes-choice.sel")
@@ -2606,14 +2610,15 @@ function moveDojo(move: Move) {
   const to = (target: number, height: number) => {
     at = first(target) + Math.min(height, sizes[target] - 1);
   };
-  const start = column - (column % BAND);
-  const end = Math.min(start + BAND, sizes.length) - 1;
+  const across = band();
+  const start = column - (column % across);
+  const end = Math.min(start + across, sizes.length) - 1;
   if (move === "left" && column > start) to(column - 1, row);
   else if (move === "right" && column < end) to(column + 1, row);
   else if (move === "down" && row + 1 < sizes[column]) at += 1;
-  else if (move === "down" && start + BAND < sizes.length) to(Math.min(column + BAND, sizes.length - 1), 0);
+  else if (move === "down" && start + across < sizes.length) to(Math.min(column + across, sizes.length - 1), 0);
   else if (move === "up" && row > 0) at -= 1;
-  else if (move === "up" && start > 0) to(column - BAND, sizes[column - BAND] - 1);
+  else if (move === "up" && start > 0) to(column - across, sizes[column - across] - 1);
   else if (move === "up") upToRow(column);
   render();
 }

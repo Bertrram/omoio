@@ -249,8 +249,8 @@ body {
 .portal-search svg,
 .portal-search-open svg {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 1em;
+  height: 1em;
 }
 
 .portal-search-open kbd {
@@ -391,8 +391,8 @@ body {
 }
 
 .portal-badge svg {
-  width: 15px;
-  height: 15px;
+  width: 1em;
+  height: 1em;
 }
 
 .portal-badge.on {
@@ -479,7 +479,7 @@ body {
 
 .portal-class img {
   width: auto;
-  height: 20px;
+  height: 1em;
 }
 
 .portal-class-corner.giant,
@@ -533,8 +533,8 @@ body {
 }
 
 .portal-kind svg {
-  width: 17px;
-  height: 17px;
+  width: 1em;
+  height: 1em;
 }
 
 /* The game's own element symbol: a white shape from the game, painted in
@@ -553,8 +553,8 @@ body {
 
 .portal-kind .portal-symbol,
 .portal-tab .portal-symbol {
-  width: 18px;
-  height: 18px;
+  width: 1em;
+  height: 1em;
 }
 
 .portal-mark .portal-symbol {
@@ -579,7 +579,7 @@ body {
 
 .portal-move img {
   width: auto;
-  height: 24px;
+  height: 1.2em;
 }
 
 /* The series, small, where the figure's name doesn't give it. */
@@ -637,8 +637,8 @@ body {
 
 .portal-tab-mark {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 1em;
+  height: 1em;
   color: var(--tint, currentColor);
 }
 
@@ -683,15 +683,8 @@ body {
   .portal-body.portal-tray {
     zoom: 0.8;
   }
-  /* The names are drawn larger again to stay readable, and a column is never
-     narrower than the longest word in it. */
-  .portal-tray .portal-tray-columns {
-    grid-template-columns: repeat(11, minmax(min-content, 1fr));
-  }
+  /* The names are drawn larger again to stay readable. */
   .portal-tray-columns .portal-villain-name {
-    display: block;
-    min-height: 2.3em;
-    overflow: visible;
     font-size: calc(14px * var(--menu-text));
   }
 }
@@ -878,8 +871,8 @@ body {
 
 .portal-tray-column-name svg,
 .portal-tray-column-name .portal-symbol {
-  width: 16px;
-  height: 16px;
+  width: 1em;
+  height: 1em;
 }
 
 .portal-tray-column-n {
@@ -969,17 +962,15 @@ body {
   height: 60%;
 }
 
+/* In full, a column being as wide as its longest word: the card beside the
+   tray says the picked one's again, large. */
 .portal-villain-name {
-  display: -webkit-box;
   width: 100%;
-  min-height: 28px;
-  overflow: hidden;
-  font-size: var(--menu-note);
+  min-height: 2.3em;
+  font-size: var(--menu-small);
   font-weight: 600;
   line-height: 1.15;
   text-align: center;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 
 .portal-villain.none .portal-villain-name {
@@ -1022,6 +1013,10 @@ body {
   padding: 22px 22px 20px;
   border-radius: var(--r);
   background: var(--raise);
+}
+
+.portal-villain-card > * {
+  flex: none;
 }
 
 .portal-villain-card-art {
@@ -1216,8 +1211,8 @@ body {
 
 .portal-kind .portal-terrain svg,
 .portal-kind .portal-terrain .portal-symbol {
-  width: 17px;
-  height: 17px;
+  width: 1em;
+  height: 1em;
 }
 
 /* What a SuperCharger drives, under its element, the way a swapper's tile
@@ -1233,8 +1228,8 @@ body {
 
 .portal-drives svg,
 .portal-drives .portal-symbol {
-  width: 16px;
-  height: 16px;
+  width: 1em;
+  height: 1em;
 }
 
 /* What an older piece or a trophy does in SuperChargers, a line to each
@@ -1569,8 +1564,8 @@ body {
 
 .portal-car-state svg {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 1em;
+  height: 1em;
 }
 
 .portal-car-state.saved {
@@ -1659,8 +1654,8 @@ body {
 
 .portal-car-kept svg {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 1em;
+  height: 1em;
   color: var(--mute);
 }
 
@@ -1685,7 +1680,7 @@ body {
 .portal-card-action {
   /* At the foot of the card, however little of the rest there is room for. */
   position: sticky;
-  bottom: 0;
+  bottom: -20px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1789,8 +1784,8 @@ body {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 1em;
+  height: 1em;
 }
 
 .portal-battle-shape svg {
@@ -1846,7 +1841,7 @@ body {
 
 .portal-forge-row {
   display: grid;
-  grid-template-columns: 112px repeat(5, minmax(0, 1fr));
+  grid-template-columns: calc(150px * var(--menu-text)) repeat(5, minmax(0, 1fr));
   align-items: center;
   gap: 8px;
   padding: 4px 6px;
@@ -1865,8 +1860,8 @@ body {
 
 .portal-forge-element svg,
 .portal-forge-element .portal-symbol {
-  width: 20px;
-  height: 20px;
+  width: 1em;
+  height: 1em;
 }
 
 .portal-blank {
@@ -1972,12 +1967,12 @@ body {
   line-height: 1.4;
 }
 
-/* The Senseis: eleven classes in two rows of six, each a column of its
+/* The Senseis: eleven classes in rows (`band` in portal.ts), each a column of its
    Senseis, wide enough for a name in two lines; the last place shows who is
    on the portal. */
 .portal-dojo-classes {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--band), minmax(0, 1fr));
   align-content: start;
   gap: 10px 8px;
 }
@@ -2087,8 +2082,8 @@ body {
 
 .portal-sensei-element svg,
 .portal-sensei-element .portal-symbol {
-  width: 14px;
-  height: 14px;
+  width: 1em;
+  height: 1em;
 }
 
 .portal-dojo-status {

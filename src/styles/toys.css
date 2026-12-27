@@ -179,12 +179,16 @@
 }
 
 .toy-spot-label,
-.toy-spot-name {
+.toy-spot-name,
+.toypad-spot-name {
+  display: -webkit-box;
   width: 100%;
   overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.15;
   text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: break-word;
 }
 
 .toy-spot-label {
@@ -203,7 +207,7 @@
 
 .toy-spot-name.empty {
   font-weight: 500;
-  color: var(--dim);
+  color: var(--mute);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -347,6 +351,11 @@
 .toy-round_disc { --tint: var(--brand-text); }
 .toy-unknown { --tint: var(--mute); }
 
+/* The brand's blue is too dark to read from a sofa. */
+.portal-kind:is(.toy-hex_disc, .toy-blank_tag) {
+  color: var(--brand-text);
+}
+
 /* ---- the Toy Pad ---- */
 
 /* The Toy Pad is wider than the base, three pads side by side, so its side
@@ -360,7 +369,7 @@
    the centre's, half as large again, take six and a half of them, and the
    pads' edges and gaps about 190px. */
 .toypad {
-  --tag: clamp(36px, min(6.8 * var(--vh), calc((100cqi - 190px) / 6.5)), 76px);
+  --tag: clamp(36px, min(7.8 * var(--vh), calc((100cqi - 190px) / 6.5)), 84px);
   --tag-big: calc(var(--tag) * 1.5);
   container-type: inline-size;
   display: flex;
@@ -480,6 +489,7 @@
 .toypad-side:not(.centre) .toypad-spots > :first-child {
   grid-column: 1 / -1;
   justify-self: center;
+  width: 100%;
 }
 
 .toypad-side.centre .toypad-spots {
@@ -549,14 +559,9 @@
 }
 
 .toypad-spot-name {
-  width: 100%;
-  overflow: hidden;
   font-size: var(--menu-small);
   font-weight: 650;
-  text-align: center;
-  text-overflow: ellipsis;
   text-shadow: 0 1px 4px rgb(var(--shadow) / 0.8);
-  white-space: nowrap;
 }
 
 .toypad-spot-name.empty {
