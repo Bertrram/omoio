@@ -59,8 +59,8 @@ const CLASSES: Record<FigureClass, string> = {
 /// What is listed under "Also": what each is called in the rail, and one of
 /// them alone.
 const ALSO: [Exclude<FigureKind, "character"> | "villain", string, string][] = [
+  ["villain", t("Villains"), t("Villain")],
   ["trap", t("Traps"), t("Trap")],
-  ["villain", t("Villains caught"), t("Villain")],
   ["vehicle", t("Vehicles"), t("Vehicle")],
   ["item", t("Items"), t("Item")],
   ["adventure", t("Adventure packs"), t("Adventure pack")],
@@ -170,7 +170,8 @@ function progressText(used: UsedSkylander): string {
 }
 
 function tileFacts({ saved, used, villain }: Entry): string {
-  if (villain) return villain.trap ? t("In {name}", { name: villain.trap.name }) : villain.caught ? t("Caught, not in a trap") : t("Not caught yet");
+  if (villain?.trap) return villain.trap.evolved ? t("Evolved, in {name}", { name: villain.trap.name }) : t("In {name}", { name: villain.trap.name });
+  if (villain) return villain.caught ? t("Caught, not in a trap") : t("Not caught yet");
   if (!saved) return t("Not saved yet");
   return used[0] ? progressText(used[0]) : t("Saved ## a vehicle, crystal or Sensei you have");
 }
@@ -267,6 +268,17 @@ function facts(rows: [string, string][]): HTMLElement {
   return list;
 }
 
+/// Whether a villain's quest is done, which only the trap it is in can say,
+/// and where the quest is.
+function questRows({ quest, trap }: Villain): [string, string][] {
+  const { place, chapter, giver } = quest;
+  return [
+    ...(trap ? [[t("Quest"), trap.evolved ? t("Done, evolved") : t("Not done in this trap")] as [string, string]] : []),
+    [t("Quest is in"), [place, chapter !== null && t("Chapter {n}", { n: chapter })].filter(Boolean).join(" · ")],
+    ...(giver ? [[t("Given by"), giver] as [string, string]] : []),
+  ];
+}
+
 /// Everything about one: its picture large, how far it has come, its files
 /// and the games that take it.
 function details(entry: Entry): HTMLElement[] {
@@ -283,11 +295,17 @@ function details(entry: Entry): HTMLElement[] {
   body.append(node("h2", "", entry.name), about(entry));
   if (villain) {
     const { trap } = villain;
+    if (!trap) {
+      body.append(node("p", "fig-note", villain.caught ? t("Caught before, and in none of your traps now.") : t("Not caught yet. Beat it in Trap Team with a trap of its element on the portal.")));
+    }
     body.append(
-      trap
-        ? facts([[t("Trap"), trap.name], ...(trap.variant_form || trap.evolved ? [[t("Form"), trap.evolved ? t("Evolved") : t("Variant")] as [string, string]] : [])])
-        : node("p", "fig-note", villain.caught ? t("Caught before, and in none of your traps now.") : t("Not caught yet. Beat it in Trap Team with a trap of its element on the portal."))
+      facts([
+        ...(trap ? [[t("Trap"), trap.name] as [string, string]] : []),
+        ...(trap?.variant_form ? [[t("Form"), t("Variant")] as [string, string]] : []),
+        ...questRows(villain),
+      ])
     );
+    if (trap && !trap.evolved) body.append(node("p", "fig-note", t("Switch to the villain there to start its quest. It evolves in this trap only.")));
     return [top, body];
   }
 

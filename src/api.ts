@@ -1820,6 +1820,9 @@ export interface Villain {
   name: string;
   /// null for Kaos, who only fits his own trap.
   element: FigureElement | null;
+  /// Where the quest that evolves it is. `chapter` is null for the Academy and
+  /// the levels sold apart from the story, `giver` where it isn't sure.
+  quest: { chapter: number | null; place: string; giver: string | null };
   caught: boolean;
   trap: {
     name: string;
@@ -1829,6 +1832,8 @@ export interface Villain {
     /// The trap's own element, null for the Kaos trap.
     element: FigureElement | null;
     variant_form: boolean;
+    /// Its quest is done. The game keeps that in the trap, so the same villain
+    /// caught in another is not evolved there.
     evolved: boolean;
     /// A trap of the game mode that is on, not one of the saved ones.
     of_run: boolean;
