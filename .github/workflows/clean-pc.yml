@@ -1,0 +1,93 @@
+name: Try the installer on a clean PC
+# The installer is taken from the run that built it. Which one is in
+# build.json, and pushing a change to it starts the tests.
+on:
+  push:
+    branches: [try-clean-pc]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  get:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.which.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: which
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .version build.json)
+          gh run download "$(jq -r .run build.json)" -R Bertrram/omoio -n omoio-installer -D new
+          echo "$(jq -r .sha256 build.json)  new/Omoio_${VERSION}_x64-setup.exe" | sha256sum -c
+          test -f "new/Omoio_${VERSION}_x64-setup.exe.sig"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: new
+          retention-days: 1
+  clean:
+    needs: get
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ["nothing", "nothing, without WebView2", "nothing, by hand", "0.5.2, by hand", "0.5.1, by hand", "0.4.0, by hand", "0.5.2"]
+    name: From ${{ matrix.from }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: clean
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: clean/new
+      - env:
+          FROM: ${{ matrix.from }}
+          VERSION: ${{ needs.get.outputs.version }}
+        run: ./try/try-installer.ps1 -From $env:FROM -Version $env:VERSION
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seen from ${{ matrix.from }}
+          path: clean/seen
+          retention-days: 3
+  button:
+    needs: get
+    name: Restart to update
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: button
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: button/new
+      - run: |
+          New-Item -ItemType Directory old | Out-Null
+          foreach ($old in '0.5.2', '0.5.1', '0.4.0') { Invoke-WebRequest "https://github.com/Bertrram/omoio/releases/download/v$old/Omoio_$($old)_x64-setup.exe" -OutFile "old\Omoio_$($old)_x64-setup.exe" }
+      - env:
+          VERSION: ${{ needs.get.outputs.version }}
+        run: ./try/try-update.ps1 -Case 'to the new one' -Version $env:VERSION
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seen at the button
+          path: button/seen
+          retention-days: 3
