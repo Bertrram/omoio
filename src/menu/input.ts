@@ -1,6 +1,7 @@
 import { getSettings, padsConnected, padsHeld, portalButton, type Pad, type PadFamily } from "../api";
-import { nameOf, showButtonsAs } from "../components/padNames";
+import { nameOf, showButtonsAs, shownFamily } from "../components/padNames";
 import { node } from "./dom";
+import { showText } from "./text";
 import { t } from "../language";
 
 /// The keys and the pad in a menu over a game, the same in every menu: what
@@ -18,6 +19,10 @@ const MENU_KEY = "Tab";
 /// a place of its own: the keyboard holds Y for it, since its top face
 /// button, P, pairs.
 export const HOLD = "North held";
+
+/// Opens how the menu looks (view.ts): the right stick pressed in, the one
+/// button every kind of pad has that no menu used.
+export const VIEW = "RS";
 
 /// The keys that do each place's job, as the menus' own key handler maps
 /// them (the keydown listener in `drive`, below), named as Big Picture
@@ -37,6 +42,7 @@ const KEYS: Record<string, string> = {
   Back: "I",
   RT: "F3",
   LT: "L",
+  [VIEW]: "V",
   Dpad: t("Arrows"),
 };
 
@@ -44,8 +50,10 @@ const KEYS: Record<string, string> = {
 const REPEAT_AFTER = 380;
 const REPEAT_EVERY = 140;
 
-/// Does Start's job on a pad whose Start opens the menu.
+/// Does the job of the button that opens the menu, where that is Start or
+/// the one for how the menu looks.
 const STAND_IN = "LS";
+const stoodInFor = (place: string) => place === opener && (place === "Start" || place === VIEW);
 
 export type Move = "up" | "down" | "left" | "right";
 
@@ -94,7 +102,9 @@ export let keyHeld = false;
 export function named(place: string): string {
   if (keysNamed) return KEYS[place] ?? place;
   if (place === "Dpad") return t("D-pad");
-  if (place === "Start" && opener === "Start") place = STAND_IN;
+  if (stoodInFor(place)) place = STAND_IN;
+  // The full name is too long for a keycap.
+  if (place === VIEW) return shownFamily(family ?? "generic") === "playstation" ? "R3" : "RS";
   return nameOf(family ?? "generic", place === HOLD ? "North" : place);
 }
 
@@ -113,6 +123,7 @@ export function openedBy(what: string) {
 export async function readButtons() {
   const [settings, button] = await Promise.all([getSettings().catch(() => null), portalButton().catch(() => "")]);
   showButtonsAs(settings?.buttons_shown_as);
+  showText(settings?.big_picture_text ?? "standard");
   opener = button;
 }
 
@@ -213,7 +224,7 @@ export function drive(menu: Page) {
         if (!held.has(input)) {
           downSince.set(input, time);
           if (keysNamed) await pressedPad();
-          page.press(input === STAND_IN && opener === "Start" ? "Start" : input);
+          page.press(input === STAND_IN && stoodInFor(opener) ? opener : input);
         } else if (
           MOVES[input] &&
           time - (downSince.get(input) ?? time) > REPEAT_AFTER &&
@@ -273,6 +284,9 @@ export function drive(menu: Page) {
       // L for last, and F for favourite, which no button on a pad does.
       l: () => page.press("LT"),
       L: () => page.press("LT"),
+      // V for view.
+      v: () => page.press(VIEW),
+      V: () => page.press(VIEW),
       // I for invite.
       i: () => page.press("Back"),
       I: () => page.press("Back"),

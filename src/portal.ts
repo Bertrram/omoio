@@ -61,12 +61,14 @@ import { chooseCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "./menu/elements";
 import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/invite";
 import { KIND_MARKS } from "./menu/kinds";
-import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, type Hint, type Move } from "./menu/input";
+import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, VIEW, type Hint, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
 import { getPicturesLine } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { matches } from "./menu/search";
+import { columns, mostColumns } from "./menu/text";
 import { act, acting, inTurn } from "./menu/turns";
+import { openView, VIEW_WORDS, type ViewRow } from "./menu/view";
 import { lockBadge, type Pick } from "./modes/host";
 import * as modes from "./modes/modes";
 import { list, parts, plural, searchWords, t } from "./language";
@@ -91,8 +93,11 @@ import { list, parts, plural, searchWords, t } from "./language";
 /// is chosen, and saved. After that the saved figure goes on, so it keeps
 /// what it has earned, and a vehicle the mods bought for it.
 
-/// How many tiles sit side by side, which is also how far up or down moves.
-const COLUMNS = 5;
+/// How many tiles sit side by side, one fewer with larger text (`columns`).
+mostColumns(5);
+
+/// What the sheet of how the menu looks has besides the size of its text.
+const VIEW_ROWS: ViewRow[] = [];
 
 const KINDS: [FigureKind, string][] = [
   ["item", t("Items")],
@@ -1754,6 +1759,7 @@ function renderTray(): HTMLElement {
   const body = node("div", "portal-body portal-tray");
   const order = trayOrder();
   const main = node("div", "portal-tray-main");
+  main.dataset.scroll = "villains";
   const columns = node("div", "portal-tray-columns");
   for (const column of trayColumns()) {
     const tint = `tint-${column.element ?? "kaos"}`;
@@ -2152,9 +2158,10 @@ function renderCrystal(entry: Entry | undefined): HTMLElement {
 }
 
 /// How many classes sit side by side in the Senseis tab. Eleven columns in
-/// one row would each be too narrow to read from a sofa, so they go in two
-/// rows of six, and the last place shows the Senseis on the portal.
-const BAND = 6;
+/// one row would each be too narrow to read from a sofa, so they go in rows
+/// of six, or five with larger text, and the last place shows the Senseis on
+/// the portal.
+const band = () => columns + 1;
 
 /// Imaginators' Senseis, a column to each battle class, so "I need a
 /// Knight" takes one look, and the Sensei picked beside.
@@ -2166,6 +2173,7 @@ function renderSenseis(): HTMLElement {
   const box = patchBox();
   if (box) main.appendChild(box);
   const classes = node("div", "portal-dojo-classes");
+  classes.style.setProperty("--band", String(band()));
   let index = 0;
   for (const column of senseiColumns(entries)) {
     const shown = node("div", `portal-dojo-class${column.battle === "kaos" ? " tint-kaos" : ""}`);
@@ -2381,6 +2389,7 @@ function renderFoot(): HTMLElement {
   }
   if (moreEntry()) hints.push(["Start", t("More"), () => press("Start")]);
   if (!gettingPacks && !pickedTop && !searching) hints.push(...inviteHint());
+  hints.push([VIEW, VIEW_WORDS, () => press(VIEW)]);
   const closing = !gettingPacks && !pickedTop && !searching;
   hints.push(["East", gettingPacks ? t("Stop") : pickedTop ? t("Back") : searching ? t("Close search") : t("Close")]);
   foot.append(hintRow(hints, closing));
@@ -2425,9 +2434,10 @@ function render() {
   const scrolled = root.querySelector(".portal-body")?.scrollTop ?? 0;
   // The search takes the tabs' place while it is open.
   const tabsScrolled = root.querySelector(".portal-tabs")?.scrollLeft ?? 0;
-  // The garage's columns scroll on their own, each kept by its name.
+  // The garage's columns scroll on their own, each kept by its name, and the
+  // villains' tray sideways as well with larger text.
   const columnsScrolled = new Map(
-    [...root.querySelectorAll<HTMLElement>("[data-scroll]")].map((column) => [column.dataset.scroll, column.scrollTop])
+    [...root.querySelectorAll<HTMLElement>("[data-scroll]")].map((column) => [column.dataset.scroll, { top: column.scrollTop, left: column.scrollLeft }])
   );
   const panel = node("div", "portal-panel");
   panel.setAttribute("role", "dialog");
@@ -2438,7 +2448,7 @@ function render() {
   panel.querySelector(".portal-tabs")?.scrollTo({ left: tabsScrolled });
   if (typing) field.focus();
   for (const column of panel.querySelectorAll<HTMLElement>("[data-scroll]")) {
-    column.scrollTop = columnsScrolled.get(column.dataset.scroll) ?? 0;
+    column.scrollTo(columnsScrolled.get(column.dataset.scroll) ?? {});
   }
   panel
     .querySelector(".portal-item.sel, .portal-villain.sel, .portal-car.sel, .portal-blank.sel, .portal-sensei.sel, .modes-choice.sel")
@@ -2529,12 +2539,12 @@ function showTab(index: number) {
 
 function moveGrid(move: Move) {
   const total = tabs[tab]?.entries.length ?? 0;
-  const lastRow = Math.floor((total - 1) / COLUMNS);
-  if (move === "left" && at % COLUMNS > 0) at -= 1;
-  else if (move === "right" && at % COLUMNS < COLUMNS - 1 && at + 1 < total) at += 1;
-  else if (move === "down" && at + COLUMNS < total) at += COLUMNS;
-  else if (move === "down" && Math.floor(at / COLUMNS) < lastRow) at = total - 1;
-  else if (move === "up" && at >= COLUMNS) at -= COLUMNS;
+  const lastRow = Math.floor((total - 1) / columns);
+  if (move === "left" && at % columns > 0) at -= 1;
+  else if (move === "right" && at % columns < columns - 1 && at + 1 < total) at += 1;
+  else if (move === "down" && at + columns < total) at += columns;
+  else if (move === "down" && Math.floor(at / columns) < lastRow) at = total - 1;
+  else if (move === "up" && at >= columns) at -= columns;
   else if (move === "up") upToRow(at);
   render();
 }
@@ -2600,14 +2610,15 @@ function moveDojo(move: Move) {
   const to = (target: number, height: number) => {
     at = first(target) + Math.min(height, sizes[target] - 1);
   };
-  const start = column - (column % BAND);
-  const end = Math.min(start + BAND, sizes.length) - 1;
+  const across = band();
+  const start = column - (column % across);
+  const end = Math.min(start + across, sizes.length) - 1;
   if (move === "left" && column > start) to(column - 1, row);
   else if (move === "right" && column < end) to(column + 1, row);
   else if (move === "down" && row + 1 < sizes[column]) at += 1;
-  else if (move === "down" && start + BAND < sizes.length) to(Math.min(column + BAND, sizes.length - 1), 0);
+  else if (move === "down" && start + across < sizes.length) to(Math.min(column + across, sizes.length - 1), 0);
   else if (move === "up" && row > 0) at -= 1;
-  else if (move === "up" && start > 0) to(column - BAND, sizes[column - BAND] - 1);
+  else if (move === "up" && start > 0) to(column - across, sizes[column - across] - 1);
   else if (move === "up") upToRow(column);
   render();
 }
@@ -3355,6 +3366,10 @@ function press(input: string) {
   if (questionUp()) return pressAsk(input);
   if (input === "Back" && !gettingPacks && !pickedTop && !searching) return openInvite();
   if (renaming()) return pressRename(input);
+  if (input === VIEW) {
+    if (holding) stopHold();
+    return void openView(VIEW_ROWS, render);
+  }
   const { page } = modes;
   if (page) return page.press(input);
   // Anything else pressed lets go of a figure being held to delete it.
