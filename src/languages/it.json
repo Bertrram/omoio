@@ -1863,8 +1863,14 @@
   "Play this game once, and its community packs can be chosen here.": "Gioca una volta a questo gioco, e qui potrai scegliere i suoi pacchetti della comunità.",
   "Play this game once, and its settings can be changed here.": "Gioca una volta a questo gioco, e qui potrai cambiare le sue impostazioni.",
   "Play time": "Tempo di gioco",
-  "Play time added for {n} games.": { "one": "Tempo di gioco aggiunto per {n} gioco.", "other": "Tempo di gioco aggiunto per {n} giochi." },
-  "Play time for {n} games": { "one": "Tempo di gioco di {n} gioco", "other": "Tempo di gioco di {n} giochi" },
+  "Play time added for {n} games.": {
+    "one": "Tempo di gioco aggiunto per {n} gioco.",
+    "other": "Tempo di gioco aggiunto per {n} giochi."
+  },
+  "Play time for {n} games": {
+    "one": "Tempo di gioco di {n} gioco",
+    "other": "Tempo di gioco di {n} giochi"
+  },
   "Play time {time}": "Tempo di gioco: {time}",
   "Play time {time} · Last played {when}": "Tempo di gioco: {time} · Ultimo avvio: {when}",
   "Play with Skylanders drawn for you": "Gioca con Skylanders estratti per te",
@@ -2915,8 +2921,14 @@
   "Triangle": "Triangolo",
   "Tried in this game on {date}.": "Provato in questo gioco il {date}.",
   "Trophies": "Trofei",
-  "Trophies from {n} games": { "one": "Trofei di {n} gioco", "other": "Trofei di {n} giochi" },
-  "Trophies from {n} games copied.": { "one": "Trofei di {n} gioco copiati.", "other": "Trofei di {n} giochi copiati." },
+  "Trophies from {n} games": {
+    "one": "Trofei di {n} gioco",
+    "other": "Trofei di {n} giochi"
+  },
+  "Trophies from {n} games copied.": {
+    "one": "Trofei di {n} gioco copiati.",
+    "other": "Trofei di {n} giochi copiati."
+  },
   "Trophy": "Trofeo",
   "Try On if a game's cutscenes have lines across them, which some graphics cards draw. It can make the game very slow. If it does, set it back to Off.": "Prova ad attivarlo se i filmati di un gioco hanno delle linee, che alcune schede video disegnano. Può rendere il gioco molto lento. In quel caso, disattivalo di nuovo.",
   "Try OpenGL": "Prova OpenGL",
@@ -3187,7 +3199,10 @@
   "You have the controller.": "Hai il controller.",
   "You have the controller. Press [button] to give it to your friend.": "Hai il controller. Premi [button] per darlo al tuo amico.",
   "You have the controller. Press [button] to give it to {name}.": "Hai il controller. Premi [button] per darlo a {name}.",
-  "You have {n} saved. Playing with your saved ones needs {needed}.": { "one": "Ne hai {n} salvato. Per giocare con i tuoi ne servono {needed}.", "other": "Ne hai {n} salvati. Per giocare con i tuoi ne servono {needed}." },
+  "You have {n} saved. Playing with your saved ones needs {needed}.": {
+    "one": "Ne hai {n} salvato. Per giocare con i tuoi ne servono {needed}.",
+    "other": "Ne hai {n} salvati. Per giocare con i tuoi ne servono {needed}."
+  },
   "You left the duel.": "Hai lasciato il duello.",
   "You log in in Dolphin's own window, so Omoio never sees your password. Hardcore mode is on until you turn it off there, and with it most community packs do nothing.": "Accedi nella finestra di Dolphin, quindi Omoio non vede mai la tua password. La modalità Hardcore è attiva finché non la disattivi lì, e con quella la maggior parte dei pacchetti della comunità non fa nulla.",
   "You need a mouse or keyboard for this step.": "Per questo passaggio ti serve un mouse o una tastiera.",
@@ -3480,7 +3495,10 @@
   "{mouse}%": "{mouse}%",
   "{named} again brings it as a guest.": "{named} di nuovo la porta come ospite.",
   "{names} came off, as {mode} is set to one player.": "Fuori dal portale: {names}. {mode} è impostato per un giocatore.",
-  "{names} came off.": { "one": "{names} non è più sul portale.", "other": "{names} non sono più sul portale." },
+  "{names} came off.": {
+    "one": "{names} non è più sul portale.",
+    "other": "{names} non sono più sul portale."
+  },
   "{names}. If the game ran better before you changed these, change them back.": "{names}. Se il gioco andava meglio prima di queste modifiche, annullale.",
   "{name} (plugged in)": "{name} (collegato)",
   "{name} SuperCharges it": "{name} lo rende SuperCharged",
@@ -3598,68 +3616,197 @@
   "{name}: Omoio couldn't read its saves, so they stay where they are.": "{name}: Omoio non è riuscito a leggere i salvataggi, quindi restano dove sono.",
   "{needed} needed, and Omoio leaves 1 GB free. Drive {drive} has {has}. Make room, then look again.": "Servono {needed}, e Omoio lascia libero 1 GB. L'unità {drive} ha {has}. Libera spazio, poi ricontrolla.",
   "{needed} needed, and Omoio leaves 1 GB free. Drive {drive} has {has}. Untick something or make room.": "Servono {needed}, e Omoio lascia libero 1 GB. L'unità {drive} ha {has}. Togli qualche spunta o libera spazio.",
-  "{n} .cia files were left out: each has to be unpacked, so import them one at a time.": { "one": "{n} file .cia è stato lasciato fuori: va estratto, quindi importalo a parte.", "other": "{n} file .cia sono stati lasciati fuori: ognuno va estratto, quindi importali uno alla volta." },
-  "{n} .zip, .7z or .rar files weren't opened. If one is a game, drop it on Omoio to import it. A .rar has to be unpacked first.": { "one": "{n} file .zip, .7z o .rar non è stato aperto. Se è un gioco, trascinalo su Omoio per importarlo. Un .rar va prima estratto.", "other": "{n} file .zip, .7z o .rar non sono stati aperti. Se uno è un gioco, trascinalo su Omoio per importarlo. Un .rar va prima estratto." },
-  "{n} 3DS games were left out: compressed, and Omoio takes only uncompressed ones.": { "one": "{n} gioco 3DS è stato lasciato fuori: è compresso, e Omoio accetta solo quelli non compressi.", "other": "{n} giochi 3DS sono stati lasciati fuori: sono compressi, e Omoio accetta solo quelli non compressi." },
-  "{n} 3DS games were left out: encrypted, and Omoio takes only decrypted ones.": { "one": "{n} gioco 3DS è stato lasciato fuori: è crittografato, e Omoio accetta solo quelli decrittografati.", "other": "{n} giochi 3DS sono stati lasciati fuori: sono crittografati, e Omoio accetta solo quelli decrittografati." },
+  "{n} .cia files were left out: each has to be unpacked, so import them one at a time.": {
+    "one": "{n} file .cia è stato lasciato fuori: va estratto, quindi importalo a parte.",
+    "other": "{n} file .cia sono stati lasciati fuori: ognuno va estratto, quindi importali uno alla volta."
+  },
+  "{n} .zip, .7z or .rar files weren't opened. If one is a game, drop it on Omoio to import it. A .rar has to be unpacked first.": {
+    "one": "{n} file .zip, .7z o .rar non è stato aperto. Se è un gioco, trascinalo su Omoio per importarlo. Un .rar va prima estratto.",
+    "other": "{n} file .zip, .7z o .rar non sono stati aperti. Se uno è un gioco, trascinalo su Omoio per importarlo. Un .rar va prima estratto."
+  },
+  "{n} 3DS games were left out: compressed, and Omoio takes only uncompressed ones.": {
+    "one": "{n} gioco 3DS è stato lasciato fuori: è compresso, e Omoio accetta solo quelli non compressi.",
+    "other": "{n} giochi 3DS sono stati lasciati fuori: sono compressi, e Omoio accetta solo quelli non compressi."
+  },
+  "{n} 3DS games were left out: encrypted, and Omoio takes only decrypted ones.": {
+    "one": "{n} gioco 3DS è stato lasciato fuori: è crittografato, e Omoio accetta solo quelli decrittografati.",
+    "other": "{n} giochi 3DS sono stati lasciati fuori: sono crittografati, e Omoio accetta solo quelli decrittografati."
+  },
   "{n} B": "{n} B",
   "{n} GB": "{n} GB",
   "{n} GameCube saves couldn't be read, so they stay where they are. Another program may be using them, or they are only online.": "{n} salvataggi GameCube non si sono potuti leggere, quindi restano dove sono. Forse li sta usando un altro programma, o sono solo online.",
   "{n} KB": "{n} KB",
   "{n} MB": "{n} MB",
   "{n} TB": "{n} TB",
-  "{n} Wii U disc images were left out: Cemu needs your keys file for them, which you choose in Settings, under Emulators.": { "one": "{n} immagine di disco Wii U è stata lasciata fuori: a Cemu serve il tuo file delle chiavi, che scegli in Impostazioni, alla voce Emulatori.", "other": "{n} immagini di dischi Wii U sono state lasciate fuori: a Cemu serve il tuo file delle chiavi, che scegli in Impostazioni, alla voce Emulatori." },
-  "{n} Wii U disc images were left out: other games' files have the same names. Rename them after their games, then scan again.": { "one": "{n} immagine di disco Wii U è stata lasciata fuori: un file di un altro gioco ha lo stesso nome. Rinominala con il nome del suo gioco, poi cerca di nuovo.", "other": "{n} immagini di dischi Wii U sono state lasciate fuori: file di altri giochi hanno gli stessi nomi. Rinominale con il nome del loro gioco, poi cerca di nuovo." },
-  "{n} already in your library.": { "one": "{n} già nella tua libreria.", "other": "{n} già nella tua libreria." },
-  "{n} are in Omoio too, see above": { "one": "{n} è anche in Omoio, vedi sopra", "other": "{n} sono anche in Omoio, vedi sopra" },
-  "{n} available": { "one": "{n} disponibile", "other": "{n} disponibili" },
+  "{n} Wii U disc images were left out: Cemu needs your keys file for them, which you choose in Settings, under Emulators.": {
+    "one": "{n} immagine di disco Wii U è stata lasciata fuori: a Cemu serve il tuo file delle chiavi, che scegli in Impostazioni, alla voce Emulatori.",
+    "other": "{n} immagini di dischi Wii U sono state lasciate fuori: a Cemu serve il tuo file delle chiavi, che scegli in Impostazioni, alla voce Emulatori."
+  },
+  "{n} Wii U disc images were left out: other games' files have the same names. Rename them after their games, then scan again.": {
+    "one": "{n} immagine di disco Wii U è stata lasciata fuori: un file di un altro gioco ha lo stesso nome. Rinominala con il nome del suo gioco, poi cerca di nuovo.",
+    "other": "{n} immagini di dischi Wii U sono state lasciate fuori: file di altri giochi hanno gli stessi nomi. Rinominale con il nome del loro gioco, poi cerca di nuovo."
+  },
+  "{n} already in your library.": {
+    "one": "{n} già nella tua libreria.",
+    "other": "{n} già nella tua libreria."
+  },
+  "{n} are in Omoio too, see above": {
+    "one": "{n} è anche in Omoio, vedi sopra",
+    "other": "{n} sono anche in Omoio, vedi sopra"
+  },
+  "{n} available": {
+    "one": "{n} disponibile",
+    "other": "{n} disponibili"
+  },
   "{n} changed": "Modificate: {n}",
-  "{n} chapters": { "one": "{n} capitolo", "other": "{n} capitoli" },
-  "{n} community packs": { "one": "{n} pacchetto della comunità", "other": "{n} pacchetti della comunità" },
-  "{n} community packs switched on.": { "one": "{n} pacchetto della comunità attivato.", "other": "{n} pacchetti della comunità attivati." },
+  "{n} chapters": {
+    "one": "{n} capitolo",
+    "other": "{n} capitoli"
+  },
+  "{n} community packs": {
+    "one": "{n} pacchetto della comunità",
+    "other": "{n} pacchetti della comunità"
+  },
+  "{n} community packs switched on.": {
+    "one": "{n} pacchetto della comunità attivato.",
+    "other": "{n} pacchetti della comunità attivati."
+  },
   "{n} community packs that aren't in the download Omoio uses.": "{n} pacchetti della comunità che non sono nel download usato da Omoio.",
   "{n} community packs were on in Cemu. Download the packs under Community packs on a Wii U game's page, then look again.": "{n} pacchetti della comunità erano attivi in Cemu. Scaricali in Pacchetti della comunità nella pagina di un gioco Wii U, poi ricontrolla.",
-  "{n} controllers": { "one": "{n} controller", "other": "{n} controller" },
-  "{n} controllers plugged in": { "one": "{n} controller collegato", "other": "{n} controller collegati" },
-  "{n} copies": { "one": "{n} copia", "other": "{n} copie" },
-  "{n} copies kept": { "one": "{n} copia conservata", "other": "{n} copie conservate" },
-  "{n} covers": { "one": "{n} copertina", "other": "{n} copertine" },
-  "{n} crystals": { "one": "{n} cristallo", "other": "{n} cristalli" },
-  "{n} disc images were left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey.": { "one": "{n} immagine del disco è stata lasciata fuori: è crittografata, e a RPCS3 serve accanto il file della chiave di quel dump, con il nome dell'immagine e l'estensione .dkey.", "other": "{n} immagini del disco sono state lasciate fuori: sono crittografate, e a RPCS3 serve accanto a ognuna il file della chiave di quel dump, con il nome dell'immagine e l'estensione .dkey." },
-  "{n} disc keys added.": { "one": "{n} chiave dei dischi aggiunta.", "other": "{n} chiavi dei dischi aggiunte." },
-  "{n} ended unexpectedly": { "one": "{n} terminata in modo imprevisto", "other": "{n} terminate in modo imprevisto" },
+  "{n} controllers": {
+    "one": "{n} controller",
+    "other": "{n} controller"
+  },
+  "{n} controllers plugged in": {
+    "one": "{n} controller collegato",
+    "other": "{n} controller collegati"
+  },
+  "{n} copies": {
+    "one": "{n} copia",
+    "other": "{n} copie"
+  },
+  "{n} copies kept": {
+    "one": "{n} copia conservata",
+    "other": "{n} copie conservate"
+  },
+  "{n} covers": {
+    "one": "{n} copertina",
+    "other": "{n} copertine"
+  },
+  "{n} crystals": {
+    "one": "{n} cristallo",
+    "other": "{n} cristalli"
+  },
+  "{n} disc images were left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey.": {
+    "one": "{n} immagine del disco è stata lasciata fuori: è crittografata, e a RPCS3 serve accanto il file della chiave di quel dump, con il nome dell'immagine e l'estensione .dkey.",
+    "other": "{n} immagini del disco sono state lasciate fuori: sono crittografate, e a RPCS3 serve accanto a ognuna il file della chiave di quel dump, con il nome dell'immagine e l'estensione .dkey."
+  },
+  "{n} disc keys added.": {
+    "one": "{n} chiave dei dischi aggiunta.",
+    "other": "{n} chiavi dei dischi aggiunte."
+  },
+  "{n} ended unexpectedly": {
+    "one": "{n} terminata in modo imprevisto",
+    "other": "{n} terminate in modo imprevisto"
+  },
   "{n} errors logged.": "{n} errori registrati.",
-  "{n} figures": { "one": "{n} statuetta", "other": "{n} statuette" },
-  "{n} figures copied.": { "one": "{n} statuetta copiata.", "other": "{n} statuette copiate." },
+  "{n} figures": {
+    "one": "{n} statuetta",
+    "other": "{n} statuette"
+  },
+  "{n} figures copied.": {
+    "one": "{n} statuetta copiata.",
+    "other": "{n} statuette copiate."
+  },
   "{n} figures couldn't be read, so they stay where they are. Another program may be using them, or they are only online.": "{n} statuette non si sono potute leggere, quindi restano dove sono. Forse le sta usando un altro programma, o sono solo online.",
-  "{n} figures kept": { "one": "{n} statuetta conservata", "other": "{n} statuette conservate" },
-  "{n} files or folders were left out. Import them one at a time to add them or to see why they can't go in.": { "one": "{n} file o cartella non è entrato. Importalo a parte per aggiungerlo o vedere perché non può entrare.", "other": "{n} file o cartelle non sono entrati. Importali uno alla volta per aggiungerli o vedere perché non possono entrare." },
-  "{n} found": { "one": "{n} trovata", "other": "{n} trovate" },
-  "{n} found ## trophies": { "one": "{n} trovato", "other": "{n} trovati" },
-  "{n} game modes can't be read. A newer Omoio may have made them. Nothing is deleted.": { "one": "{n} modalità di gioco non si può leggere. Forse l'ha creata un Omoio più recente. Non viene eliminato nulla.", "other": "{n} modalità di gioco non si possono leggere. Forse le ha create un Omoio più recente. Non viene eliminato nulla." },
+  "{n} figures kept": {
+    "one": "{n} statuetta conservata",
+    "other": "{n} statuette conservate"
+  },
+  "{n} files or folders were left out. Import them one at a time to add them or to see why they can't go in.": {
+    "one": "{n} file o cartella non è entrato. Importalo a parte per aggiungerlo o vedere perché non può entrare.",
+    "other": "{n} file o cartelle non sono entrati. Importali uno alla volta per aggiungerli o vedere perché non possono entrare."
+  },
+  "{n} found": {
+    "one": "{n} trovata",
+    "other": "{n} trovate"
+  },
+  "{n} found ## trophies": {
+    "one": "{n} trovato",
+    "other": "{n} trovati"
+  },
+  "{n} game modes can't be read. A newer Omoio may have made them. Nothing is deleted.": {
+    "one": "{n} modalità di gioco non si può leggere. Forse l'ha creata un Omoio più recente. Non viene eliminato nulla.",
+    "other": "{n} modalità di gioco non si possono leggere. Forse le ha create un Omoio più recente. Non viene eliminato nulla."
+  },
   "{n} game updates or add-ons in Cemu that aren't whole, so Omoio can't use them.": "{n} aggiornamenti o componenti aggiuntivi in Cemu incompleti, quindi Omoio non può usarli.",
-  "{n} games": { "one": "{n} gioco", "other": "{n} giochi" },
-  "{n} games added.": { "one": "{n} gioco aggiunto.", "other": "{n} giochi aggiunti." },
+  "{n} games": {
+    "one": "{n} gioco",
+    "other": "{n} giochi"
+  },
+  "{n} games added.": {
+    "one": "{n} gioco aggiunto.",
+    "other": "{n} giochi aggiunti."
+  },
   "{n} games are installed in RPCS3 itself. Playing them from there would change your old RPCS3.": "{n} giochi sono installati in RPCS3 stesso. Giocarci da lì cambierebbe il tuo vecchio RPCS3.",
-  "{n} games can't be added": { "one": "{n} gioco non si può aggiungere", "other": "{n} giochi non si possono aggiungere" },
-  "{n} games couldn't be added to Omoio.": { "one": "{n} gioco non è stato aggiunto a Omoio.", "other": "{n} giochi non sono stati aggiunti a Omoio." },
-  "{n} games found again.": { "one": "{n} gioco ritrovato.", "other": "{n} giochi ritrovati." },
-  "{n} games have trophies in both places.": { "one": "{n} gioco ha trofei in entrambi i posti.", "other": "{n} giochi hanno trofei in entrambi i posti." },
-  "{n} games have trophies there that Omoio doesn't. Omoio's own were kept.": { "one": "{n} gioco ha lì trofei che Omoio non ha. Sono rimasti quelli di Omoio.", "other": "{n} giochi hanno lì trofei che Omoio non ha. Sono rimasti quelli di Omoio." },
+  "{n} games can't be added": {
+    "one": "{n} gioco non si può aggiungere",
+    "other": "{n} giochi non si possono aggiungere"
+  },
+  "{n} games couldn't be added to Omoio.": {
+    "one": "{n} gioco non è stato aggiunto a Omoio.",
+    "other": "{n} giochi non sono stati aggiunti a Omoio."
+  },
+  "{n} games found again.": {
+    "one": "{n} gioco ritrovato.",
+    "other": "{n} giochi ritrovati."
+  },
+  "{n} games have trophies in both places.": {
+    "one": "{n} gioco ha trofei in entrambi i posti.",
+    "other": "{n} giochi hanno trofei in entrambi i posti."
+  },
+  "{n} games have trophies there that Omoio doesn't. Omoio's own were kept.": {
+    "one": "{n} gioco ha lì trofei che Omoio non ha. Sono rimasti quelli di Omoio.",
+    "other": "{n} giochi hanno lì trofei che Omoio non ha. Sono rimasti quelli di Omoio."
+  },
   "{n} games installed in {1} in a form Omoio can't read. Import the files they were installed from, if those are decrypted.": "{n} giochi installati in {1} in una forma che Omoio non può leggere. Importa i file da cui sono stati installati, se sono decrittografati.",
-  "{n} games' old saves are under Saved games on their pages.": { "one": "I vecchi salvataggi di {n} gioco sono in Salvataggi, sulla sua pagina.", "other": "I vecchi salvataggi di {n} giochi sono in Salvataggi, sulle loro pagine." },
-  "{n} games' saves": { "one": "Salvataggi di {n} gioco", "other": "Salvataggi di {n} giochi" },
-  "{n} games' saves copied.": { "one": "Salvataggi di {n} gioco copiati.", "other": "Salvataggi di {n} giochi copiati." },
+  "{n} games' old saves are under Saved games on their pages.": {
+    "one": "I vecchi salvataggi di {n} gioco sono in Salvataggi, sulla sua pagina.",
+    "other": "I vecchi salvataggi di {n} giochi sono in Salvataggi, sulle loro pagine."
+  },
+  "{n} games' saves": {
+    "one": "Salvataggi di {n} gioco",
+    "other": "Salvataggi di {n} giochi"
+  },
+  "{n} games' saves copied.": {
+    "one": "Salvataggi di {n} gioco copiati.",
+    "other": "Salvataggi di {n} giochi copiati."
+  },
   "{n} games' trophies come from another of your old copies, which has at least as many unlocked.": "I trofei di {n} giochi vengono da un'altra delle tue vecchie copie, che ne ha sbloccati almeno altrettanti.",
-  "{n} guests": { "one": "{n} ospite", "other": "{n} ospiti" },
+  "{n} guests": {
+    "one": "{n} ospite",
+    "other": "{n} ospiti"
+  },
   "{n} h": "{n} h",
-  "{n} installed": { "one": "{n} installato", "other": "{n} installati" },
-  "{n} keys": { "one": "{n} chiave", "other": "{n} chiavi" },
+  "{n} installed": {
+    "one": "{n} installato",
+    "other": "{n} installati"
+  },
+  "{n} keys": {
+    "one": "{n} chiave",
+    "other": "{n} chiavi"
+  },
   "{n} made for this game.": "Ce ne sono {n} per questo gioco.",
-  "{n} matches": { "one": "{n} risultato", "other": "{n} risultati" },
+  "{n} matches": {
+    "one": "{n} risultato",
+    "other": "{n} risultati"
+  },
   "{n} met": "{n} incontrati",
   "{n} min": "{n} min",
-  "{n} of your games are inside its folder. Deleting it would delete them too.": { "one": "{n} dei tuoi giochi è nella sua cartella. Se la elimini, elimini anche il gioco.", "other": "{n} dei tuoi giochi sono nella sua cartella. Se la elimini, elimini anche loro." },
+  "{n} of your games are inside its folder. Deleting it would delete them too.": {
+    "one": "{n} dei tuoi giochi è nella sua cartella. Se la elimini, elimini anche il gioco.",
+    "other": "{n} dei tuoi giochi sono nella sua cartella. Se la elimini, elimini anche loro."
+  },
   "{n} of {all}": "{n} di {all}",
   "{n} of {all} Skylanders used": "{n} Skylanders usati su {all}",
   "{n} of {all} caught": "{n} catturati su {all}",
@@ -3668,19 +3815,37 @@
   "{n} of {all} upgrades": "{n} potenziamenti su {all}",
   "{n} patches that aren't in the list Omoio offers for a game.": "{n} patch che non sono nell'elenco che Omoio propone per un gioco.",
   "{n} patches were on in RPCS3. Download the packs under Community packs on a PS3 game's page, then look again.": "{n} patch erano attive in RPCS3. Scaricale in Pacchetti della comunità nella pagina di un gioco PS3, poi ricontrolla.",
-  "{n} pictures": { "one": "{n} immagine", "other": "{n} immagini" },
-  "{n} plugged in": { "one": "{n} collegato", "other": "{n} collegati" },
+  "{n} pictures": {
+    "one": "{n} immagine",
+    "other": "{n} immagini"
+  },
+  "{n} plugged in": {
+    "one": "{n} collegato",
+    "other": "{n} collegati"
+  },
   "{n} problems logged.": "{n} problemi registrati.",
   "{n} published": "{n} pubblicati",
   "{n} s left to choose": "{n} s per scegliere",
-  "{n} saves": { "one": "{n} salvataggio", "other": "{n} salvataggi" },
+  "{n} saves": {
+    "one": "{n} salvataggio",
+    "other": "{n} salvataggi"
+  },
   "{n} saves Omoio can't match to a game.": "{n} salvataggi che Omoio non può abbinare a un gioco.",
-  "{n} sessions": { "one": "{n} sessione", "other": "{n} sessioni" },
-  "{n} textures in it.": {"one": "{n} texture all'interno.", "other": "{n} texture all'interno."},
+  "{n} sessions": {
+    "one": "{n} sessione",
+    "other": "{n} sessioni"
+  },
+  "{n} textures in it.": {
+    "one": "{n} texture all'interno.",
+    "other": "{n} texture all'interno."
+  },
   "{n} threads": "{n} thread",
   "{n} updates to install, {size} in all · needs firmware {firmware}": "{n} aggiornamenti da installare, {size} in tutto · serve il firmware {firmware}",
   "{n} used": "{n} usati",
-  "{n} won": { "one": "{n} vinto", "other": "{n} vinti" },
+  "{n} won": {
+    "one": "{n} vinto",
+    "other": "{n} vinti"
+  },
   "{only} games": "Giochi {only}",
   "{on} of {n} on": "{on} attivi su {n}",
   "{other} has left the duel.": "{other} ha lasciato il duello.",
@@ -3755,5 +3920,9 @@
   "{whose} isn't back in the game yet. Turn on the others you had on, or start the game again.": "{whose} non è ancora tornato nel gioco. Accendi gli altri che avevi, o riavvia il gioco.",
   "{whose} isn't in the game any more. Stop the game and start it again.": "{whose} non è più nel gioco. Chiudi il gioco e riavvialo.",
   "{whose} isn't in the game any more. Stop the game, then invite {name} again.": "{whose} non è più nel gioco. Chiudi il gioco, poi invita di nuovo {name}.",
-  "{width} × {height}": "{width} × {height}"
+  "{width} × {height}": "{width} × {height}",
+  "Enjoying Omoio?": "Ti piace Omoio?",
+  "Consider supporting its development on Ko-fi. Omoio stays free either way.": "Puoi sostenerne lo sviluppo su Ko-fi. Omoio resta comunque gratuito.",
+  "Open Ko-fi": "Apri Ko-fi",
+  "No thanks": "No, grazie"
 }

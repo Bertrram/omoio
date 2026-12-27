@@ -74,6 +74,7 @@ commands.allow = [
     "list_languages",
     "language",
     "language_offer",
+    "support_offer",
     "set_language",
     "set_game_language",
     "needs_setup",

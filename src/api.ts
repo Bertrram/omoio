@@ -739,6 +739,12 @@ export function languageOffer(): Promise<{ id: LanguageId; words: string } | nul
   return invoke("language_offer");
 }
 
+/// Whether to ask the player to support Omoio, after some hours of play.
+/// True once, so it is asked for when it can be shown.
+export function supportOffer(): Promise<boolean> {
+  return invoke("support_offer");
+}
+
 /// Whether this version of Omoio has news its player hasn't been shown.
 export function whatsNewDue(): Promise<boolean> {
   return invoke("whats_new_due");

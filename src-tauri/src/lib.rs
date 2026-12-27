@@ -461,6 +461,7 @@ pub fn run() {
             commands::set_big_picture_text,
             commands::set_hide_menu_from_capture,
             commands::set_own_figures_only,
+            commands::support_offer,
             commands::set_toy_guide_seen,
             commands::set_auto_update,
             commands::set_auto_update_emulators,

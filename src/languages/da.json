@@ -1863,8 +1863,14 @@
   "Play this game once, and its community packs can be chosen here.": "Spil spillet én gang, så kan du vælge dets fællesskabspakker her.",
   "Play this game once, and its settings can be changed here.": "Spil spillet én gang, så kan du ændre dets indstillinger her.",
   "Play time": "Spilletid",
-  "Play time added for {n} games.": { "one": "Spilletid lagt til for {n} spil.", "other": "Spilletid lagt til for {n} spil." },
-  "Play time for {n} games": { "one": "Spilletid for {n} spil", "other": "Spilletid for {n} spil" },
+  "Play time added for {n} games.": {
+    "one": "Spilletid lagt til for {n} spil.",
+    "other": "Spilletid lagt til for {n} spil."
+  },
+  "Play time for {n} games": {
+    "one": "Spilletid for {n} spil",
+    "other": "Spilletid for {n} spil"
+  },
   "Play time {time}": "Spilletid {time}",
   "Play time {time} · Last played {when}": "Spilletid {time} · Sidst spillet {when}",
   "Play with Skylanders drawn for you": "Spil med Skylanders, der bliver trukket for dig",
@@ -2915,8 +2921,14 @@
   "Triangle": "Trekant",
   "Tried in this game on {date}.": "Prøvet i dette spil {date}.",
   "Trophies": "Trofæer",
-  "Trophies from {n} games": { "one": "Trofæer fra {n} spil", "other": "Trofæer fra {n} spil" },
-  "Trophies from {n} games copied.": { "one": "Trofæer fra {n} spil kopieret.", "other": "Trofæer fra {n} spil kopieret." },
+  "Trophies from {n} games": {
+    "one": "Trofæer fra {n} spil",
+    "other": "Trofæer fra {n} spil"
+  },
+  "Trophies from {n} games copied.": {
+    "one": "Trofæer fra {n} spil kopieret.",
+    "other": "Trofæer fra {n} spil kopieret."
+  },
   "Trophy": "Trofæ",
   "Try On if a game's cutscenes have lines across them, which some graphics cards draw. It can make the game very slow. If it does, set it back to Off.": "Prøv Til, hvis der er striber hen over et spils mellemsekvenser, som nogle grafikkort tegner. Det kan gøre spillet meget langsomt. Gør det det, så sæt den tilbage på Fra.",
   "Try OpenGL": "Prøv OpenGL",
@@ -3187,7 +3199,10 @@
   "You have the controller.": "Du har controlleren.",
   "You have the controller. Press [button] to give it to your friend.": "Du har controlleren. Tryk på [button] for at give den til din ven.",
   "You have the controller. Press [button] to give it to {name}.": "Du har controlleren. Tryk på [button] for at give den til {name}.",
-  "You have {n} saved. Playing with your saved ones needs {needed}.": { "one": "Du har {n} gemt. Det kræver {needed} at spille med dine gemte.", "other": "Du har {n} gemt. Det kræver {needed} at spille med dine gemte." },
+  "You have {n} saved. Playing with your saved ones needs {needed}.": {
+    "one": "Du har {n} gemt. Det kræver {needed} at spille med dine gemte.",
+    "other": "Du har {n} gemt. Det kræver {needed} at spille med dine gemte."
+  },
   "You left the duel.": "Du forlod duellen.",
   "You log in in Dolphin's own window, so Omoio never sees your password. Hardcore mode is on until you turn it off there, and with it most community packs do nothing.": "Du logger ind i Dolphins eget vindue, så Omoio ser aldrig din adgangskode. Hardcore er slået til, indtil du slår det fra dér, og så gør de fleste fællesskabspakker ingenting.",
   "You need a mouse or keyboard for this step.": "Dette trin kræver en mus eller et tastatur.",
@@ -3480,7 +3495,10 @@
   "{mouse}%": "{mouse} %",
   "{named} again brings it as a guest.": "{named} igen tager den med som gæst.",
   "{names} came off, as {mode} is set to one player.": "{names} er taget af, fordi {mode} er sat til én spiller.",
-  "{names} came off.": { "one": "{names} er taget af.", "other": "{names} er taget af." },
+  "{names} came off.": {
+    "one": "{names} er taget af.",
+    "other": "{names} er taget af."
+  },
   "{names}. If the game ran better before you changed these, change them back.": "{names}. Hvis spillet kørte bedre, før du ændrede dem, så skift dem tilbage.",
   "{name} (plugged in)": "{name} (tilsluttet)",
   "{name} SuperCharges it": "{name} gør det SuperCharged",
@@ -3598,68 +3616,197 @@
   "{name}: Omoio couldn't read its saves, so they stay where they are.": "{name}: Omoio kunne ikke læse de gemte spil, så de bliver, hvor de er.",
   "{needed} needed, and Omoio leaves 1 GB free. Drive {drive} has {has}. Make room, then look again.": "Der skal bruges {needed}, og Omoio lader 1 GB være ledig. Drevet {drive} har {has}. Gør plads, og se så efter igen.",
   "{needed} needed, and Omoio leaves 1 GB free. Drive {drive} has {has}. Untick something or make room.": "Der skal bruges {needed}, og Omoio lader 1 GB være ledig. Drevet {drive} har {has}. Fjern et flueben, eller gør plads.",
-  "{n} .cia files were left out: each has to be unpacked, so import them one at a time.": { "one": "{n} .cia-fil blev sprunget over: den skal pakkes ud, så importer den for sig.", "other": "{n} .cia-filer blev sprunget over: hver af dem skal pakkes ud, så importer dem én ad gangen." },
-  "{n} .zip, .7z or .rar files weren't opened. If one is a game, drop it on Omoio to import it. A .rar has to be unpacked first.": { "one": "{n} .zip-, .7z- eller .rar-fil blev ikke åbnet. Er det et spil, så træk den ind i Omoio for at importere det. En .rar skal pakkes ud først.", "other": "{n} .zip-, .7z- eller .rar-filer blev ikke åbnet. Er en af dem et spil, så træk den ind i Omoio for at importere det. En .rar skal pakkes ud først." },
-  "{n} 3DS games were left out: compressed, and Omoio takes only uncompressed ones.": { "one": "{n} 3DS-spil blev sprunget over: det er komprimeret, og Omoio tager kun ukomprimerede.", "other": "{n} 3DS-spil blev sprunget over: de er komprimeret, og Omoio tager kun ukomprimerede." },
-  "{n} 3DS games were left out: encrypted, and Omoio takes only decrypted ones.": { "one": "{n} 3DS-spil blev sprunget over: det er krypteret, og Omoio tager kun dekrypterede.", "other": "{n} 3DS-spil blev sprunget over: de er krypteret, og Omoio tager kun dekrypterede." },
+  "{n} .cia files were left out: each has to be unpacked, so import them one at a time.": {
+    "one": "{n} .cia-fil blev sprunget over: den skal pakkes ud, så importer den for sig.",
+    "other": "{n} .cia-filer blev sprunget over: hver af dem skal pakkes ud, så importer dem én ad gangen."
+  },
+  "{n} .zip, .7z or .rar files weren't opened. If one is a game, drop it on Omoio to import it. A .rar has to be unpacked first.": {
+    "one": "{n} .zip-, .7z- eller .rar-fil blev ikke åbnet. Er det et spil, så træk den ind i Omoio for at importere det. En .rar skal pakkes ud først.",
+    "other": "{n} .zip-, .7z- eller .rar-filer blev ikke åbnet. Er en af dem et spil, så træk den ind i Omoio for at importere det. En .rar skal pakkes ud først."
+  },
+  "{n} 3DS games were left out: compressed, and Omoio takes only uncompressed ones.": {
+    "one": "{n} 3DS-spil blev sprunget over: det er komprimeret, og Omoio tager kun ukomprimerede.",
+    "other": "{n} 3DS-spil blev sprunget over: de er komprimeret, og Omoio tager kun ukomprimerede."
+  },
+  "{n} 3DS games were left out: encrypted, and Omoio takes only decrypted ones.": {
+    "one": "{n} 3DS-spil blev sprunget over: det er krypteret, og Omoio tager kun dekrypterede.",
+    "other": "{n} 3DS-spil blev sprunget over: de er krypteret, og Omoio tager kun dekrypterede."
+  },
   "{n} B": "{n} B",
   "{n} GB": "{n} GB",
   "{n} GameCube saves couldn't be read, so they stay where they are. Another program may be using them, or they are only online.": "{n} gemte GameCube-spil kunne ikke læses, så de bliver, hvor de er. Måske bruger et andet program dem, eller de ligger kun online.",
   "{n} KB": "{n} KB",
   "{n} MB": "{n} MB",
   "{n} TB": "{n} TB",
-  "{n} Wii U disc images were left out: Cemu needs your keys file for them, which you choose in Settings, under Emulators.": { "one": "{n} Wii U-diskaftryk blev sprunget over: Cemu skal bruge din nøglefil til det, og den vælger du i Indstillinger, under Emulatorer.", "other": "{n} Wii U-diskaftryk blev sprunget over: Cemu skal bruge din nøglefil til dem, og den vælger du i Indstillinger, under Emulatorer." },
-  "{n} Wii U disc images were left out: other games' files have the same names. Rename them after their games, then scan again.": { "one": "{n} Wii U-diskaftryk blev sprunget over: et andet spils fil har samme navn. Omdøb det efter dets spil, og søg så igen.", "other": "{n} Wii U-diskaftryk blev sprunget over: andre spils filer har de samme navne. Omdøb dem efter deres spil, og søg så igen." },
-  "{n} already in your library.": { "one": "{n} allerede i dit bibliotek.", "other": "{n} allerede i dit bibliotek." },
-  "{n} are in Omoio too, see above": { "one": "{n} er også i Omoio, se ovenfor", "other": "{n} er også i Omoio, se ovenfor" },
-  "{n} available": { "one": "{n} at vælge", "other": "{n} at vælge" },
+  "{n} Wii U disc images were left out: Cemu needs your keys file for them, which you choose in Settings, under Emulators.": {
+    "one": "{n} Wii U-diskaftryk blev sprunget over: Cemu skal bruge din nøglefil til det, og den vælger du i Indstillinger, under Emulatorer.",
+    "other": "{n} Wii U-diskaftryk blev sprunget over: Cemu skal bruge din nøglefil til dem, og den vælger du i Indstillinger, under Emulatorer."
+  },
+  "{n} Wii U disc images were left out: other games' files have the same names. Rename them after their games, then scan again.": {
+    "one": "{n} Wii U-diskaftryk blev sprunget over: et andet spils fil har samme navn. Omdøb det efter dets spil, og søg så igen.",
+    "other": "{n} Wii U-diskaftryk blev sprunget over: andre spils filer har de samme navne. Omdøb dem efter deres spil, og søg så igen."
+  },
+  "{n} already in your library.": {
+    "one": "{n} allerede i dit bibliotek.",
+    "other": "{n} allerede i dit bibliotek."
+  },
+  "{n} are in Omoio too, see above": {
+    "one": "{n} er også i Omoio, se ovenfor",
+    "other": "{n} er også i Omoio, se ovenfor"
+  },
+  "{n} available": {
+    "one": "{n} at vælge",
+    "other": "{n} at vælge"
+  },
   "{n} changed": "{n} ændret",
-  "{n} chapters": { "one": "{n} kapitel", "other": "{n} kapitler" },
-  "{n} community packs": { "one": "{n} fællesskabspakke", "other": "{n} fællesskabspakker" },
-  "{n} community packs switched on.": { "one": "{n} fællesskabspakke slået til.", "other": "{n} fællesskabspakker slået til." },
+  "{n} chapters": {
+    "one": "{n} kapitel",
+    "other": "{n} kapitler"
+  },
+  "{n} community packs": {
+    "one": "{n} fællesskabspakke",
+    "other": "{n} fællesskabspakker"
+  },
+  "{n} community packs switched on.": {
+    "one": "{n} fællesskabspakke slået til.",
+    "other": "{n} fællesskabspakker slået til."
+  },
   "{n} community packs that aren't in the download Omoio uses.": "{n} fællesskabspakker, der ikke er i den download, Omoio bruger.",
   "{n} community packs were on in Cemu. Download the packs under Community packs on a Wii U game's page, then look again.": "{n} fællesskabspakker var slået til i Cemu. Hent pakkerne under Fællesskabspakker på et Wii U-spils side, og se så efter igen.",
-  "{n} controllers": { "one": "{n} controller", "other": "{n} controllere" },
-  "{n} controllers plugged in": { "one": "{n} controller tilsluttet", "other": "{n} controllere tilsluttet" },
-  "{n} copies": { "one": "{n} kopi", "other": "{n} kopier" },
-  "{n} copies kept": { "one": "{n} kopi gemt", "other": "{n} kopier gemt" },
-  "{n} covers": { "one": "{n} cover", "other": "{n} covers" },
-  "{n} crystals": { "one": "{n} krystal", "other": "{n} krystaller" },
-  "{n} disc images were left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey.": { "one": "{n} diskaftryk blev sprunget over: det er krypteret, og RPCS3 skal bruge nøglefilen fra dumpet ved siden af, med samme navn som aftrykket og endelsen .dkey.", "other": "{n} diskaftryk blev sprunget over: de er krypteret, og RPCS3 skal bruge nøglefilen fra hvert dump ved siden af, med samme navn som aftrykket og endelsen .dkey." },
-  "{n} disc keys added.": { "one": "{n} disknøgle tilføjet.", "other": "{n} disknøgler tilføjet." },
-  "{n} ended unexpectedly": { "one": "{n} sluttede uventet", "other": "{n} sluttede uventet" },
+  "{n} controllers": {
+    "one": "{n} controller",
+    "other": "{n} controllere"
+  },
+  "{n} controllers plugged in": {
+    "one": "{n} controller tilsluttet",
+    "other": "{n} controllere tilsluttet"
+  },
+  "{n} copies": {
+    "one": "{n} kopi",
+    "other": "{n} kopier"
+  },
+  "{n} copies kept": {
+    "one": "{n} kopi gemt",
+    "other": "{n} kopier gemt"
+  },
+  "{n} covers": {
+    "one": "{n} cover",
+    "other": "{n} covers"
+  },
+  "{n} crystals": {
+    "one": "{n} krystal",
+    "other": "{n} krystaller"
+  },
+  "{n} disc images were left out: encrypted, and RPCS3 needs the key file that came with each dump beside it, named like the image and ending .dkey.": {
+    "one": "{n} diskaftryk blev sprunget over: det er krypteret, og RPCS3 skal bruge nøglefilen fra dumpet ved siden af, med samme navn som aftrykket og endelsen .dkey.",
+    "other": "{n} diskaftryk blev sprunget over: de er krypteret, og RPCS3 skal bruge nøglefilen fra hvert dump ved siden af, med samme navn som aftrykket og endelsen .dkey."
+  },
+  "{n} disc keys added.": {
+    "one": "{n} disknøgle tilføjet.",
+    "other": "{n} disknøgler tilføjet."
+  },
+  "{n} ended unexpectedly": {
+    "one": "{n} sluttede uventet",
+    "other": "{n} sluttede uventet"
+  },
   "{n} errors logged.": "{n} fejl i loggen.",
-  "{n} figures": { "one": "{n} figur", "other": "{n} figurer" },
-  "{n} figures copied.": { "one": "{n} figur kopieret.", "other": "{n} figurer kopieret." },
+  "{n} figures": {
+    "one": "{n} figur",
+    "other": "{n} figurer"
+  },
+  "{n} figures copied.": {
+    "one": "{n} figur kopieret.",
+    "other": "{n} figurer kopieret."
+  },
   "{n} figures couldn't be read, so they stay where they are. Another program may be using them, or they are only online.": "{n} figurer kunne ikke læses, så de bliver, hvor de er. Måske bruger et andet program dem, eller de ligger kun online.",
-  "{n} figures kept": { "one": "{n} figur beholdt", "other": "{n} figurer beholdt" },
-  "{n} files or folders were left out. Import them one at a time to add them or to see why they can't go in.": { "one": "{n} fil eller mappe blev sprunget over. Importer den for sig for at tilføje den eller se, hvorfor det ikke går.", "other": "{n} filer eller mapper blev sprunget over. Importer dem én ad gangen for at tilføje dem eller se, hvorfor det ikke går." },
-  "{n} found": { "one": "{n} fundet", "other": "{n} fundet" },
-  "{n} found ## trophies": { "one": "{n} fundet", "other": "{n} fundet" },
-  "{n} game modes can't be read. A newer Omoio may have made them. Nothing is deleted.": { "one": "{n} spiltilstand kan ikke læses. Måske er den lavet i en nyere Omoio. Intet er slettet.", "other": "{n} spiltilstande kan ikke læses. Måske er de lavet i en nyere Omoio. Intet er slettet." },
+  "{n} figures kept": {
+    "one": "{n} figur beholdt",
+    "other": "{n} figurer beholdt"
+  },
+  "{n} files or folders were left out. Import them one at a time to add them or to see why they can't go in.": {
+    "one": "{n} fil eller mappe blev sprunget over. Importer den for sig for at tilføje den eller se, hvorfor det ikke går.",
+    "other": "{n} filer eller mapper blev sprunget over. Importer dem én ad gangen for at tilføje dem eller se, hvorfor det ikke går."
+  },
+  "{n} found": {
+    "one": "{n} fundet",
+    "other": "{n} fundet"
+  },
+  "{n} found ## trophies": {
+    "one": "{n} fundet",
+    "other": "{n} fundet"
+  },
+  "{n} game modes can't be read. A newer Omoio may have made them. Nothing is deleted.": {
+    "one": "{n} spiltilstand kan ikke læses. Måske er den lavet i en nyere Omoio. Intet er slettet.",
+    "other": "{n} spiltilstande kan ikke læses. Måske er de lavet i en nyere Omoio. Intet er slettet."
+  },
   "{n} game updates or add-ons in Cemu that aren't whole, so Omoio can't use them.": "{n} spilopdateringer eller tilføjelser i Cemu, der ikke er hele, så Omoio kan ikke bruge dem.",
-  "{n} games": { "one": "{n} spil", "other": "{n} spil" },
-  "{n} games added.": { "one": "{n} spil tilføjet.", "other": "{n} spil tilføjet." },
+  "{n} games": {
+    "one": "{n} spil",
+    "other": "{n} spil"
+  },
+  "{n} games added.": {
+    "one": "{n} spil tilføjet.",
+    "other": "{n} spil tilføjet."
+  },
   "{n} games are installed in RPCS3 itself. Playing them from there would change your old RPCS3.": "{n} spil er installeret i selve RPCS3. Spiller du dem derfra, ændrer det din gamle RPCS3.",
-  "{n} games can't be added": { "one": "{n} spil kan ikke tilføjes", "other": "{n} spil kan ikke tilføjes" },
-  "{n} games couldn't be added to Omoio.": { "one": "{n} spil kunne ikke tilføjes i Omoio.", "other": "{n} spil kunne ikke tilføjes i Omoio." },
-  "{n} games found again.": { "one": "{n} spil fundet igen.", "other": "{n} spil fundet igen." },
-  "{n} games have trophies in both places.": { "one": "{n} spil har trofæer begge steder.", "other": "{n} spil har trofæer begge steder." },
-  "{n} games have trophies there that Omoio doesn't. Omoio's own were kept.": { "one": "{n} spil har trofæer der, som Omoio ikke har. Omoios egne blev beholdt.", "other": "{n} spil har trofæer der, som Omoio ikke har. Omoios egne blev beholdt." },
+  "{n} games can't be added": {
+    "one": "{n} spil kan ikke tilføjes",
+    "other": "{n} spil kan ikke tilføjes"
+  },
+  "{n} games couldn't be added to Omoio.": {
+    "one": "{n} spil kunne ikke tilføjes i Omoio.",
+    "other": "{n} spil kunne ikke tilføjes i Omoio."
+  },
+  "{n} games found again.": {
+    "one": "{n} spil fundet igen.",
+    "other": "{n} spil fundet igen."
+  },
+  "{n} games have trophies in both places.": {
+    "one": "{n} spil har trofæer begge steder.",
+    "other": "{n} spil har trofæer begge steder."
+  },
+  "{n} games have trophies there that Omoio doesn't. Omoio's own were kept.": {
+    "one": "{n} spil har trofæer der, som Omoio ikke har. Omoios egne blev beholdt.",
+    "other": "{n} spil har trofæer der, som Omoio ikke har. Omoios egne blev beholdt."
+  },
   "{n} games installed in {1} in a form Omoio can't read. Import the files they were installed from, if those are decrypted.": "{n} spil installeret i {1} i en form, Omoio ikke kan læse. Importer de filer, de blev installeret fra, hvis de er dekrypteret.",
-  "{n} games' old saves are under Saved games on their pages.": { "one": "De gamle gemte spil fra {n} spil ligger under Gemte spil på spillets side.", "other": "De gamle gemte spil fra {n} spil ligger under Gemte spil på spillenes sider." },
-  "{n} games' saves": { "one": "Gemte spil fra {n} spil", "other": "Gemte spil fra {n} spil" },
-  "{n} games' saves copied.": { "one": "Gemte spil fra {n} spil kopieret.", "other": "Gemte spil fra {n} spil kopieret." },
+  "{n} games' old saves are under Saved games on their pages.": {
+    "one": "De gamle gemte spil fra {n} spil ligger under Gemte spil på spillets side.",
+    "other": "De gamle gemte spil fra {n} spil ligger under Gemte spil på spillenes sider."
+  },
+  "{n} games' saves": {
+    "one": "Gemte spil fra {n} spil",
+    "other": "Gemte spil fra {n} spil"
+  },
+  "{n} games' saves copied.": {
+    "one": "Gemte spil fra {n} spil kopieret.",
+    "other": "Gemte spil fra {n} spil kopieret."
+  },
   "{n} games' trophies come from another of your old copies, which has at least as many unlocked.": "Trofæerne i {n} spil kommer fra en anden af dine gamle kopier, som har mindst lige så mange låst op.",
-  "{n} guests": { "one": "{n} gæst", "other": "{n} gæster" },
+  "{n} guests": {
+    "one": "{n} gæst",
+    "other": "{n} gæster"
+  },
   "{n} h": "{n} t",
-  "{n} installed": { "one": "{n} installeret", "other": "{n} installeret" },
-  "{n} keys": { "one": "{n} nøgle", "other": "{n} nøgler" },
+  "{n} installed": {
+    "one": "{n} installeret",
+    "other": "{n} installeret"
+  },
+  "{n} keys": {
+    "one": "{n} nøgle",
+    "other": "{n} nøgler"
+  },
   "{n} made for this game.": "Der er lavet {n} til spillet.",
-  "{n} matches": { "one": "{n} fundet", "other": "{n} fundet" },
+  "{n} matches": {
+    "one": "{n} fundet",
+    "other": "{n} fundet"
+  },
   "{n} met": "{n} mødt",
   "{n} min": "{n} min",
-  "{n} of your games are inside its folder. Deleting it would delete them too.": { "one": "{n} af dine spil ligger i dens mappe. Sletter du den, sletter du også spillet.", "other": "{n} af dine spil ligger i dens mappe. Sletter du den, sletter du også dem." },
+  "{n} of your games are inside its folder. Deleting it would delete them too.": {
+    "one": "{n} af dine spil ligger i dens mappe. Sletter du den, sletter du også spillet.",
+    "other": "{n} af dine spil ligger i dens mappe. Sletter du den, sletter du også dem."
+  },
   "{n} of {all}": "{n} af {all}",
   "{n} of {all} Skylanders used": "{n} af {all} Skylanders brugt",
   "{n} of {all} caught": "{n} af {all} fanget",
@@ -3668,19 +3815,37 @@
   "{n} of {all} upgrades": "{n} af {all} opgraderinger",
   "{n} patches that aren't in the list Omoio offers for a game.": "{n} patches, der ikke er på den liste, Omoio tilbyder til et spil.",
   "{n} patches were on in RPCS3. Download the packs under Community packs on a PS3 game's page, then look again.": "{n} patches var slået til i RPCS3. Hent pakkerne under Fællesskabspakker på et PS3-spils side, og se så efter igen.",
-  "{n} pictures": { "one": "{n} billede", "other": "{n} billeder" },
-  "{n} plugged in": { "one": "{n} tilsluttet", "other": "{n} tilsluttet" },
+  "{n} pictures": {
+    "one": "{n} billede",
+    "other": "{n} billeder"
+  },
+  "{n} plugged in": {
+    "one": "{n} tilsluttet",
+    "other": "{n} tilsluttet"
+  },
   "{n} problems logged.": "{n} problemer i loggen.",
   "{n} published": "{n} udgivet",
   "{n} s left to choose": "{n} s tilbage til at vælge",
-  "{n} saves": { "one": "{n} gemt spil", "other": "{n} gemte spil" },
+  "{n} saves": {
+    "one": "{n} gemt spil",
+    "other": "{n} gemte spil"
+  },
   "{n} saves Omoio can't match to a game.": "{n} gemte spil, Omoio ikke kan knytte til et spil.",
-  "{n} sessions": { "one": "{n} session", "other": "{n} sessioner" },
-  "{n} textures in it.": {"one": "{n} tekstur i den.", "other": "{n} teksturer i den."},
+  "{n} sessions": {
+    "one": "{n} session",
+    "other": "{n} sessioner"
+  },
+  "{n} textures in it.": {
+    "one": "{n} tekstur i den.",
+    "other": "{n} teksturer i den."
+  },
   "{n} threads": "{n} tråde",
   "{n} updates to install, {size} in all · needs firmware {firmware}": "{n} opdateringer at installere, {size} i alt · kræver firmware {firmware}",
   "{n} used": "{n} brugt",
-  "{n} won": { "one": "{n} vundet", "other": "{n} vundet" },
+  "{n} won": {
+    "one": "{n} vundet",
+    "other": "{n} vundet"
+  },
   "{only} games": "{only}-spil",
   "{on} of {n} on": "{on} af {n} slået til",
   "{other} has left the duel.": "{other} har forladt duellen.",
@@ -3755,5 +3920,9 @@
   "{whose} isn't back in the game yet. Turn on the others you had on, or start the game again.": "{whose} er ikke tilbage i spillet endnu. Tænd de andre, du havde tændt, eller start spillet igen.",
   "{whose} isn't in the game any more. Stop the game and start it again.": "{whose} er ikke længere i spillet. Stop spillet, og start det igen.",
   "{whose} isn't in the game any more. Stop the game, then invite {name} again.": "{whose} er ikke længere i spillet. Stop spillet, og inviter {name} igen.",
-  "{width} × {height}": "{width} × {height}"
+  "{width} × {height}": "{width} × {height}",
+  "Enjoying Omoio?": "Er du glad for Omoio?",
+  "Consider supporting its development on Ko-fi. Omoio stays free either way.": "Overvej at støtte udviklingen på Ko-fi. Omoio er gratis uanset hvad.",
+  "Open Ko-fi": "Åbn Ko-fi",
+  "No thanks": "Nej tak"
 }

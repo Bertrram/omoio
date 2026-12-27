@@ -38,6 +38,7 @@ import { startUpdateChecks } from "./components/omoioUpdate";
 import { watchForRealPortal } from "./components/realPortal";
 import { showWhatsNewOnce } from "./components/whatsNew";
 import { offerLanguageOnce } from "./components/languageOffer";
+import { askForSupportOnce } from "./components/support";
 import { watchForDroppedGames } from "./components/dropZone";
 import { friendScreen } from "./coop/screen";
 import { whileStarting } from "./starts";
@@ -347,6 +348,8 @@ void openSetupIfNeeded()
   .catch((err) => console.warn("Couldn't show what's new:", err))
   .then(offerLanguageOnce)
   .catch((err) => console.warn("Couldn't offer Windows' language:", err))
+  .then(askForSupportOnce)
+  .catch((err) => console.warn("Couldn't ask for support:", err))
   .then(() => updateEmulatorsInBackground());
 
 watchPadBatteries();
@@ -383,4 +386,5 @@ onGameStopped((ended) => {
   store.setPlaying(null);
   // A game quit from behind Big Picture is no longer waiting there.
   store.setBigPicture({ on: store.get().bigPicture, suspended: false });
+  askForSupportOnce().catch((err) => console.warn("Couldn't ask for support:", err));
 });

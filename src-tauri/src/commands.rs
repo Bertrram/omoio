@@ -392,6 +392,25 @@ pub fn set_own_figures_only(app: AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// How long somebody has played in Omoio before they are asked to support it.
+const PLAYED_BEFORE_ASKING: u64 = 5 * 60 * 60;
+
+/// Whether to ask the player to support Omoio now. True once, so it is asked
+/// for when there is room to show it.
+#[tauri::command]
+pub fn support_offer(app: AppHandle) -> Result<bool, String> {
+    let file = settings_path(&app)?;
+    if Settings::load(&file).support_asked {
+        return Ok(false);
+    }
+    let totals = crate::core::playtime::read(&omoio_data_dir(&app)?)?;
+    if crate::core::playtime::in_omoio(&totals) < PLAYED_BEFORE_ASKING {
+        return Ok(false);
+    }
+    Settings::edit(&file, |settings| settings.support_asked = true)?;
+    Ok(true)
+}
+
 /// Keeps that `toy`'s first-time guide has been shown.
 #[tauri::command]
 pub fn set_toy_guide_seen(app: AppHandle, toy: String) -> Result<(), String> {

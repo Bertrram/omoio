@@ -48,6 +48,11 @@ pub fn read(data: &Path) -> Result<Totals, String> {
     open(data)
 }
 
+/// How many seconds were played in Omoio itself, all games together.
+pub fn in_omoio(totals: &Totals) -> u64 {
+    totals.values().map(|game| game.seconds.saturating_sub(game.brought)).sum()
+}
+
 /// Adds the sessions of an Omoio from before the totals, played after going
 /// back to it: that one keeps only its sessions. What the totals started from
 /// is older than the last moment in them, so nothing is added twice.
@@ -179,6 +184,13 @@ mod tests {
             })
             .collect();
         std::fs::write(dir.join("logs").join("sessions.json"), format!("[{}]", all.join(","))).unwrap();
+    }
+
+    #[test]
+    fn time_brought_from_an_old_emulator_is_not_played_in_omoio() {
+        let game = |seconds, brought| Played { seconds, last: 0, brought };
+        let totals = Totals::from([("A".to_string(), game(900, 600)), ("B".to_string(), game(50, 0))]);
+        assert_eq!(in_omoio(&totals), 350);
     }
 
     #[test]

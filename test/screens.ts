@@ -122,6 +122,22 @@ test("A controller whose buttons may be read wrong is said, with what to do", as
   check(eightBitDo.includes("set the switch on the back to 2.4G"), "an 8BitDo: " + eightBitDo);
 });
 
+test("Support is asked for once, in the library, and either answer closes it", async () => {
+  const { askForSupportOnce } = await import("../src/components/support");
+  let asked = 0;
+  answer("playing_game", () => null);
+  answer("support_offer", () => ++asked === 1);
+  await askForSupportOnce();
+  const card = document.querySelector<HTMLElement>(".language-offer")!;
+  check(card.textContent!.includes("Ko-fi") && card.querySelectorAll("button").length === 2, card.textContent!);
+  await askForSupportOnce();
+  check(asked === 1, "not used up while a card is there");
+  card.querySelectorAll("button")[1].click();
+  check(!document.querySelector(".language-offer"), "it stays gone");
+  await askForSupportOnce();
+  check(!document.querySelector(".language-offer"), "and isn't shown twice");
+});
+
 test("Reset all in a game's settings asks before it wipes them", async () => {
   let kept: object | null = null;
   answer("game_settings", () => ({
