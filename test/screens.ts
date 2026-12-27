@@ -3,7 +3,7 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
-import type { Console, Figure, Game, Listing, Mode, ModesSetup, Offer, Run, RunMember } from "../src/api";
+import type { Console, Figure, Game, Listing, Mode, ModesSetup, Offer, OfferedFigure, OwnFigure, Run, RunMember } from "../src/api";
 import { askOverBigPicture, playAsked, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import "../src/styles/modes.css";
 import type { Kit, Screen } from "../src/bigpicture/kit";
@@ -2578,12 +2578,77 @@ test("A game mode is set to two players when two play, and can be changed", asyn
 test("A friend with no figures of their own reads who puts one on", async () => {
   answer("visit_figures", () => []);
   const now: Figures = { t: "figures", on: [], mine: [], said: null };
-  const menu = figureMenu(now, { host: "Mia" }, () => {}, () => {});
+  const menu = figureMenu(now, { host: "Mia" }, [], (place) => place, () => {}, () => {});
   onScreen(menu.box);
   await until(() => menu.box.textContent!.includes("none for this game yet"), "what the menu is for");
   check(menu.box.textContent!.includes("Mia puts one on for you"), menu.box.textContent!);
   check(!menu.box.textContent!.includes("Then yours can go on"), "it says two things at once");
   check(menu.does() === "", "a button that does nothing is offered");
+});
+
+const offered = (id: number, name: string, element: string, more = {}) => ({ id, variant: 0, name, element, kind: "character", half: null, same_look: false, picture: null, ...more }) as OfferedFigure;
+
+test("A friend picks any Skylander, and one saved already isn't made again", async () => {
+  const bash = { path: "C:/figures/Bash.sky", name: "Bash", id: 4, variant: 0, element: "earth", kind: "character", picture: null } as OwnFigure;
+  let saved: OwnFigure[] = [];
+  const asked: string[] = [];
+  answer("visit_figures", () => saved);
+  answer("visit_make", ({ character }: any) => void asked.push(`make ${character.name}`));
+  answer("visit_put", ({ path }: any) => void asked.push(`put ${path}`));
+  answer("visit_off", ({ path }: any) => void asked.push(`off ${path}`));
+  const now: Figures = { t: "figures", on: [], mine: [], said: null };
+  const menu = figureMenu(now, { host: "Mia" }, [], (place) => place, () => {}, () => {});
+  onScreen(menu.box);
+  await until(() => menu.box.textContent!.includes("none for this game yet"), "the saved ones");
+  check(Boolean(menu.box.querySelector<HTMLElement>(".visit-nav")!.hidden), "tabs with nothing in them");
+
+  menu.offer([offered(4, "Bash", "earth"), offered(6, "Terrafin", "earth"), offered(0, "Whirlwind", "air"), offered(1000, "Blast Zone (Bottom)", "fire", { half: "bottom" }), offered(6, "Old Terrafin", "earth", { variant: 9, same_look: true })]);
+  const labels = () => [...menu.box.querySelectorAll(".visit-tab")].map((each) => each.textContent).join();
+  const names = () => [...menu.box.querySelectorAll(".visit-tile-name")].map((each) => each.textContent).join();
+  check(labels() === "Saved,Air,Earth,Swappers", labels());
+  check(names() === "Whirlwind", `it opens where there is something to pick: ${names()}`);
+  menu.press("RB");
+  check(names() === "Bash,Terrafin", names());
+  check(menu.does() === "Put on", menu.does());
+  menu.press("South");
+  await until(() => asked.length === 1, "the first");
+  check(asked[0] === "make Bash", asked.join());
+
+  // On its way it can't be asked for twice.
+  menu.told({ ...now, making: [4, 0] });
+  check(menu.box.querySelector(".sel .visit-tile-state")!.textContent === "Going on", "that it is on its way");
+  menu.press("South");
+  // It is saved now, and out.
+  saved = [bash];
+  menu.told({ ...now, mine: [{ path: bash.path, slot: 1, leaving: false }] });
+  await until(() => menu.does() === "Take off", "that it is on");
+  menu.press("South");
+  await until(() => asked.length === 2, "the second");
+  check(asked[1] === `off ${bash.path}`, asked.join());
+  menu.told(now);
+  menu.press("South");
+  await until(() => asked.length === 3, "the third");
+  check(asked[2] === `put ${bash.path}`, asked.join());
+});
+
+test("A friend finds a Skylander by typing, and goes back from it", async () => {
+  answer("visit_figures", () => []);
+  const now: Figures = { t: "figures", on: [], mine: [], said: null };
+  const menu = figureMenu(now, { host: "Mia" }, [offered(4, "Bash", "earth"), offered(6, "Old Terrafin", "earth", { variant: 9, same_look: true })], (place) => place, () => {}, () => {});
+  onScreen(menu.box);
+  await until(() => menu.does() === "Put on", "something to pick");
+  check(!menu.back(), "nothing to go back from");
+  check(menu.types(new KeyboardEvent("keydown", { key: "t" })), "a letter begins a search");
+  const field = menu.box.querySelector<HTMLInputElement>(".visit-search")!;
+  check(document.activeElement === field, "the letter goes in the box");
+  field.value = "terra";
+  field.oninput!(new Event("input") as InputEvent);
+  check(menu.box.querySelector(".visit-tile-name")!.textContent === "Old Terrafin", "a special edition is found");
+  check(document.activeElement === field, "typing goes on");
+  check(!menu.types(new KeyboardEvent("keydown", { key: "Enter" })), "Enter puts it on");
+  check(menu.back(), "out of the search");
+  check(!field.value, "and nothing is typed any more");
+  check(!menu.back(), "and then out of the menu");
 });
 
 test("A friend whose game takes no figures of theirs is told who puts them on", async () => {

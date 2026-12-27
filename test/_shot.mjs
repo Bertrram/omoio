@@ -1,0 +1,5 @@
+import { createServer } from "vite"; import { spawnSync } from "node:child_process"; import { fileURLToPath } from "node:url"; import { spawn } from "node:child_process";
+const server = await createServer({ configFile: false, root: fileURLToPath(new URL(".", import.meta.url)), optimizeDeps: { noDiscovery: true, include: [] }, server: { host: "127.0.0.1", port: 0, hmr: false, fs: { allow: [".."] } } });
+await server.listen(); const port = server.httpServer.address().port;
+for (const [w, size] of [["saved","1280,720"],["none","1280,720"],["on","1920,1080"],["search","1280,720"],["old","1280,720"],["keys","960,600"]]) await new Promise((go) => spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", ["--headless=new","--disable-gpu","--no-first-run",`--user-data-dir=${process.env.TEMP}/omoio-shot`,`--window-size=${size}`,"--timeout=3500",`--screenshot=C:/Claude/omoio-helper/release/0.6.0-requests/friend-picks/${w}.png`,`http://127.0.0.1:${port}/_shot.html?w=${w}`],{stdio:"ignore"}).on("exit", go));
+await server.close(); process.exit(0);

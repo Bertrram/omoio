@@ -316,6 +316,94 @@ body {
   margin-bottom: 0.4em;
 }
 
+/* The tabs, as over the shelf on the host's PC. */
+.visit-nav {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--text) * 0.8);
+  margin-bottom: calc(var(--text) * 0.7);
+  border-bottom: 1px solid var(--line);
+}
+
+.visit-tabs {
+  display: flex;
+  flex: 1;
+  gap: calc(var(--text) * 1.15);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.visit-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.55em 0 0.5em;
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--mute);
+  font: inherit;
+  font-weight: 600;
+}
+
+.visit-tab.sel {
+  border-bottom-color: var(--brand);
+  color: var(--ink);
+}
+
+.visit-tab:active {
+  color: var(--ink);
+}
+
+.visit-tab-mark {
+  display: grid;
+  color: var(--tint);
+}
+
+.visit-tab-mark svg {
+  width: 1em;
+  height: 1em;
+}
+
+.visit-bumper {
+  flex: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+}
+
+.visit-bumper .visit-cap {
+  min-width: 0;
+  height: auto;
+  padding: 0.15em 0.5em;
+  border: 0;
+  background: var(--raise2);
+  font-size: 0.8em;
+}
+
+.visit-search {
+  flex: none;
+  width: calc(var(--text) * 9);
+  padding: 0.35em 0.7em;
+  background: var(--raise);
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+  color: var(--ink);
+  font: inherit;
+}
+
+.visit-search::placeholder {
+  color: var(--mute);
+}
+
+.visit-search:focus-visible {
+  border-color: var(--ink);
+  outline: none;
+}
+
 .visit-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(calc(var(--text) * 8), 1fr));
@@ -398,6 +486,14 @@ body {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
+}
+
+.visit-tile-name svg {
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.3em;
+  color: var(--tint);
+  vertical-align: -0.08em;
 }
 
 .visit-tile-state {
