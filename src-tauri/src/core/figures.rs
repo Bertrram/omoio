@@ -1809,4 +1809,19 @@ mod tests {
             }
         }
     }
+
+    /// A friend's Omoio makes its offers of the host's, and asks for one by
+    /// the numbers it has then.
+    #[test]
+    fn offers_made_of_offers_have_the_same_numbers() {
+        let listed = WRONG_VARIANTS.iter().map(|&(name, id, variant, _)| Character { name: name.to_string(), id, variant });
+        let items = ITEM_VARIANTS.iter().map(|&(name, id, _)| Character { name: name.to_string(), id, variant: 0 });
+        let list = editions::completed(listed.chain(items).collect(), None);
+        for game in [Game::Spyro, Game::Giants, Game::SwapForce, Game::TrapTeam, Game::SuperChargers, Game::Imaginators] {
+            let numbers = |offers: &[Offer]| offers.iter().map(|offer| (offer.character.id, offer.character.variant)).collect::<Vec<_>>();
+            let hosts = offers(list.clone(), Some(game), Console::WiiU);
+            let friends = offers(hosts.iter().map(|offer| offer.character.clone()).collect(), Some(game), Console::WiiU);
+            assert_eq!(numbers(&hosts), numbers(&friends), "{game:?}");
+        }
+    }
 }

@@ -66,6 +66,8 @@ let firstPicture = 0;
 let soundKnown = false;
 let figures: Figures = NONE;
 let duel: Duel | null = null;
+/// More than all the games together have, so a host can't fill this PC with them.
+const MOST_CHARACTERS = 6_000;
 /// The characters the host's emulator makes, as far as they have come, and
 /// what Omoio knows of them.
 let characters: Extract<FromHost, { t: "characters" }>["list"] = [];
@@ -173,6 +175,7 @@ function heard(word: FromHost, text: string) {
 
 /// The list comes in parts, in order, and once more on a new connection.
 async function hearCharacters({ part, of, list }: Extract<FromHost, { t: "characters" }>) {
+  if (!Array.isArray(list) || (part !== 1 && characters.length > MOST_CHARACTERS)) return;
   characters = part === 1 ? list : [...characters, ...list];
   if (part !== of) return;
   offers = await visitOffers(characters).catch(() => []);
