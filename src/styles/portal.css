@@ -293,7 +293,8 @@ body {
 .portal-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  /* A swapper's bottom half is drawn wider than its tile. */
+  overflow: hidden auto;
   padding: 18px 28px 22px;
 }
 
