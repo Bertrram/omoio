@@ -350,17 +350,22 @@ pub(crate) fn in_log(character: Option<[u16; 2]>) -> String {
 /// Remembers which character a new figure is, so the menu files it under
 /// its element and uses it again rather than making another.
 pub fn made(app: &AppHandle, figure: &Path, character: &Character) {
-    made_new(figure);
-    let (Ok(file), Some(name)) = (made_file(app), figure.file_name()) else {
+    let (Ok(data), Some(name)) = (data_dir(app), figure.file_name()) else {
         return;
     };
-    let kept = change_list(&file, |list: &mut Numbers| {
-        list.insert(name.to_string_lossy().into_owned(), [character.id, character.variant]);
-        true
-    });
-    if let Err(why) = kept {
+    if let Err(why) = note_made(&data, figure, character) {
         crate::omoio_log::line(&format!("Couldn't note which character {} is: {why}", name.to_string_lossy()));
     }
+}
+
+/// `made`, in the data folder `data`.
+pub(crate) fn note_made(data: &Path, figure: &Path, character: &Character) -> std::io::Result<()> {
+    made_new(figure);
+    let name = figure.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    change_list(&made_in(data), |list: &mut Numbers| {
+        list.insert(name, [character.id, character.variant]);
+        true
+    })
 }
 
 /// Figures made since Omoio started that no copy has been taken of yet. A
@@ -1186,6 +1191,18 @@ pub fn characters(
         Ok(others) => Ok(merge([listed, others].into_iter())),
         Err(_) if !listed.is_empty() => Ok(listed),
         Err(why) => Err(why),
+    }
+}
+
+/// The characters Omoio has read already for a game on this console, without
+/// asking the emulator, which may put a window over a game being played.
+pub(crate) fn known_characters(app: &AppHandle, console: Console, game: Option<figures::Game>) -> Vec<Character> {
+    let Ok(data) = data_dir(app) else { return Vec::new() };
+    let own = figures::characters_file_for(console, game);
+    let kept = std::fs::read_to_string(data.join(&own)).ok().and_then(|text| serde_json::from_str::<Kept>(&text).ok());
+    match kept {
+        Some(kept) if !kept.characters.is_empty() => kept.characters,
+        _ => from_the_others(&data, &own).unwrap_or_default(),
     }
 }
 

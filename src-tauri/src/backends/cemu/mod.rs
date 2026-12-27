@@ -2015,6 +2015,10 @@ impl super::EmulatorBackend for Cemu {
         portal::is_quiet(pid)
     }
 
+    fn portal_makes(&self, pid: u32) -> bool {
+        portal::is_quiet(pid)
+    }
+
     fn portal_make(&self, pid: u32, character: &crate::core::figures::Character, file: &Path) -> Result<bool, String> {
         portal::make(pid, character, file)
     }

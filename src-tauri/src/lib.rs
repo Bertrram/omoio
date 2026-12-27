@@ -271,6 +271,8 @@ pub fn run() {
             coop::commands::visit_leave,
             coop::commands::visit_figures,
             coop::commands::visit_put,
+            coop::commands::visit_offers,
+            coop::commands::visit_make,
             coop::commands::visit_off,
             pad_driver::driver_state,
             pad_driver::driver_install,

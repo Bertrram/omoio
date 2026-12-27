@@ -22,7 +22,7 @@ use crate::core::coop::turns::{Turn, Way};
 use crate::core::coop::words::{self, Bytes256, FromFriend, FromHost, Phase, Why, VERSION};
 use crate::core::duel_draw::Side;
 use crate::core::duel_table::{Press as DuelPress, Table};
-use crate::core::figures::Game;
+use crate::core::figures::{Character, Game};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -58,6 +58,8 @@ pub(super) enum Told {
     /// Puts something of this player's own in the game, by its file here, or
     /// takes it back.
     Put(PathBuf),
+    /// Asks the host for a new one to keep, and puts it in the game.
+    Make(Character),
     Off(PathBuf),
     /// What this player pressed in the duel, and where to say why it can't
     /// be.
@@ -227,6 +229,12 @@ impl<P: Parts> Friend<P> {
                 // that is on.
                 if self.state.figures && self.state.step == Step::Playing && self.leaving.is_none() {
                     let word = self.trip.as_mut().and_then(|trip| trip.put(&path));
+                    self.answer(word);
+                }
+            }
+            Told::Make(character) => {
+                if self.state.figures && self.state.step == Step::Playing && self.leaving.is_none() {
+                    let word = self.trip.as_mut().and_then(|trip| trip.make(character));
                     self.answer(word);
                 }
             }
