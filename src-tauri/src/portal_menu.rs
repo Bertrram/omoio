@@ -219,6 +219,8 @@ pub struct Figure {
     /// figure Omoio knows.
     pub id: Option<u16>,
     pub variant: Option<u16>,
+    /// The game it was made for (`figures::own_game`), `None` as with `id`.
+    pub game: Option<figures::Game>,
     /// A file the user brought. Listed in every game, but for a Creation
     /// Crystal, whether or not the game reads it.
     pub brought: bool,
@@ -448,6 +450,7 @@ fn described(path: &Path, character: Option<[u16; 2]>) -> Figure {
         path: path.to_string_lossy().into_owned(),
         id,
         variant: character.map(|[_, variant]| variant),
+        game: character.map(|[id, variant]| figures::own_game(id, variant)),
         brought: false,
         plain: character.is_some_and(|[id, variant]| figures::is_plain(id, variant)),
         element: id.and_then(figures::element),

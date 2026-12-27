@@ -426,7 +426,13 @@ fn variant_game(variant: u16) -> Game {
 
 /// Whether `game` reads a figure with this id and variant.
 pub fn reads(game: Game, id: u16, variant: u16) -> bool {
-    id_game(id) <= game && variant_game(variant) <= game
+    own_game(id, variant) <= game
+}
+
+/// The game a figure was made for: the later of the two its numbers say, so
+/// SWAP Force's new pose or LightCore of an older character is SWAP Force's.
+pub fn own_game(id: u16, variant: u16) -> Game {
+    id_game(id).max(variant_game(variant))
 }
 
 /// The series of a figure whose name doesn't say it. SWAP Force brought
@@ -881,6 +887,7 @@ pub fn unlisted_name(id: u16, variant: u16) -> Option<String> {
 pub struct Offer {
     #[serde(flatten)]
     pub character: Character,
+    pub game: Game,
     /// The character's plain figure (`is_plain`), which a saved one with the
     /// other number is too.
     pub plain: bool,
@@ -912,6 +919,7 @@ pub struct Offer {
 fn offer(character: Character) -> Offer {
     let (id, variant) = (character.id, character.variant);
     Offer {
+        game: own_game(id, variant),
         plain: is_plain(id, variant),
         element: element(id),
         kind: kind(id),
@@ -1083,6 +1091,44 @@ mod tests {
         assert_eq!(kind(3220), Kind::Vehicle); // Jet Stream
         assert_eq!(kind(3500), Kind::Trophy); // Sky Trophy
         assert_eq!(kind(16), Kind::Character); // Spyro
+    }
+
+    #[test]
+    fn a_figure_is_of_the_later_of_its_characters_game_and_its_own() {
+        for (id, variant, game) in [
+            (16, 0x0000, Game::Spyro),            // Spyro
+            (16, 0x1801, Game::Giants),           // Series 2 Spyro
+            (16, 0x2805, Game::SwapForce),        // Mega Ram Spyro
+            (404, 0x0000, Game::Spyro),           // Legendary Bash
+            (201, 0x0000, Game::Spyro),           // Hidden Treasure
+            (300, 0x0000, Game::Spyro),           // Dragon's Peak
+            (208, 0x1206, Game::Giants),          // Dragonfire Cannon
+            (505, 0x0000, Game::Giants),          // Terrabite, the sidekick
+            (505, 0x3000, Game::TrapTeam),        // Terrabite, the Mini
+            (1000, 0x2000, Game::SwapForce),      // Boom Jet's bottom half
+            (3200, 0x2000, Game::SwapForce),      // Battle Hammer
+            (3300, 0x2000, Game::SwapForce),      // Sheep Wreck Island
+            (212, 0x300E, Game::TrapTeam),        // Tempest Timer
+            (230, 0x3000, Game::TrapTeam),        // Hand of Fate
+            (305, 0x3000, Game::TrapTeam),        // Mirror of Mystery
+            (3220, 0x4000, Game::SuperChargers),  // Jet Stream
+            (3500, 0x4000, Game::SuperChargers),  // Sky Trophy
+            (601, imaginators::SENSEI_VARIANT, Game::Imaginators),
+            (imaginators::CRYSTALS[0].id, imaginators::CRYSTALS[0].variant, Game::Imaginators),
+        ] {
+            assert_eq!(own_game(id, variant), game, "{id} {variant:#06x}");
+        }
+        // One emulator's 0x0000 for a plain figure is of the same game as
+        // another's own number for it.
+        for id in (0..700).chain(1000..1016).chain(2000..2016).chain(3000..3600) {
+            if let Some(plain) = plain_variant(id) {
+                assert_eq!(own_game(id, 0x0000), own_game(id, plain), "{id}");
+            }
+        }
+        // And an item listed as 0x0000 is of the same game once put right.
+        for (name, id, right) in ITEM_VARIANTS {
+            assert_eq!(own_game(id, 0x0000), own_game(id, right), "{name}");
+        }
     }
 
     #[test]

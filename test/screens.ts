@@ -1234,7 +1234,8 @@ test("Set-up remembers the old emulator chosen, and goes on when it has nothing 
 
 /// The portal menu over a game, open. Its page is loaded with the first of
 /// these, since it draws in a place of its own, and opens by itself then.
-async function portalMenu(game: string, console: string, check: string, saved: Partial<Figure>[], offers: Partial<Offer>[], on = ["", ""]): Promise<HTMLElement> {
+async function portalMenu(game: string, console: string, check: string, saved: Partial<Figure>[], offers: Partial<Offer>[], on = ["", ""], own = false): Promise<HTMLElement> {
+  answer("get_settings", () => ({ own_figures_only: own }));
   answer("portal_menu_family", () => "keyboard");
   answer("pads_held", () => []);
   answer("portal_menu_note", () => null);
@@ -1274,15 +1275,15 @@ test("Imaginators on the PS3 keeps a saved crystal under Saved and says why the 
 /// What the emulator makes, for every test after this: the page keeps the
 /// first list it gets.
 const MADE: Partial<Offer>[] = [
-  { name: "Fiesta", id: 3400, variant: 0x4100, kind: "character", element: "undead", class: "supercharger" },
-  { name: "Air Hourglass", box_name: "Tempest Timer", id: 212, variant: 0x300e, kind: "trap", element: "air" },
-  { name: "Land Trophy", id: 3501, variant: 0x4000, kind: "trophy", terrain: "land", unlocks: { villains: ["Someone"], tracks: ["Somewhere"] } },
-  { name: "Blast Zone (Bottom)", id: 1004, variant: 0x2000, kind: "character", element: "fire", half: "bottom" },
-  { name: "Blast Zone (Top)", id: 2004, variant: 0x2000, kind: "character", element: "fire", half: "top" },
-  { name: "Wash Buckler (Top)", id: 2015, variant: 0x2000, kind: "character", element: "water", half: "top" },
-  { name: "Wash Buckler (Bottom)", id: 1015, variant: 0x2000, kind: "character", element: "water", half: "bottom" },
-  { name: "Snap Shot", id: 455, variant: 0x3000, kind: "character", element: "water" },
-  { name: "Wildfire", id: 460, variant: 0x3000, kind: "character", element: "fire" },
+  { name: "Fiesta", game: "superchargers", id: 3400, variant: 0x4100, kind: "character", element: "undead", class: "supercharger" },
+  { name: "Air Hourglass", box_name: "Tempest Timer", game: "trapteam", id: 212, variant: 0x300e, kind: "trap", element: "air" },
+  { name: "Land Trophy", game: "superchargers", id: 3501, variant: 0x4000, kind: "trophy", terrain: "land", unlocks: { villains: ["Someone"], tracks: ["Somewhere"] } },
+  { name: "Blast Zone (Bottom)", game: "swapforce", id: 1004, variant: 0x2000, kind: "character", element: "fire", half: "bottom" },
+  { name: "Blast Zone (Top)", game: "swapforce", id: 2004, variant: 0x2000, kind: "character", element: "fire", half: "top" },
+  { name: "Wash Buckler (Top)", game: "swapforce", id: 2015, variant: 0x2000, kind: "character", element: "water", half: "top" },
+  { name: "Wash Buckler (Bottom)", game: "swapforce", id: 1015, variant: 0x2000, kind: "character", element: "water", half: "bottom" },
+  { name: "Snap Shot", game: "trapteam", id: 455, variant: 0x3000, kind: "character", element: "water" },
+  { name: "Wildfire", game: "trapteam", id: 460, variant: 0x3000, kind: "character", element: "fire" },
 ];
 
 test("SuperChargers Racing says what its pieces do there, and offers no game modes", async () => {
@@ -1299,6 +1300,52 @@ test("SuperChargers Racing says what its pieces do there, and offers no game mod
   field.value = "tempest";
   field.dispatchEvent(new Event("input"));
   check(menu.querySelector(".portal-item")?.textContent?.includes("Air Hourglass") === true, "a trap is found by the name on its box");
+});
+
+test("With only the game's own figures, those from earlier games are in a tab of their own", async () => {
+  const older = { ...saved("My Spyro", 16), variant: 0, game: "spyro" as const };
+  const loved = { ...saved("My Bash", 4), variant: 0, game: "spyro" as const, favourite: true };
+  const figures: Partial<Figure>[] = [older, loved, { ...saved("My Fiesta", 3400), game: "superchargers" }, { ...saved("Mystery", 0), id: null, variant: null, game: null }];
+  const open = (menu: HTMLElement, name: string) => [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === name)!.click();
+  const tiles = (menu: HTMLElement) => [...menu.querySelectorAll(".portal-name")].map((name) => name.textContent).join();
+  const EARLIER = "From earlier games";
+
+  let menu = await portalMenu("superchargers", "ps3", "none", figures, MADE);
+  check(!tabsOf(menu).includes(EARLIER) && tabsOf(menu).includes("Traps"), tabsOf(menu).join());
+  open(menu, "Saved");
+  check(tiles(menu) === "My Bash,My Spyro,My Fiesta,Mystery", tiles(menu));
+
+  menu = await portalMenu("superchargers", "ps3", "none", figures, MADE, ["", ""], true);
+  check(tabsOf(menu).join() === `Saved,Undead,Trophies,${EARLIER},Game modes`, tabsOf(menu).join());
+  check(tiles(menu) === "My Fiesta,Mystery", tiles(menu));
+  open(menu, EARLIER);
+  check(tiles(menu) === "My Bash,My Spyro,Wildfire,Snap Shot,Air Hourglass,Blast Zone,Wash Buckler", tiles(menu));
+  const heads = [...menu.querySelectorAll(".portal-grid .portal-shelf-head b")].map((head) => head.textContent).join();
+  check(heads === "Saved,Trap Team,SWAP Force", heads);
+
+  // Down goes to the next heading's row, and a figure made there stays
+  // picked among the saved ones.
+  const on = workingPortal(["", ""]);
+  const key = (name: string) => document.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  const picked = () => menu.querySelector(".portal-item.sel .portal-name")?.textContent;
+  key("ArrowDown");
+  check(picked() === "Wildfire", `${picked()} is picked`);
+  answer("portal_create", () => {
+    figures.unshift({ ...saved("Wildfire", 460), variant: 0x3000, game: "trapteam" });
+    on[0] = "Wildfire";
+    return { names: [...on], path: "C:/Wildfire.sky" };
+  });
+  menu.querySelector<HTMLButtonElement>(".portal-item.sel")!.click();
+  await until(() => tiles(menu) === "My Bash,Wildfire,My Spyro,Snap Shot,Air Hourglass,Blast Zone,Wash Buckler", "it among the saved ones");
+  check(picked() === "Wildfire", `${picked()} is picked after`);
+  menu.querySelector<HTMLButtonElement>(".portal-search-open")!.click();
+  const field = menu.querySelector<HTMLInputElement>(".portal-search-field")!;
+  field.value = "wash";
+  field.dispatchEvent(new Event("input"));
+  check(tiles(menu) === "Wash Buckler", "the search finds an earlier game's");
+
+  menu = await portalMenu("spyro", "wii", "none", [older], MADE, ["", ""], true);
+  check(!tabsOf(menu).includes(EARLIER), "the first game has none before it");
 });
 
 /// A portal that takes figures and gives them up, named by their files.

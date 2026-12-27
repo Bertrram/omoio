@@ -21,6 +21,7 @@ import {
   setGameLanguage,
   setGamesFolder,
   setHideMenuFromCapture,
+  setOwnFiguresOnly,
   setKeepSessions,
   setLanguage,
   setRawgKey,
@@ -286,7 +287,12 @@ async function toysPage(): Promise<HTMLElement[]> {
     t("Leaves the portal, base and Toy Pad menus out of streams, recordings and screenshots of your screen. Leave it off if you play this PC over a stream, or you won't see them yourself.")
   );
   capture.right.append(toggle(settings.hide_menu_from_capture, setHideMenuFromCapture));
-  return [section(null, menu.row, toys.row, place.row, capture.row)];
+  const own = row(
+    t("Only the game's own figures"),
+    t("The portal menu keeps to the figures made for the Skylanders game you play. Those from earlier games are in one tab of their own, and nothing is deleted.")
+  );
+  own.right.append(toggle(settings.own_figures_only, setOwnFiguresOnly));
+  return [section(null, menu.row, toys.row, own.row, place.row, capture.row)];
 }
 
 /// Why the logs didn't all go, for the row that takes the place of the one

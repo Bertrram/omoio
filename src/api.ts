@@ -697,6 +697,8 @@ export interface Settings {
   hold_rpcs3: boolean;
   /// Leave the toy menus out of streams, recordings and screenshots.
   hide_menu_from_capture: boolean;
+  /// Keep the portal menu's tabs to the figures of the game being played.
+  own_figures_only: boolean;
   /// The toys whose first-time guide has been shown.
   toy_guides_seen: Toy[];
   /// Whether Omoio asks to get a real portal ready when it finds one.
@@ -775,6 +777,10 @@ export function setToyGuideSeen(toy: Toy): Promise<void> {
 
 export function setHideMenuFromCapture(on: boolean): Promise<void> {
   return invoke("set_hide_menu_from_capture", { on });
+}
+
+export function setOwnFiguresOnly(on: boolean): Promise<void> {
+  return invoke("set_own_figures_only", { on });
 }
 
 export function setAutoUpdate(on: boolean): Promise<void> {
@@ -1752,6 +1758,8 @@ export interface Figure {
   /// Null for a file that isn't a figure Omoio knows.
   id: number | null;
   variant: number | null;
+  /// The Skylanders game it was made for.
+  game: SkylandersGame | null;
   /// A file the user brought, rather than one the emulator made.
   brought: boolean;
   /// The character's plain figure, whichever number its emulator gave it.
@@ -1948,6 +1956,8 @@ export interface Character {
 /// A character as the portal menu lists it: what the game reads, with the
 /// element and kind that decide its tab.
 export interface Offer extends Character {
+  /// The Skylanders game it was made for.
+  game: SkylandersGame;
   /// The character's plain figure, whichever number its emulator gives it.
   plain: boolean;
   element: FigureElement | null;

@@ -1784,6 +1784,15 @@ body {
   margin-top: 14px;
 }
 
+.portal-grid > .portal-shelf-head {
+  grid-column: 1 / -1;
+}
+
+/* A heading comes along when the row under it is moved up to. */
+.portal-shelf-head ~ .portal-item {
+  scroll-margin-top: 64px;
+}
+
 .portal-shelf-head b {
   font-size: 18px;
   font-weight: 700;

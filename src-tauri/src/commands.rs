@@ -384,6 +384,12 @@ pub fn set_hide_menu_from_capture(app: AppHandle, on: bool) -> Result<(), String
     Settings::edit(&file, |settings| settings.hide_menu_from_capture = on)
 }
 
+#[tauri::command]
+pub fn set_own_figures_only(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    Settings::edit(&file, |settings| settings.own_figures_only = on)
+}
+
 /// Keeps that `toy`'s first-time guide has been shown.
 #[tauri::command]
 pub fn set_toy_guide_seen(app: AppHandle, toy: String) -> Result<(), String> {
