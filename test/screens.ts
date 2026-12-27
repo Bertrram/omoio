@@ -31,9 +31,9 @@ import { figureMenu, hostPuts, type Figures } from "../src/coop/toyFigures";
 import { start } from "../src/coop/visitWords";
 import { pressAsk } from "../src/menu/ask";
 import { notify } from "../src/menu/notices";
-import { borrow, here, page as modePage, reload, turnTo, type Host } from "../src/modes/host";
+import { borrow, here, host, page as modePage, reload, turnTo, type Host, type Pick } from "../src/modes/host";
 import { arrived, claims, forgetGuest } from "../src/modes/modes";
-import { playNow, putOn, runBody } from "../src/modes/run";
+import { playNow, putOn, runBody, tookOff } from "../src/modes/run";
 import { setUp } from "../src/modes/setup";
 import { store } from "../src/state";
 import { renderCatalogue } from "../src/views/catalogue";
@@ -2071,6 +2071,27 @@ test("A second figure in a game mode for one player says why the first came off"
   check(names.filter(Boolean).join() === "Bash", names.join());
   check(said().includes("Spyro came off, as Unboxing is set to one player."), said());
   check(said().includes("choose More under Game modes, then Two players"), said());
+});
+
+test("The series picked in the menu takes the place of the one that is on", async () => {
+  const { names, did } = await unboxing(false);
+  Object.assign(host, {
+    characterOf: ({ id, name, offer }: Pick) => offer ?? { id, name, variant: 0 },
+    takeOffSlot: async (slot: number) => ((names[slot] = ""), await tookOff(slot, "Spyro"), true),
+  });
+  const series2 = { id: 16, name: "Series 2 Spyro", variant: 0x1801 };
+  const pick = (each: typeof series2) => claims([16], "character", each.name, "South", [{ id: 16, name: each.name, offer: each as Offer }]);
+  let asked: unknown[] = [];
+  answer("run_put_on", ({ picked, slots }) => {
+    asked = picked;
+    return { names: [picked[0].name, "", "", ""], note: null, here: { ...here, slots: [[slots[0], 16, picked[0].name]] } };
+  });
+  check(await pick({ id: 16, name: "Spyro", variant: 0 }), "the run's own is the run's to put on");
+  check(asked.length === 0 && said().includes("Spyro is already on the portal"), said());
+  check(await pick(series2), "the run's own is the run's to put on");
+  check(JSON.stringify(asked) === JSON.stringify([series2]), JSON.stringify(asked));
+  check(names.filter(Boolean).join() === "Series 2 Spyro" && JSON.stringify(did) === '[{"off":{"id":16}}]', `${names} ${JSON.stringify(did)}`);
+  check(said().includes("Series 2 Spyro is on the portal"), said());
 });
 
 test("With a second player there, a second figure can stay beside the first", async () => {

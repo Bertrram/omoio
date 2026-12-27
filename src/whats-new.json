@@ -11,6 +11,8 @@
     "Keep your controller when a friend joins, also when it was set up as player 2's.",
     "A friend who left or lost the connection can join again without a new code while the game runs.",
     "When you joined a friend's game with a PlayStation controller not made by Sony, no press reached the game. That should work now.",
+    "When you joined a friend's game and Omoio took another device for your controller, no press reached the game. Press any button on your controller, and it should be the one that plays.",
+    "In a game mode, pick the series 2 or 3 of a Skylander you have drawn, and that one goes on. Before, it was always series 1.",
     "Get your own Portal of Power ready with one button. Omoio asks when you plug it in.",
     "Omoio is now in German, Spanish, French, Italian and Danish too. Choose yours in Settings, under General.",
     "Bring over your games, saves, trophies and figures from the RPCS3, Dolphin, Cemu or Azahar you had before. It's in Settings, under Emulators.",
