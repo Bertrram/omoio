@@ -57,8 +57,8 @@ test("a new one has a name the player's traps don't have, while there is one", (
   assert.equal(next("Broccoli Guy", "Weed Whacker").name, "Oak Eagle", "the one it was sold in still goes first");
   assert.equal(availableTrap(called("Broccoli Guy"), [trap(217, 0x3003, { empty: false })], offers).offer.name, "Weed Whacker");
   assert.equal(next("Kaos", "Kaos Trap").name, "Kaos Trap");
-  const all = offers.filter((offer) => offer.element === "life" && offer.kind === "trap").map((offer) => offer.name);
-  assert.equal(next("Chompy Mage", ...all).name, "Weed Whacker", "the usual one again when all are there");
+  const all = offers.filter((offer) => offer.element === "life" && offer.kind === "trap").map((offer) => ({ ...offer, empty: false }));
+  assert.equal(availableTrap(called("Chompy Mage"), all, offers).offer.name, "Weed Whacker", "the usual one again when all are there");
 });
 
 test("an empty one the player has goes before a new one", () => {
