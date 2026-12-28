@@ -101,7 +101,7 @@
 - [Play Skylanders on PC](https://omoio.app/skylanders)
 - [Source code (MIT licence)](https://github.com/Bertrram/omoio)
 - [Problems and bug reports](https://github.com/Bertrram/omoio/issues)
-- [Setup guide video for Omoio 0.5, 4 minutes](https://www.youtube.com/watch?v=hGOlxon-QVM)
+- [Setup guide video for Omoio 0.6, 3 minutes](https://www.youtube.com/watch?v=8O8rlqqo-eg)
 - [The Omoio video](https://www.youtube.com/watch?v=RJhVOgFhqJk)
 - [Discord](https://discord.gg/ghnAm5CbdP)
 - Email: hello@omoio.app

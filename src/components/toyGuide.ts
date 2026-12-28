@@ -9,7 +9,7 @@ import { t } from "../language";
 /// the game starts rather than over it, so it never takes the front from the
 /// game.
 
-const VIDEO = "https://www.youtube.com/watch?v=hGOlxon-QVM";
+const VIDEO = "https://www.youtube.com/watch?v=8O8rlqqo-eg";
 
 const TAKE_OFF = t("To take it off, go back to it in the menu. The line at the bottom says which button takes it off.");
 
