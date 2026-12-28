@@ -47,6 +47,9 @@ const WHYS = [FINISHED, wire.WRONG_CODE, wire.NOT_LET_IN, wire.OTHER_LEFT];
 export class Rooms {
   rooms = new Map();
   seats = new Map();
+  // Each ticket whose time ran out, and when. For as long as a player may be
+  // silent, its next request still hears why.
+  late = new Map();
   counts = new Map();
   tidying = false;
 
@@ -66,12 +69,13 @@ export class Rooms {
    * There is no await in here, so two friends can't both get in.
    */
   ask(request, from) {
-    const seat = this.seats.get(request.ticket);
     this.tidy();
-    // A player whose time ran out between two requests still hears why.
-    if (seat?.room.over === wire.TIME_RAN_OUT)
+    if (this.late.has(request.ticket)) {
+      this.tidyLater();
       return request.kind === wire.END ? wire.taken() : wire.ended(wire.TIME_RAN_OUT);
-    const answer = seat && !seat.room.over ? this.fromPlayer(seat, request) : this.fromStranger(request, from);
+    }
+    const seat = this.seats.get(request.ticket);
+    const answer = seat ? this.fromPlayer(seat, request) : this.fromStranger(request, from);
     this.tidyLater();
     return answer;
   }
@@ -188,11 +192,11 @@ export class Rooms {
   }
 
   end(room, why) {
-    room.over = why;
     this.rooms.delete(room.number);
     for (const player of [room.host, room.friend]) {
       if (!player) continue;
       this.seats.delete(player.ticket);
+      if (why === wire.TIME_RAN_OUT) this.late.set(player.ticket, this.clock.now());
       this.release(player, wire.ended(why));
     }
   }
@@ -220,7 +224,11 @@ export class Rooms {
       else if (silent(room.host) || (room.friend && room.step < LAST && silent(room.friend)))
         this.end(room, wire.OTHER_LEFT);
     }
-    // The oldest are first.
+    // The oldest are first, in both.
+    for (const [ticket, since] of this.late) {
+      if (now - since < SILENT) break;
+      this.late.delete(ticket);
+    }
     for (const [from, count] of this.counts) {
       if (now - count.since < COUNTED) break;
       this.counts.delete(from);
@@ -228,7 +236,7 @@ export class Rooms {
   }
 
   tidyLater() {
-    if (this.tidying || (this.rooms.size === 0 && this.counts.size === 0)) return;
+    if (this.tidying || (this.rooms.size === 0 && this.late.size === 0 && this.counts.size === 0)) return;
     this.tidying = true;
     this.clock.after(TIDIED, () => {
       this.tidying = false;

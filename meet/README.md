@@ -28,7 +28,8 @@ it, and what runs is the three files in `src`.
 
 It keeps this in memory only. A code is deleted when it is used or ended, after
 8 minutes if nobody joined, and after 10 minutes in any case. That can take 5
-seconds more when no request comes in. To limit misuse it counts tries from each
+seconds more when no request comes in. When time ran out, the random number each
+PC drew for that code stays 30 seconds, so that it can be told why. To limit misuse it counts tries from each
 address for 10 minutes. The address is scrambled first, with a key the server
 makes when it starts and never gives out.
 
