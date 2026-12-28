@@ -102,21 +102,28 @@ const UPDATE_ON_THE_DISC: &str = "That update is on the game's disc, and RPCS3 i
      Above 100% resolution, Omoio turns this on at the start after that. If the game stays on 01.00, the update is \
      missing from your copy of the disc.";
 
-/// The program of the European Skylanders Giants, BLES01689 01.00, as RPCS3
-/// names it in its log. Omoio's own patches for it are for two races in the
-/// game's code that a PS3's strict order of threads hides (read in the program
-/// under RPCS3 0.0.44-20783, 26 December 2026). For the load, the mark was
-/// still on in a stuck game whose load was over, and the game went on once it
-/// was taken off by hand. The other is read in the code only. The American
-/// disc, BLUS30968, has another program and gets neither. An update of the
-/// game would be another program too.
-const GIANTS_EU: &str = "PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639";
+/// The program of Skylanders Giants 01.00, as RPCS3 names it in its log. The
+/// European disc, BLES01689, and the American one, BLUS30968, have the same:
+/// RPCS3 gave a player's American disc this name too, and its code at the
+/// places the patches change is what they were written for (28 December 2026).
+///
+/// Omoio's own patches for it are for two races in the game's code that a
+/// PS3's strict order of threads hides (read in the program under RPCS3
+/// 0.0.44-20783, 26 December 2026). For the load, the mark was still on in a
+/// stuck game whose load was over, and the game went on once it was taken off
+/// by hand, on both discs. On the American one the load was the 1 ms that lets
+/// go of the objectives screen, as a level ended. The other is read in the
+/// code only. An update of the game would be another program, and RPCS3 leaves
+/// a patch out where the program isn't the one it names.
+const GIANTS: &str = "PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639";
 
 pub const FIXES: &[Fix] = &[
+    // Their ids are from when only the European disc had them. Libraries keep
+    // them, so they stay.
     Fix {
         id: "giants-load-mark-eu",
-        serials: &["BLES01689"],
-        change: Change::Patch { hash: GIANTS_EU, name: "Mark a load as running before it starts", waits: "" },
+        serials: &["BLES01689", "BLUS30968"],
+        change: Change::Patch { hash: GIANTS, name: "Mark a load as running before it starts", waits: "" },
         scaled_up: false,
         reason: "Omoio made this patch and turns it on for this game. It is meant to stop loads that never end while \
                  the picture still moves. The game can mark a load as running when it is already over, and then wait \
@@ -124,8 +131,8 @@ pub const FIXES: &[Fix] = &[
     },
     Fix {
         id: "giants-wake-spus-eu",
-        serials: &["BLES01689"],
-        change: Change::Patch { hash: GIANTS_EU, name: "Wake the SPUs again while waiting", waits: "" },
+        serials: &["BLES01689", "BLUS30968"],
+        change: Change::Patch { hash: GIANTS, name: "Wake the SPUs again while waiting", waits: "" },
         scaled_up: false,
         reason: "Omoio made this patch and turns it on for this game. It is meant to stop the picture standing still \
                  for good. The notice of a new job can get lost in the game, which then waits for a job that never \
@@ -372,15 +379,15 @@ mod tests {
     }
 
     #[test]
-    fn giants_gets_omoios_two_patches_without_the_list_and_only_in_europe() {
-        let two = due("BLES01689", &[], 100);
-        assert_eq!(ids(&two), ["giants-load-mark-eu", "giants-wake-spus-eu"]);
-        assert!(two.iter().all(|fix| !needs_the_list("BLES01689", fix)));
-        assert!(for_game("BLUS30968").is_empty());
-        let one = due("BLES01689", &["giants-load-mark-eu".to_string()], 100);
-        assert_eq!(ids(&one), ["giants-wake-spus-eu"], "each stays off by itself");
-        assert_eq!(id_of("BLES01689", GIANTS_EU, "Wake the SPUs again while waiting"), Some("giants-wake-spus-eu"));
-        assert_eq!(id_of("BLUS30968", GIANTS_EU, "Wake the SPUs again while waiting"), None);
+    fn giants_gets_omoios_two_patches_without_the_list_on_the_european_and_the_american_disc() {
+        for disc in ["BLES01689", "BLUS30968"] {
+            let two = due(disc, &[], 100);
+            assert_eq!(ids(&two), ["giants-load-mark-eu", "giants-wake-spus-eu"], "{disc}");
+            assert!(two.iter().all(|fix| !needs_the_list(disc, fix)), "{disc}");
+            let one = due(disc, &["giants-load-mark-eu".to_string()], 100);
+            assert_eq!(ids(&one), ["giants-wake-spus-eu"], "each stays off by itself");
+            assert_eq!(id_of(disc, GIANTS, "Wake the SPUs again while waiting"), Some("giants-wake-spus-eu"));
+        }
         assert!(needs_the_list("BLUS31076", for_game("BLUS31076")[0]), "RPCS3's own");
     }
 
