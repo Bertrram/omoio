@@ -24,6 +24,7 @@
 ## What it adds if RPCS3, Cemu or Dolphin already works
 
 - A menu over the game that puts figures on from the controller, with a search, favourites and saved swaps. The emulators have a window of their own for figures.
+- Trap Team's villains are also on the Skylanders page in Omoio: which trap each is in, whether its quest is done, where to find the quest and, for most, who gives it.
 - Playing with a friend over the internet, in beta.
 - One controller layout for PS3, Wii U, Wii and 3DS games, for up to four players (one on 3DS), or keyboard and mouse. GameCube games use Dolphin's own layout.
 - A copy of a game's saves after it is played, on every console, with the newest ten kept.

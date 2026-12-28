@@ -294,9 +294,9 @@ its file in a Backups folder inside your figures folder. If a figure loses its
 level or a game calls it broken, pick it under Saved, press F2, or Menu on the
 pad, and choose Earlier copies to put one back.
 
-The same list makes a figure a favourite, which puts it first in Saved, renames
-it, makes another of the same Skylander, or starts it over as a new one. The old
-figure then goes to the Recycle Bin, and a copy stays in Backups, as it does for
+The same list makes a figure a favourite, which puts it first in Saved and in a
+Favourites tab, a whole swapper as one. It also renames a figure, makes another
+of the same Skylander, or starts it over as a new one. The old figure then goes to the Recycle Bin, and a copy stays in Backups, as it does for
 a figure you delete. L, or the left trigger on the pad, brings
 back the Skylander that was on the portal before this one.
 
@@ -317,6 +317,9 @@ shows all 46 villains, which ones you've caught and which of your traps holds
 each, and picking a villain puts its trap on. A variant, such as Outlaw Brawl
 and Chain, shows under its own name. Omoio reads the villain from what the game
 saved in the trap. It only reads, and never changes what a game saved.
+
+The Skylanders page in Omoio lists them too: which trap each is in, whether its
+quest is done, and where to find the quest.
 
 </details>
 
