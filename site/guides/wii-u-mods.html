@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Wii U: add your own mods · Omoio</title>
-  <meta name="description" content="Put a Cemu mod in the right folder and switch it on in Omoio.">
+  <meta name="description" content="Drop a Cemu mod onto Omoio and switch it on.">
   <link rel="canonical" href="https://omoio.app/guides/wii-u-mods">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#fbfcff" media="(prefers-color-scheme: light)">
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="Omoio">
   <meta property="og:url" content="https://omoio.app/guides/wii-u-mods">
   <meta property="og:title" content="Wii U: add your own mods">
-  <meta property="og:description" content="Put a Cemu mod in the right folder and switch it on in Omoio.">
+  <meta property="og:description" content="Drop a Cemu mod onto Omoio and switch it on.">
   <meta property="og:image" content="https://omoio.app/guides/pictures/cover-mods-1600.webp">
   <meta property="og:image:width" content="1600">
   <meta property="og:image:height" content="900">
@@ -57,41 +57,45 @@
         <p class="guide-back"><a href="/guides">Guides</a></p>
         <h1>Wii U: add your own mods</h1>
         <div class="guide-text">
-          <p>Mods made for Cemu work in Omoio too. You put them in the right folder and switch them on in Community packs.</p>
-          <p>This is a community guide by <strong>Maske0926</strong>, who wrote it for the Discord server. The original is here: <a href="https://discord.com/channels/1557361565076951120/1586760720937386004">Maske0926's post on Discord</a></p>
+          <p>Omoio takes mods made for Cemu, called graphic packs. You drop one onto Omoio and switch it on in Community packs.</p>
+          <p>This is a community guide by <strong>Maske0926</strong>, who wrote it for the Discord server. We changed the steps for Omoio 0.6.0, which puts the mod in the right folder for you. The original is here: <a href="https://discord.com/channels/1557361565076951120/1586760720937386004">Maske0926's post on Discord</a></p>
         </div>
       </div>
     </section>
 
     <article class="guide">
       <section id="step-1">
-        <h2><span class="guide-number">1</span>Download the community packs first</h2>
+        <h2><span class="guide-number">1</span>Drop the mod onto Omoio</h2>
         <div class="guide-text">
-          <p>Play the game once, so Omoio knows it. Then open <strong>Community packs</strong> on the game's page and press <strong>Download packs</strong>. Without them, your mod won't show up.</p>
+          <p>Import the game first. Then drag the mod onto Omoio's window, as a folder, a .zip or a .7z. Omoio finds the game it is for.</p>
+          <p>You can also open <strong>Community packs</strong> on the game's page. At <strong>Add a pack of your own</strong>, press <strong>Choose a file</strong> or <strong>Choose a folder</strong>.</p>
+          <p>The mod needs a file called <code>rules.txt</code>, and it has to be made for the Wii U version of the game, in your region. If your game is a disc image, you may have to play it once before you can add a mod.</p>
         </div>
-        <img src="/guides/pictures/mods-download-1600.webp" srcset="/guides/pictures/mods-download-800.webp 800w, /guides/pictures/mods-download-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), 760px" width="1600" height="495" loading="lazy" alt="Omoio's screen for this step: Download the community packs first">
       </section>
       <section id="step-2">
-        <h2><span class="guide-number">2</span>Put the mod in the folder</h2>
+        <h2><span class="guide-number">2</span>Switch it on</h2>
         <div class="guide-text">
-          <p>Close Omoio. Press Win + R, paste this and press Enter:</p>
-          <pre><code>%LOCALAPPDATA%\Omoio\cemu\portable\graphicPacks\downloadedGraphicPacks</code></pre>
-          <p>Open your game's folder, then <strong>Mods</strong>, and copy the mod's folder in there. If there is no Mods folder, make one.</p>
-          <p>Look inside the mod. It needs a file called <code>rules.txt</code>, and it has to be made for the Wii U version of the game, in your region.</p>
-        </div>
-      </section>
-      <section id="step-3">
-        <h2><span class="guide-number">3</span>Switch it on</h2>
-        <div class="guide-text">
-          <p>Start Omoio again. Open <strong>Community packs</strong> on the game's page, find your mod and switch it on. Then press <strong>Play</strong>.</p>
+          <p>A new mod is off until you turn it on. Open <strong>Community packs</strong> on the game's page, find it under <strong>Added by you</strong> and switch it on. Then press <strong>Play</strong>.</p>
+          <p>Omoio can't tell what a mod does, so only add one you trust. If the game crashes with it, switch the mod off first.</p>
         </div>
         <img src="/guides/pictures/mods-switch-1600.webp" srcset="/guides/pictures/mods-switch-800.webp 800w, /guides/pictures/mods-switch-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), 760px" width="1600" height="1056" loading="lazy" alt="Omoio's screen for this step: Switch it on">
       </section>
-      <section id="step-4">
-        <h2><span class="guide-number">4</span>Keep a copy of your mods</h2>
+      <section id="step-3">
+        <h2><span class="guide-number">3</span>When it doesn't go in</h2>
         <div class="guide-text">
-          <p><strong>Check for new packs</strong> replaces the whole folder, and your own mods go with it. Keep a copy somewhere else and put them back afterwards.</p>
-          <p><strong>The mod isn't in the list:</strong> check that <code>rules.txt</code> is right inside the mod's folder, and that Omoio was closed completely before you started it again.</p>
+          <p>Omoio says why. These are the usual reasons:</p>
+          <ul>
+          <li><strong>There is no graphic pack in it:</strong> <code>rules.txt</code> is missing.</li>
+          <li><strong>It's for another game or region:</strong> you need the version made for yours.</li>
+          <li><strong>There is more than one pack in it:</strong> unpack it, then choose the folder of the one you want.</li>
+          <li><strong>There is a program in it:</strong> Omoio won't add it, because a graphic pack never needs one.</li>
+          </ul>
+        </div>
+      </section>
+      <section id="step-4">
+        <h2><span class="guide-number">4</span>New packs from the community</h2>
+        <div class="guide-text">
+          <p><strong>Check for new packs</strong> gets the newest ones and keeps the mods you added. That goes for mods you put in the folder by hand too, as long as each has a folder of its own.</p>
         </div>
       </section>
     </article>

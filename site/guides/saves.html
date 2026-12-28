@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Back up your saves and move them · Omoio</title>
-  <meta name="description" content="Copies, going back to an older save, and moving from another PC or emulator.">
+  <meta name="description" content="Copies, going back to an older save, starting over, and moving from another PC or emulator.">
   <link rel="canonical" href="https://omoio.app/guides/saves">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#fbfcff" media="(prefers-color-scheme: light)">
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="Omoio">
   <meta property="og:url" content="https://omoio.app/guides/saves">
   <meta property="og:title" content="Back up your saves and move them">
-  <meta property="og:description" content="Copies, going back to an older save, and moving from another PC or emulator.">
+  <meta property="og:description" content="Copies, going back to an older save, starting over, and moving from another PC or emulator.">
   <meta property="og:image" content="https://omoio.app/guides/pictures/cover-saves-1600.webp">
   <meta property="og:image:width" content="1600">
   <meta property="og:image:height" content="900">
@@ -85,26 +85,23 @@
         </div>
       </section>
       <section id="step-3">
-        <h2><span class="guide-number">3</span>From your own Cemu</h2>
+        <h2><span class="guide-number">3</span>From your own RPCS3, Dolphin, Cemu or Azahar</h2>
         <div class="guide-text">
-          <p>Open <strong>Settings</strong>, <strong>Emulators</strong> (1) and scroll down to Cemu. Press <strong>Bring over keys and saves</strong> (2) and choose the folder your Cemu.exe is in.</p>
+          <p>Close the old emulator. In Omoio, open <strong>Settings</strong>, <strong>Emulators</strong> and press <strong>Bring over</strong>. If Omoio didn't find your emulator, press <strong>Choose a folder</strong> and show it where it is. Citra and Lime3DS work too.</p>
+          <p>You get a list of what can come along: games, saves, a PS3 game's trophies, figures, play time, community packs and your own Wii U disc keys. Untick what you don't want, then press <strong>Bring over</strong>.</p>
+          <ul>
+          <li>Your old emulator is only read, so nothing in it changes.</li>
+          <li>Your games are added from where they are, so don't delete them.</li>
+          <li>When a game has a save in both places, you choose which one to use. The other is kept under <strong>Saved games</strong>.</li>
+          <li>Settings, controllers and save states stay behind. So do PS3 games installed inside RPCS3.</li>
+          </ul>
         </div>
-        <img src="/guides/pictures/saves-cemu-1600.webp" srcset="/guides/pictures/saves-cemu-800.webp 800w, /guides/pictures/saves-cemu-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), 760px" width="1600" height="787" loading="lazy" alt="Omoio's screen for this step: From your own Cemu">
       </section>
       <section id="step-4">
-        <h2><span class="guide-number">4</span>From your own RPCS3</h2>
+        <h2><span class="guide-number">4</span>Start a game over</h2>
         <div class="guide-text">
-          <p>There is no button for this yet, so you copy the folder yourself.</p>
-          <ol>
-          <li>Start the game once in Omoio, then close it. Make a copy with <strong>Back up now</strong> first.</li>
-          <li>In your old RPCS3 folder, open <code>dev_hdd0\home\00000001\savedata</code>. Each folder there starts with a game's ID, such as BLES01234.</li>
-          <li>Press Win + R, paste this and press Enter:</li>
-          </ol>
-          <pre><code>%LOCALAPPDATA%\Omoio\rpcs3\dev_hdd0\home\00000001\savedata</code></pre>
-          <ol start="4">
-          <li>Copy the game's folder over.</li>
-          </ol>
-          <p>The ID has to match your game in Omoio. European and American copies have different IDs.</p>
+          <p>Close the game, open <strong>Saved games</strong> on its page and press <strong>Start over</strong>. Omoio copies the saves and then clears them, so the game begins as new. To go back, press <strong>Put it back</strong> on the newest copy.</p>
+          <p>Your Skylanders keep their levels and gold.</p>
         </div>
       </section>
     </article>
@@ -120,7 +117,7 @@
           <a class="guide-card" href="/guides/wii-u-mods">
             <img src="/guides/pictures/cover-mods-1600.webp" srcset="/guides/pictures/cover-mods-800.webp 800w, /guides/pictures/cover-mods-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
             <strong>Wii U: add your own mods</strong>
-            <span>Put a Cemu mod in the right folder and switch it on in Omoio. By Maske0926.</span>
+            <span>Drop a Cemu mod onto Omoio and switch it on. By Maske0926.</span>
           </a>
           <a class="guide-card" href="/guides/install">
             <img src="/guides/pictures/cover-install-1600.webp" srcset="/guides/pictures/cover-install-800.webp 800w, /guides/pictures/cover-install-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
