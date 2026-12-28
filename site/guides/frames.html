@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Play at 60 frames a second or more · Omoio</title>
+  <meta name="description" content="Which games can do it, and what can go wrong.">
+  <link rel="canonical" href="https://omoio.app/guides/frames">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#fbfcff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0f1c" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Omoio">
+  <meta property="og:url" content="https://omoio.app/guides/frames">
+  <meta property="og:title" content="Play at 60 frames a second or more">
+  <meta property="og:description" content="Which games can do it, and what can go wrong.">
+  <meta property="og:image" content="https://omoio.app/guides/pictures/cover-fps-1600.webp">
+  <meta property="og:image:width" content="1600">
+  <meta property="og:image:height" content="900">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css?v=8">
+  <script src="/site.js?v=6" defer></script>
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Omoio","item":"https://omoio.app/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://omoio.app/guides"},{"@type":"ListItem","position":3,"name":"Play at 60 frames a second or more","item":"https://omoio.app/guides/frames"}]}
+  </script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" aria-label="Omoio, home">
+      <svg viewBox="0 0 256 256" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+        <path d="M69,40 H54 A22,22 0 0 0 32,62 V194 A22,22 0 0 0 54,216 H69 Z"/>
+        <path d="M76.0,58.0 A26.0,26.0 0 0 1 102.0,32.0 L203.0,32.0 A25.0,25.0 0 0 1 228.0,57.0 L228.0,72.0 A10.0,10.0 0 0 1 218.0,82.0 L218.0,82.0 A10.0,10.0 0 0 0 208.0,92.0 L208.0,108.0 A10.0,10.0 0 0 0 218.0,118.0 L218.0,118.0 A10.0,10.0 0 0 1 228.0,128.0 L228.0,128.0 A10.0,10.0 0 0 1 218.0,138.0 L218.0,138.0 A10.0,10.0 0 0 0 208.0,148.0 L208.0,164.0 A10.0,10.0 0 0 0 218.0,174.0 L218.0,174.0 A10.0,10.0 0 0 1 228.0,184.0 L228.0,199.0 A25.0,25.0 0 0 1 203.0,224.0 L102.0,224.0 A26.0,26.0 0 0 1 76.0,198.0 L76.0,58.0 Z M112.0,105.9 A16.0,16.0 0 0 1 136.9,92.6 L170.0,114.7 A16.0,16.0 0 0 1 170.0,141.3 L136.9,163.4 A16.0,16.0 0 0 1 112.0,150.1 L112.0,105.9 Z"/>
+      </svg>
+      <span>Omoio</span>
+    </a>
+    <nav class="top-nav" aria-label="Main">
+      <a class="top-link" href="/skylanders#friend">Play with a friend</a>
+      <a class="top-link" href="/skylanders">Skylanders</a>
+      <a class="top-link" href="/guides">Guides</a>
+      <a class="top-link" href="/#questions">Questions</a>
+      <a class="top-link" href="https://discord.gg/ghnAm5CbdP">Discord</a>
+      <a class="top-link" href="https://github.com/Bertrram/omoio">GitHub<svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3"/><path d="M9.5 3.5h3v3"/><path d="m12.5 3.5-5 5"/></svg></a>
+      <a class="top-link" href="https://ko-fi.com/omoio">Support</a>
+    </nav>
+    <a class="pill small" href="https://github.com/Bertrram/omoio/releases/latest" data-download>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+      Download
+    </a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap guide-head">
+        <p class="guide-back"><a href="/guides">Guides</a></p>
+        <h1>Play at 60 frames a second or more</h1>
+        <div class="guide-text">
+          <p>Many old games run at 30 frames a second. Some of them can run at 60 or more in Omoio, so everything moves more smoothly. It takes a faster PC, and it can cause faults in the game.</p>
+        </div>
+      </div>
+    </section>
+
+    <article class="guide">
+      <section id="step-1">
+        <h2><span class="guide-number">1</span>See if your game can do it</h2>
+        <div class="guide-text">
+          <p><strong>Wii U:</strong> all six Skylanders games, and other games with a community pack for it. You can pick 60, 120, 144, 165 or 244. Spyro's Adventure and Giants start at 120.</p>
+          <p><strong>Wii:</strong> the five Skylanders games.</p>
+          <ul>
+          <li>Spyro's Adventure, Giants and Trap Team have 60 and 120.</li>
+          <li>SWAP Force and SuperChargers Racing have 60, 120, 144 and 240.</li>
+          <li>European discs that run at 50 have 50, 100, 120 and 200 instead.</li>
+          </ul>
+          <p><strong>PS3:</strong> the settings don't have this choice. Look under <strong>Community packs</strong> on the game's page, since some games have a patch for it there.</p>
+          <p>GameCube and 3DS games don't have it.</p>
+        </div>
+      </section>
+      <section id="step-2">
+        <h2><span class="guide-number">2</span>On Wii U, get the packs first</h2>
+        <div class="guide-text">
+          <p>Open the game's page, press <strong>Community packs</strong> and then <strong>Download packs</strong>. You only do it once. Without the packs, the choice in the next step isn't there.</p>
+          <p>Wii games don't need this.</p>
+        </div>
+      </section>
+      <section id="step-3">
+        <h2><span class="guide-number">3</span>Pick a rate</h2>
+        <div class="guide-text">
+          <p>Close the game and press <strong>Game settings</strong> on its page. Pick the lowest number at <strong>Frames a second</strong>, press <strong>Save</strong> and start the game.</p>
+          <p>Omoio writes there how much your screen can show. A higher number than that won't look any smoother.</p>
+        </div>
+        <img src="/guides/pictures/fps-setting-1600.webp" srcset="/guides/pictures/fps-setting-800.webp 800w, /guides/pictures/fps-setting-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), 760px" width="1600" height="714" loading="lazy" alt="Omoio's screen for this step: Pick a rate">
+      </section>
+      <section id="step-4">
+        <h2><span class="guide-number">4</span>See if your PC can keep up</h2>
+        <div class="guide-text">
+          <p>Open <strong>Settings</strong>, <strong>General</strong> and turn on <strong>Show frames per second</strong>. The next time you start a game, there is a small counter in the corner.</p>
+          <p>If it shows less than you picked, choose a lower rate, or set <strong>Picture</strong> to <strong>Original</strong> in the game's settings. That gives the graphics card less to draw.</p>
+          <p>On our PC, SWAP Force, Trap Team, SuperChargers and Imaginators on Wii U held 60 in 4K. Above that they ran at 60 to 120. Spyro's Adventure on Wii held 60, but was slow at 120. We haven't tried the other four on Wii, or Spyro's Adventure and Giants on Wii U.</p>
+        </div>
+        <img src="/guides/pictures/fps-counter-1600.webp" srcset="/guides/pictures/fps-counter-800.webp 800w, /guides/pictures/fps-counter-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), 760px" width="1600" height="279" loading="lazy" alt="Omoio's screen for this step: See if your PC can keep up">
+      </section>
+      <section id="step-5">
+        <h2><span class="guide-number">5</span>If something goes wrong in the game</h2>
+        <div class="guide-text">
+          <p>Set <strong>Frames a second</strong> back to <strong>Original</strong> and start the game again. In a Wii game, don't load a save state from before you changed it.</p>
+          <ul>
+          <li><strong>Imaginators on Wii U:</strong> you can't finish three parts above Original. They are the wrecking ball in Sky Fortress, target shooting in Golden Arcade and the water cannon near the end of Enchanted Elven Forest. You can turn it up again afterwards.</li>
+          <li><strong>SWAP Force on Wii U:</strong> it can have faults, most of all above 120. One player found the raft in Mudwater Hollow too fast.</li>
+          <li><strong>Other Skylanders games on Wii U:</strong> some things can move at the wrong speed, or glitch at high rates.</li>
+          </ul>
+          <p>If the game is slow at Original too, see <a href="/guides/crashes">A game crashes, freezes or runs slowly</a>.</p>
+        </div>
+      </section>
+    </article>
+
+    <section class="wrap guides" aria-labelledby="more-title">
+        <h2 id="more-title">More guides</h2>
+        <div class="guide-cards">
+          <a class="guide-card" href="/guides/crashes">
+            <img src="/guides/pictures/cover-slow-1600.webp" srcset="/guides/pictures/cover-slow-800.webp 800w, /guides/pictures/cover-slow-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
+            <strong>A game crashes, freezes or runs slowly</strong>
+            <span>The usual causes, the known faults, and how to send a report.</span>
+          </a>
+          <a class="guide-card" href="/guides/saves">
+            <img src="/guides/pictures/cover-saves-1600.webp" srcset="/guides/pictures/cover-saves-800.webp 800w, /guides/pictures/cover-saves-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
+            <strong>Back up your saves and move them</strong>
+            <span>Copies, going back to an older save, starting over, and moving from another PC or emulator.</span>
+          </a>
+          <a class="guide-card" href="/guides/wua">
+            <img src="/guides/pictures/cover-wua-1600.webp" srcset="/guides/pictures/cover-wua-800.webp 800w, /guides/pictures/cover-wua-1600.webp 1600w" sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1100px) 46vw, 440px" width="1600" height="900" loading="lazy" alt="">
+            <strong>Wii U: game, update and DLC in one file</strong>
+            <span>Pack them into one .wua with Cemu, and import that. By Maske0926.</span>
+          </a>
+        </div>
+        <p class="caption">Omoio doesn't come with the pictures of the figures. It reads them from your own copy of the game. Game covers are from <a href="https://rawg.io">RAWG</a>.</p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-columns">
+      <div>
+        <h2>Omoio</h2>
+        <a href="https://github.com/Bertrram/omoio/releases/latest" data-download>Download</a>
+        <a href="/#guide">Setup guide</a>
+        <a href="https://github.com/Bertrram/omoio/releases">Release notes</a>
+        <a href="/privacy">Privacy</a>
+      </div>
+      <div>
+        <h2>Community</h2>
+        <a href="https://discord.gg/ghnAm5CbdP">Discord</a>
+        <a href="https://www.youtube.com/@OmoioApp">YouTube</a>
+        <a href="https://www.tiktok.com/@omoioapp">TikTok</a>
+        <a href="https://www.instagram.com/omoioapp">Instagram</a>
+        <a href="https://ko-fi.com/omoio">Ko-fi</a>
+      </div>
+      <div>
+        <h2>Help</h2>
+        <a href="/guides">Guides</a>
+        <a href="/#questions">Questions</a>
+        <a href="/skylanders#friend">Play with a friend</a>
+        <a href="/skylanders">Play Skylanders on PC</a>
+        <a href="/#plan">The plan</a>
+        <a href="https://github.com/Bertrram/omoio/issues">Report a problem</a>
+        <a href="https://github.com/Bertrram/omoio">Source code</a>
+        <a href="mailto:hello@omoio.app">hello@omoio.app</a>
+      </div>
+    </div>
+    <p class="small">Omoio doesn't come with games. You bring dumps of games you own. RPCS3, Cemu, Dolphin and Azahar are separate projects, and the credit for the emulation is theirs. Omoio's build of Cemu mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. <a href="https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc">Its source</a> is under Cemu's licence, the MPL 2.0. Covers in the pictures and videos come from <a href="https://rawg.io">RAWG</a>. PlayStation, Wii U, Wii, GameCube, Nintendo 3DS, Skylanders, Disney Infinity and LEGO Dimensions are trademarks of their owners, and Omoio has no connection with Sony, Nintendo, Activision, Disney, the LEGO Group or Warner Bros.</p>
+  </footer>
+
+  <dialog id="thanks" class="thanks" aria-labelledby="thanks-title">
+    <img class="thanks-icon" src="/favicon.svg" width="56" height="56" alt="">
+    <h2 id="thanks-title">Thanks for downloading Omoio</h2>
+    <p>Your download is starting. The installer isn't signed yet, so Edge may hold it back: open the three dots beside it, then choose Keep, Show more and Keep anyway. When you open it and Windows warns you, click More info, then Run anyway.</p>
+    <p>Omoio is free and made by one person. If it saves you some setup, a tip helps keep it going.</p>
+    <div class="thanks-actions">
+      <a class="pill" href="https://ko-fi.com/omoio">Tip on Ko-fi</a>
+      <button class="pill quiet thanks-close" type="button">Close</button>
+    </div>
+  </dialog>
+</body>
+</html>
