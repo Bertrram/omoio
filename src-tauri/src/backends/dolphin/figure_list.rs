@@ -148,7 +148,10 @@ mod tests {
 
     #[test]
     fn the_numbers_are_those_of_the_dolphin_omoio_gets() {
-        assert_eq!(super::super::release::VERSION, "2609a", "check LISTED against the new release's list_skylanders");
+        // 2612, which Linux gets, has the same list_skylanders as 2609a
+        // (the two files compared on 28 December 2026).
+        let checked = if cfg!(windows) { "2609a" } else { "2612" };
+        assert_eq!(super::super::release::VERSION, checked, "check LISTED against the new release's list_skylanders");
     }
 
     #[test]

@@ -1156,8 +1156,10 @@ mod tests {
             .collect();
         assert!(folders.contains(&"BAT.bin".to_string()), "{folders:?}");
         assert_eq!(std::fs::read(dir.join("Backups").join("BAT.bin").join("101.bin")).unwrap(), b"old batman");
-        assert_eq!(std::fs::read(dir.join("Backups").join("Bat.bin").join("100.bin")).unwrap(), b"older");
-        assert_eq!(std::fs::read(dir.join("Backups").join("Bat.bin").join("101.bin")).unwrap(), b"old batman");
+        // Windows finds it by the old spelling too, Linux only by the new.
+        let kept = if cfg!(windows) { "Bat.bin" } else { "BAT.bin" };
+        assert_eq!(std::fs::read(dir.join("Backups").join(kept).join("100.bin")).unwrap(), b"older");
+        assert_eq!(std::fs::read(dir.join("Backups").join(kept).join("101.bin")).unwrap(), b"old batman");
         assert!(!dir.join("Backups").join("Batman.bin").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1309,6 +1311,7 @@ mod tests {
         assert_eq!(base.borrow()[0], "Stitch");
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_file_the_emulator_would_turn_down_is_known_before_anything_comes_off() {
         use std::os::windows::fs::OpenOptionsExt;

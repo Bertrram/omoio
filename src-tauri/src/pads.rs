@@ -19,6 +19,10 @@ use crate::core::pad_layout::{Pad, Player, INPUTS};
 use crate::core::pad_state::{PadState, Pushed};
 use crate::keyboard_pad::{self, Output};
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
+use gilrs::LinuxGamepadExt;
+#[cfg(target_os = "linux")]
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -45,8 +49,17 @@ pub fn xinput_slot(slot: usize) -> Pad {
 
 /// The four XInput slots, which a player can be given before anything is in
 /// them.
+#[cfg(any(windows, test))]
 pub fn xinput_slots() -> Vec<Pad> {
     (0..4).map(xinput_slot).collect()
+}
+
+/// What an unassigned player waits on when no controller is plugged in.
+pub fn spare_pads() -> Vec<Pad> {
+    #[cfg(windows)]
+    return xinput_slots();
+    #[cfg(target_os = "linux")]
+    (0..crate::core::pad_layout::PLAYERS).map(Pad::automatic).collect()
 }
 
 fn family_of(vendor: Option<u16>) -> &'static str {
@@ -61,6 +74,7 @@ fn family_of(vendor: Option<u16>) -> &'static str {
 /// The inputs held in one XInput state, by place. A stick counts once it is
 /// pushed about half way and a trigger once it is pulled a quarter, so a pad
 /// resting slightly off centre never records.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn decode(buttons: u16, left_trigger: u8, right_trigger: u8, sticks: [i16; 4]) -> Vec<&'static str> {
     const BUTTONS: [(u16, &str); 15] = [
         (0x0001, "Up"),
@@ -178,6 +192,7 @@ const NO_SLOT: usize = usize::MAX;
 /// given to a player or heard as this PC's own. Said before Omoio next looks
 /// at the pads, so before `controllers::before_launch`, and taken back once
 /// the pad is out.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn keep_apart(slot: Option<usize>) {
     APART.store(slot.unwrap_or(NO_SLOT), Ordering::SeqCst);
 }
@@ -689,6 +704,61 @@ fn sony_held(
     }
 }
 
+/// The keyval the key at a scan code types with no modifier held, in the
+/// keyboard layout the X server has now, 0 for none. An X keycode is the
+/// kernel's number for the key and 8 more.
+#[cfg(target_os = "linux")]
+pub fn keysym_at(scan: u16) -> u32 {
+    let Some(code) = evdev_of_scan(scan) else { return 0 };
+    let asked = || -> Option<u32> {
+        use x11rb::protocol::xproto::ConnectionExt;
+        static SERVER: OnceLock<Option<x11rb::rust_connection::RustConnection>> = OnceLock::new();
+        let connection = SERVER.get_or_init(|| x11rb::connect(None).ok().map(|(connection, _)| connection)).as_ref()?;
+        let keycode = u8::try_from(code + 8).ok()?;
+        let mapping = connection.get_keyboard_mapping(keycode, 1).ok()?.reply().ok()?;
+        mapping.keysyms.first().copied()
+    };
+    asked().unwrap_or(0)
+}
+
+/// The kernel's code for the key with a scan code as core/keys.rs keeps it.
+/// Without the 0xE0 the two numbers are the same.
+#[cfg(target_os = "linux")]
+fn evdev_of_scan(scan: u16) -> Option<u16> {
+    const EXTENDED: [(u16, u16); 17] = [
+        (0xE01C, 96), (0xE01D, 97), (0xE035, 98), (0xE038, 100), (0xE047, 102), (0xE048, 103), (0xE049, 104),
+        (0xE04B, 105), (0xE04D, 106), (0xE04F, 107), (0xE050, 108), (0xE051, 109), (0xE052, 110), (0xE053, 111),
+        (0xE05B, 125), (0xE05C, 126), (0xE05D, 127),
+    ];
+    if scan < 0x59 {
+        return Some(scan);
+    }
+    EXTENDED.iter().find(|(from, _)| *from == scan).map(|&(_, to)| to)
+}
+
+/// Whether an emulator's own HID driver may open a pad with these ids: one of
+/// its hidraw devices lets this user read and write it, as udev rules for
+/// game controllers allow. Without that SDL reads the pad through the
+/// kernel's input layer, and RPCS3's DualSense and DualShock 4 handlers
+/// don't find it at all.
+#[cfg(target_os = "linux")]
+pub fn hidraw_open(vendor: u16, product: u16) -> bool {
+    hidraw_in(Path::new("/sys/class/hidraw"), vendor, product, &|node| {
+        std::fs::OpenOptions::new().read(true).write(true).open(Path::new("/dev").join(node)).is_ok()
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn hidraw_in(nodes: &Path, vendor: u16, product: u16, may_open: &dyn Fn(&str) -> bool) -> bool {
+    // `HID_ID=0003:0000054C:00000CE6`, bus, vendor and product.
+    let wanted = format!(":{vendor:08X}:{product:08X}");
+    std::fs::read_dir(nodes).into_iter().flatten().flatten().any(|node| {
+        std::fs::read_to_string(node.path().join("device").join("uevent"))
+            .is_ok_and(|text| text.lines().any(|line| line.starts_with("HID_ID=") && line.ends_with(&wanted)))
+            && may_open(&node.file_name().to_string_lossy())
+    })
+}
+
 /// `None` until gilrs has had its first look.
 fn seen() -> &'static Mutex<Option<Vec<Seen>>> {
     static SEEN: OnceLock<Mutex<Option<Vec<Seen>>>> = OnceLock::new();
@@ -737,8 +807,9 @@ fn describe(
     let shown: Vec<&str> = shown.iter().map(|pad| pad.device.as_str()).collect();
     let apart = apart.map(|slot| format!("; the friend's is in slot {}", slot + 1)).unwrap_or_default();
     format!(
-        "Pads: {gilrs}; Sony pads over HID [{}]; Windows has [{}]; Omoio shows [{}]{apart}",
+        "Pads: {gilrs}; Sony pads over HID [{}]; {} has [{}]; Omoio shows [{}]{apart}",
         found.join(", "),
+        if cfg!(windows) { "Windows" } else { "the kernel" },
         others.join(", "),
         shown.join(", ")
     )
@@ -816,6 +887,9 @@ fn watch() {
                     Ok(gilrs) => gilrs.gamepads().map(|(_, pad)| pad).collect(),
                     Err(_) => Vec::new(),
                 };
+                #[cfg(target_os = "linux")]
+                let gamepads: Vec<gilrs::Gamepad> =
+                    gamepads.into_iter().filter(|pad| !crate::coop::xbox_pad::is_ours(pad.devpath())).collect();
                 let mut now = gamepads
                     .into_iter()
                     .map(|pad| {
@@ -939,7 +1013,8 @@ pub fn processes() -> Vec<(u32, String)> {
 /// Whether Steam is among the programs running. It can take a pad, or only
 /// its Xbox button, for its own use.
 pub fn has_steam(running: &[(u32, String)]) -> bool {
-    running.iter().any(|(_, name)| name.eq_ignore_ascii_case("steam.exe"))
+    let steam = if cfg!(windows) { "steam.exe" } else { "steam" };
+    running.iter().any(|(_, name)| name.eq_ignore_ascii_case(steam))
 }
 
 /// Says in Omoio's log when a game starts with Steam open, so a report of a
@@ -1000,6 +1075,17 @@ fn at_start(on: &[Pad], connected: &[Pad], given: &[&Pad], later: &[Pad]) -> Vec
 /// seblator, a pad plugged in with player 1 on the keyboard and mouse).
 pub fn plugged_since_start() -> bool {
     let at_start = AT_START.lock().unwrap().clone();
+    #[cfg(target_os = "linux")]
+    let mut at_start = at_start;
+    #[cfg(target_os = "linux")]
+    if crate::dsu::port(crate::dsu::LATE_SLOT).is_some() {
+        let given = GIVEN.lock().unwrap();
+        if let Some((_, rest)) = given.split_first().filter(|(first, _)| first.omoio_slot() == Some(crate::dsu::LATE_SLOT)) {
+            if let Some(pad) = seen().lock().unwrap().as_deref().and_then(|seen| late_pad(seen, rest)) {
+                at_start.push(pad.pad.device.clone());
+            }
+        }
+    }
     without_idle(&connected()).iter().any(|pad| !at_start.contains(&pad.device))
 }
 
@@ -1060,6 +1146,7 @@ fn shown(slots: &[usize], seen: &[Seen], apart: Option<usize>) -> Vec<Pad> {
 /// USB vendor and product id, the ones joy.cpl's older list shows. Asked
 /// only when Omoio has no pad to show, to tell "nothing is plugged in"
 /// from "something is, and Omoio can't read it".
+#[cfg(windows)]
 pub fn windows_lists() -> Vec<(u16, u16)> {
     let mut listed = joysticks();
     if apart().is_some() {
@@ -1072,9 +1159,15 @@ pub fn windows_lists() -> Vec<(u16, u16)> {
     listed
 }
 
+#[cfg(target_os = "linux")]
+pub fn windows_lists() -> Vec<(u16, u16)> {
+    joysticks()
+}
+
 /// Microsoft's Xbox 360 controller, which the pad plugged in for a friend
 /// says it is (`EmulationTargetXUSB`, ViGEmBus v1.22.0,
 /// `sys/XusbPdo.hpp`).
+#[cfg(any(windows, test))]
 const XBOX_360: u16 = 0x028E;
 
 #[cfg(windows)]
@@ -1106,9 +1199,30 @@ fn joysticks() -> Vec<(u16, u16)> {
     }
 }
 
-#[cfg(not(windows))]
+/// The joysticks the kernel has, whether or not Omoio may read them: those
+/// under /sys/class/input, by USB vendor and product id.
+#[cfg(target_os = "linux")]
 fn joysticks() -> Vec<(u16, u16)> {
-    Vec::new()
+    joysticks_in(Path::new("/sys/class/input"))
+}
+
+#[cfg(target_os = "linux")]
+fn joysticks_in(inputs: &Path) -> Vec<(u16, u16)> {
+    let number = |path: std::path::PathBuf| u16::from_str_radix(std::fs::read_to_string(path).ok()?.trim(), 16).ok();
+    let mut found: Vec<(String, (u16, u16))> = std::fs::read_dir(inputs)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("js"))
+        .filter(|entry| !crate::coop::xbox_pad::is_ours_in_sysfs(&entry.path()))
+        .map(|entry| {
+            let id = entry.path().join("device").join("id");
+            let ids = number(id.join("vendor")).zip(number(id.join("product"))).unwrap_or((0, 0));
+            (entry.file_name().to_string_lossy().into_owned(), ids)
+        })
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, ids)| ids).collect()
 }
 
 /// What is held on a pad right now, by place. `None` when it does not
@@ -1149,17 +1263,53 @@ pub fn state(player: &Player) -> Option<PadState> {
             let slot = (0..4).find(|&slot| xinput_slot(slot).device == *device)?;
             own_xinput_state(slot as u32)?
         }
-        "SDL" => match usb_ids(device)? {
-            (NINTENDO, PRO_CONTROLLER, nth) => crate::switch_pro::state(nth)?,
-            (vendor, product, nth) => {
-                let product = crate::sony_pad::reads(Some(vendor), Some(product))?;
-                let heard = crate::sony_pad::heard(product, nth).filter(|heard| heard.at.elapsed() < FRESH)?;
-                (heard.held, heard.pushed)
-            }
-        },
+        "SDL" => {
+            let own = heard_over_hid(device);
+            // Linux: any other pad, an Xbox one too, is heard by gilrs
+            // whatever window is in front.
+            #[cfg(target_os = "linux")]
+            let own = own.or_else(|| {
+                watch();
+                heard_by_gilrs(seen().lock().unwrap().as_deref()?, device)
+            });
+            own?
+        }
         _ => return None,
     };
     Some(through(player, &held, &pushed))
+}
+
+/// What Omoio reads over HID itself on the pad named `device`.
+fn heard_over_hid(device: &str) -> Option<(Vec<&'static str>, Pushed)> {
+    match usb_ids(device)? {
+        (NINTENDO, PRO_CONTROLLER, nth) => crate::switch_pro::state(nth),
+        (vendor, product, nth) => {
+            let product = crate::sony_pad::reads(Some(vendor), Some(product))?;
+            let heard = crate::sony_pad::heard(product, nth).filter(|heard| heard.at.elapsed() < FRESH)?;
+            Some((heard.held, heard.pushed))
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn heard_by_gilrs(seen: &[Seen], device: &str) -> Option<(Vec<&'static str>, Pushed)> {
+    let pad = seen.iter().find(|seen| seen.pad.device == device && !seen.hid_only)?;
+    Some((pad.held.clone(), pad.pushed))
+}
+
+/// The first eligible controller available to a player who started without one.
+#[cfg(target_os = "linux")]
+fn late_pad<'a>(seen: &'a [Seen], reserved: &[Pad]) -> Option<&'a Seen> {
+    seen.iter().find(|pad| {
+        !pad.hid_only && may_seat(pad, false) && !reserved.iter().any(|other| other.device == pad.pad.device)
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub fn late_state(player: &Player, reserved: &[Pad]) -> Option<PadState> {
+    let seen = seen().lock().unwrap();
+    let pad = late_pad(seen.as_deref()?, reserved)?;
+    Some(through(player, &pad.held, &pad.pushed))
 }
 
 /// `state` while a window of Omoio's is in front, where a pad only gilrs reads
@@ -1219,6 +1369,13 @@ fn through(player: &Player, held: &[&'static str], pushed: &Pushed) -> PadState 
 /// do (switch_pro.rs). A player with no controller, or on an Xbox pad that
 /// isn't plugged in yet, has nothing that stands in the way.
 pub fn can_pass(player: &Player) -> bool {
+    #[cfg(target_os = "linux")]
+    if player.pad.handler == "SDL" {
+        watch();
+        if seen().lock().unwrap().as_deref().and_then(|seen| heard_by_gilrs(seen, &player.pad.device)).is_some() {
+            return true;
+        }
+    }
     match player.pad.handler.as_str() {
         "SDL" => usb_ids(&player.pad.device).is_some_and(|(vendor, product, nth)| {
             if (vendor, product) == (NINTENDO, PRO_CONTROLLER) {
@@ -1437,7 +1594,8 @@ mod tests {
     #[test]
     fn steam_is_known_by_its_own_program() {
         let running = |names: &[&str]| names.iter().map(|name| (1, name.to_string())).collect::<Vec<_>>();
-        assert!(has_steam(&running(&["explorer.exe", "Steam.exe"])));
+        let steam = if cfg!(windows) { "Steam.exe" } else { "steam" };
+        assert!(has_steam(&running(&["explorer.exe", steam])));
         assert!(!has_steam(&running(&["explorer.exe", "steamwebhelper.exe"])));
         assert!(!has_steam(&[]));
     }
@@ -1663,6 +1821,59 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pads_hidraw_device_is_told_by_its_ids() {
+        let dir = std::env::temp_dir().join(format!("omoio-hidraw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("hidraw2/device")).unwrap();
+        std::fs::write(dir.join("hidraw2/device/uevent"), "DRIVER=playstation\nHID_ID=0003:0000054C:00000CE6\n").unwrap();
+        assert!(hidraw_in(&dir, SONY, 0x0CE6, &|node| node == "hidraw2"));
+        assert!(!hidraw_in(&dir, SONY, 0x09CC, &|_| true));
+        assert!(!hidraw_in(&dir, SONY, 0x0CE6, &|_| false), "no access");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_joystick_the_kernel_has_is_counted_even_unread() {
+        let dir = std::env::temp_dir().join(format!("omoio-joysticks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (entry, vendor, product) in [("js0", "054c", "0ce6"), ("event4", "046d", "c52b")] {
+            std::fs::create_dir_all(dir.join(entry).join("device/id")).unwrap();
+            std::fs::write(dir.join(entry).join("device/id/vendor"), format!("{vendor}\n")).unwrap();
+            std::fs::write(dir.join(entry).join("device/id/product"), format!("{product}\n")).unwrap();
+        }
+        std::fs::create_dir_all(dir.join("js1/device")).unwrap();
+        std::fs::write(dir.join("js1/device/phys"), "omoio/friend-pad\n").unwrap();
+        assert_eq!(joysticks_in(&dir), [(SONY, 0x0CE6)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pad_that_is_not_sonys_is_played_as_gilrs_hears_it() {
+        let mut xbox = gilrs_listed("Xbox 360 Controller", 0, MICROSOFT, XBOX_360);
+        xbox.held = vec!["South"];
+        let device = xbox.pad.device.clone();
+        let (held, _) = heard_by_gilrs(&[xbox], &device).unwrap();
+        assert_eq!(held, ["South"]);
+        assert!(heard_by_gilrs(&[], &device).is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_controller_that_comes_after_play_is_given_only_if_it_is_free() {
+        let xbox = gilrs_listed("Xbox 360 Controller", 0, MICROSOFT, XBOX_360);
+        let sony = gilrs_listed("PS5 Controller", 0, SONY, 0x0ce6);
+        let vjoy = gilrs_listed("vJoy", 0, VJOY, VJOY_PRODUCTS[0]);
+        let reserved = [xbox.pad.clone()];
+        assert!(late_pad(&[], &reserved).is_none());
+        let plugged = [xbox, vjoy, sony];
+        assert_eq!(late_pad(&plugged, &reserved).unwrap().pad, plugged[2].pad);
+        assert!(late_pad(&plugged[..2], &reserved).is_none());
+    }
+
     const DUALSENSE: (u16, u16) = (SONY, 0x0CE6);
     const PRO: (u16, u16) = (NINTENDO, PRO_CONTROLLER);
 
@@ -1758,13 +1969,15 @@ mod tests {
         let found = [crate::sony_pad::Found { product: 0x0CE6, bluetooth: true }];
         let others = [DUALSENSE, (NINTENDO, 0x2069)];
         let line = |apart| describe(&Err("no WGI".to_string()), &seen, &found, &others, &shown(&[0], &seen, apart), apart);
+        let system = if cfg!(windows) { "Windows" } else { "the kernel" };
+        let said = |text: &str| text.replace("Windows", system);
         assert_eq!(
             line(None),
-            "Pads: gilrs didn't start (no WGI); Sony pads over HID [054c:0ce6 Bluetooth]; Windows has [054c:0ce6, 057e:2069]; Omoio shows [XInput Pad #1, PS5 Controller 0]"
+            said("Pads: gilrs didn't start (no WGI); Sony pads over HID [054c:0ce6 Bluetooth]; Windows has [054c:0ce6, 057e:2069]; Omoio shows [XInput Pad #1, PS5 Controller 0]")
         );
         assert_eq!(
             line(Some(0)),
-            "Pads: gilrs didn't start (no WGI); Sony pads over HID [054c:0ce6 Bluetooth]; Windows has [054c:0ce6, 057e:2069]; Omoio shows [PS5 Controller 0]; the friend's is in slot 1"
+            said("Pads: gilrs didn't start (no WGI); Sony pads over HID [054c:0ce6 Bluetooth]; Windows has [054c:0ce6, 057e:2069]; Omoio shows [PS5 Controller 0]; the friend's is in slot 1")
         );
     }
 

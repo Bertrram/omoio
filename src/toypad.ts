@@ -25,6 +25,7 @@ import {
 import { lines } from "./components/icons";
 import { asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
 import { node, svg } from "./menu/dom";
+import { GAME, gameHint, openGame } from "./menu/game";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtons, skipHeld, VIEW, type Hint, type Move } from "./menu/input";
 import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/invite";
 import { notice, notify, problem, type Notice } from "./menu/notices";
@@ -35,6 +36,7 @@ import { columns, mostColumns } from "./menu/text";
 import { act, acting, inTurn } from "./menu/turns";
 import { openView, VIEW_WORDS } from "./menu/view";
 import { capital, t } from "./language";
+import { linux } from "./system";
 
 /// The LEGO Dimensions Toy Pad menu, drawn by Omoio over the running game in
 /// the window the portal menu uses, and used with the pad alone. The Toy Pad
@@ -850,7 +852,7 @@ function renderFoot(): HTMLElement {
   if (places[place]) hints.push(["North", t("Move")], ["West", t("Take off")]);
   if (deletable(entry)) hints.push(["Start", t("Rename")], [HOLD, t("Hold to delete")]);
   hints.push(...inviteHint(), [VIEW, VIEW_WORDS, () => press(VIEW)]);
-  hints.push(["East", t("Close")]);
+  hints.push(...gameHint(() => shown), ["East", t("Close")]);
   foot.append(hintRow(hints, true));
   return foot;
 }
@@ -863,9 +865,10 @@ function renderUnavailable(note: string) {
   const head = node("div", "portal-head");
   head.appendChild(node("div", "portal-title", "Toy Pad"));
   const foot = node("div", "portal-foot");
-  foot.appendChild(hintRow([["East", t("Close")]], true));
+  foot.appendChild(hintRow([...gameHint(() => shown), ["East", t("Close")]], true));
   panel.append(head, node("p", "portal-unavailable-note", note), foot);
   root.replaceChildren(panel);
+  attachAsk(root);
 }
 
 /// Draws the whole menu again, keeping where the list was scrolled so
@@ -888,6 +891,7 @@ function render() {
   paintLights();
   attachAsk(root);
   attachRename(root);
+  attachAsk(root);
   drawHold();
 }
 
@@ -1194,7 +1198,9 @@ function pressMoving(input: string) {
 }
 
 function press(input: string) {
-  // Over a game the menu isn't offered in, only closing does anything.
+  if (questionUp()) return pressAsk(input);
+  if (linux && input === GAME && !renaming()) return void openGame(() => shown);
+  // Over a game the menu isn't offered in, only that and closing do anything.
   if (unavailable) {
     if (input === "East") void closePortalMenu();
     return;
@@ -1317,7 +1323,7 @@ function maybePress(hold: { by: "pad" | "key" }): boolean {
   return hold.by === "pad" && Boolean(places[place]);
 }
 
-/// Held long enough: the tag goes to the Recycle Bin, from where it can be
+/// Held long enough: the tag goes to the Recycle Bin or Trash, from where it can be
 /// put back.
 async function finishHold() {
   if (!holding) return;
@@ -1328,7 +1334,13 @@ async function finishHold() {
       await deleteToyFigure(path);
       files = await toyFiles().catch(() => files);
       render();
-      notify({ kind: "done", title: t("{name} is in the Recycle Bin", { name: capital(the(name)) }), detail: t("Restore it from there to get it back. If yours is off, there is a copy in your figures folder, under Dimensions, Backups.") });
+      notify({
+        kind: "done",
+        title: linux ? t("{name} is in the Trash", { name: capital(the(name)) }) : t("{name} is in the Recycle Bin", { name: capital(the(name)) }),
+        detail: linux
+          ? t("Restore it from there to get it back. There is a copy in your figures folder too, under {folder}.", { folder: "Dimensions, Backups" })
+          : t("Restore it from there to get it back. If yours is off, there is a copy in your figures folder, under Dimensions, Backups."),
+      });
     } catch (err) {
       render();
       notify(problem(err, t("Couldn't delete that tag.")));
@@ -1396,6 +1408,7 @@ void onPortalMenu((state) => {
   else {
     shown = false;
     holding = null;
+    closeAsk();
     lifted = null;
     closeAsk();
     stopRename();

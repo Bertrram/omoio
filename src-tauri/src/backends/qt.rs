@@ -10,12 +10,18 @@
 //! the mouse. How this was proven is in docs/what-we-verified.md,
 //! "Skylanders".
 
+#[cfg(windows)]
 use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::core::{Interface, BOOL, BSTR};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+#[cfg(windows)]
 use windows::Win32::System::Variant::{VariantClear, VARIANT, VT_BSTR, VT_I4};
+#[cfg(windows)]
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCondition, IUIAutomationElement,
     IUIAutomationElementArray, IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
@@ -26,23 +32,37 @@ use windows::Win32::UI::Accessibility::{
     UIA_ValuePatternId,
     UIA_CONTROLTYPE_ID, UIA_PROPERTY_ID,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyW, MAPVK_VK_TO_VSC_EX, VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_SPACE, VK_UP,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
     PostMessageW, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GW_OWNER, SMTO_NORMAL,
     SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, WM_KEYDOWN, WM_KEYUP, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
+#[cfg(target_os = "linux")]
+use crate::keys::{VK_DOWN, VK_ESCAPE, VK_UP};
+#[cfg(target_os = "linux")]
+use crate::win_types::HWND;
+#[cfg(target_os = "linux")]
+#[path = "qt_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
 
 /// How long a window or a widget may take to show.
 pub const WAIT: Duration = Duration::from_secs(5);
 
+#[cfg(windows)]
 /// UI Automation for the thread that asks. Each thread starts COM for itself;
 /// one that already has it keeps the kind it has.
 pub struct Automation(IUIAutomation);
 
+#[cfg(windows)]
 impl Automation {
     pub fn new() -> Option<Self> {
         unsafe {
@@ -147,6 +167,7 @@ impl Automation {
     }
 }
 
+#[cfg(windows)]
 fn listed(found: windows::core::Result<IUIAutomationElementArray>) -> Vec<IUIAutomationElement> {
     let Ok(found) = found else {
         return Vec::new();
@@ -155,16 +176,19 @@ fn listed(found: windows::core::Result<IUIAutomationElementArray>) -> Vec<IUIAut
     (0..count).filter_map(|at| unsafe { found.GetElement(at) }.ok()).collect()
 }
 
+#[cfg(windows)]
 /// Whether a widget takes input, as a slot's name box, which shows a
 /// figure's name, does not.
 pub fn enabled(element: &IUIAutomationElement) -> bool {
     unsafe { element.CurrentIsEnabled() }.is_ok_and(|on| on.as_bool())
 }
 
+#[cfg(windows)]
 pub fn name(element: &IUIAutomationElement) -> String {
     unsafe { element.CurrentName() }.map(|name| name.to_string()).unwrap_or_default()
 }
 
+#[cfg(windows)]
 pub fn value(element: &IUIAutomationElement) -> String {
     unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
         .and_then(|pattern| unsafe { pattern.CurrentValue() })
@@ -172,6 +196,7 @@ pub fn value(element: &IUIAutomationElement) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(windows)]
 pub fn set_value(element: &IUIAutomationElement, text: &str) -> Option<()> {
     let text = BSTR::from(text);
     unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
@@ -179,6 +204,7 @@ pub fn set_value(element: &IUIAutomationElement, text: &str) -> Option<()> {
         .ok()
 }
 
+#[cfg(windows)]
 /// UI Automation's own press. For a Qt button it lands a tenth of a second
 /// late, but it leaves the keyboard where it is.
 pub fn invoke(element: &IUIAutomationElement) -> Option<()> {
@@ -187,6 +213,7 @@ pub fn invoke(element: &IUIAutomationElement) -> Option<()> {
         .ok()
 }
 
+#[cfg(windows)]
 /// Opens a menu, or a menu item that holds one.
 pub fn expand(element: &IUIAutomationElement) -> Option<()> {
     unsafe { element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) }
@@ -194,6 +221,7 @@ pub fn expand(element: &IUIAutomationElement) -> Option<()> {
         .ok()
 }
 
+#[cfg(windows)]
 /// Whether a radio button or a list item is the one picked.
 pub fn is_selected(element: &IUIAutomationElement) -> bool {
     unsafe { element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) }
@@ -201,6 +229,7 @@ pub fn is_selected(element: &IUIAutomationElement) -> bool {
         .is_ok_and(|selected| selected.as_bool())
 }
 
+#[cfg(windows)]
 /// The name of the row picked in a list, or nothing when none is.
 pub fn picked(list: &IUIAutomationElement) -> String {
     let rows = unsafe { list.GetCurrentPatternAs::<IUIAutomationSelectionPattern>(UIA_SelectionPatternId) }
@@ -208,6 +237,7 @@ pub fn picked(list: &IUIAutomationElement) -> String {
     listed(rows).first().map(name).unwrap_or_default()
 }
 
+#[cfg(windows)]
 /// Presses a button the way the keyboard does: focused, then the space bar
 /// sent to its window. Posted, so a press that opens a window waiting for an
 /// answer doesn't wait here.
@@ -217,6 +247,7 @@ pub fn press(button: &IUIAutomationElement, window: HWND) -> Option<()> {
     Some(())
 }
 
+#[cfg(windows)]
 /// A key going down and up in `window`, for whichever of its widgets has the
 /// keyboard.
 pub fn key(window: HWND, key: VIRTUAL_KEY) {
@@ -227,6 +258,7 @@ pub fn key(window: HWND, key: VIRTUAL_KEY) {
     }
 }
 
+#[cfg(windows)]
 /// The same key, sent rather than posted: Windows hands it to the window
 /// and returns once the window has dealt with it, however long its thread
 /// is busy first, or gives up after `limit` (SendMessageTimeoutW with
@@ -243,6 +275,7 @@ pub fn key_taken(window: HWND, key: VIRTUAL_KEY, limit: Duration) -> bool {
     })
 }
 
+#[cfg(windows)]
 /// A key message's lParam going down and coming up. Qt reads the scan code
 /// too, so it comes along as Windows gives it.
 fn key_words(key: VIRTUAL_KEY) -> (isize, isize) {
@@ -266,12 +299,14 @@ pub fn soon<T>(limit: Duration, mut ready: impl FnMut() -> Option<T>) -> Option<
     }
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn collect(window: HWND, list: LPARAM) -> BOOL {
     let list = unsafe { &mut *(list.0 as *mut Vec<HWND>) };
     list.push(window);
     BOOL(1)
 }
 
+#[cfg(windows)]
 /// The process's windows, shown or hidden, in the order Windows keeps them.
 pub fn all_windows(pid: u32) -> Vec<HWND> {
     let mut all: Vec<HWND> = Vec::new();
@@ -279,31 +314,37 @@ pub fn all_windows(pid: u32) -> Vec<HWND> {
     all.into_iter().filter(|&window| process_of(window) == pid).collect()
 }
 
+#[cfg(windows)]
 pub fn showing(pid: u32) -> Vec<HWND> {
     all_windows(pid).into_iter().filter(|&window| visible(window)).collect()
 }
 
+#[cfg(windows)]
 pub fn visible(window: HWND) -> bool {
     unsafe { IsWindowVisible(window) }.as_bool()
 }
 
+#[cfg(windows)]
 pub fn title(window: HWND) -> String {
     let mut buffer = [0u16; 256];
     let length = unsafe { GetWindowTextW(window, &mut buffer) };
     String::from_utf16_lossy(&buffer[..length.max(0) as usize])
 }
 
+#[cfg(windows)]
 pub fn class(window: HWND) -> String {
     let mut buffer = [0u16; 128];
     let length = unsafe { GetClassNameW(window, &mut buffer) };
     String::from_utf16_lossy(&buffer[..length.max(0) as usize])
 }
 
+#[cfg(windows)]
 /// Far off the screen, where it still works but nobody sees it.
 pub fn out_of_sight(window: HWND) {
     let _ = unsafe { SetWindowPos(window, None, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
 }
 
+#[cfg(windows)]
 /// Keeps a window that stays open out of sight for the whole game, such as
 /// Dolphin's figure manager, out of Alt+Tab and the taskbar too. Picked there,
 /// it took the front, nothing seemed to happen, and the game heard no pad until the next
@@ -326,15 +367,18 @@ pub fn out_of_the_switcher(window: HWND) {
     }
 }
 
+#[cfg(windows)]
 pub fn hide(window: HWND) {
     let _ = unsafe { ShowWindow(window, SW_HIDE) };
 }
 
+#[cfg(windows)]
 /// Waits until a window has closed, and says whether it did.
 pub fn gone(window: HWND) -> bool {
     soon(WAIT, || (!visible(window)).then_some(())).is_some()
 }
 
+#[cfg(windows)]
 /// The process's window titled `wanted`, put out of sight as soon as it
 /// shows. Looked for every millisecond, so it is gone before it can be seen.
 pub fn arrives(pid: u32, wanted: &str) -> Option<HWND> {
@@ -345,6 +389,7 @@ pub fn arrives(pid: u32, wanted: &str) -> Option<HWND> {
     })
 }
 
+#[cfg(windows)]
 /// As `arrives`, for a window that `owner` owns. A Qt widget that is a
 /// window of its own gets its parent's window as its transient parent
 /// (`QWidgetPrivate::create`, src/widgets/kernel/qwidget.cpp lines 1280 to
@@ -366,6 +411,7 @@ pub fn arrives_over(pid: u32, wanted: &str, owner: HWND) -> Option<HWND> {
     })
 }
 
+#[cfg(windows)]
 /// Qt's menus each open as a window of their own, over everything else.
 pub fn open_menus(pid: u32) -> Vec<HWND> {
     showing(pid).into_iter().filter(|&window| class(window).contains("Popup")).collect()
@@ -503,12 +549,14 @@ pub fn step_through<T: PartialEq + Clone>(window: HWND, typing: &IUIAutomationEl
     Some(Steps { seen, whole: true })
 }
 
+#[cfg(windows)]
 pub fn process_of(window: HWND) -> u32 {
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
     pid
 }
 
+#[cfg(windows)]
 /// Whether another of the process's windows owns this one, as it owns its
 /// dialogs. The game's window has no owner until it sits in Omoio's, which
 /// then owns it.
@@ -516,7 +564,7 @@ pub fn owned_by(pid: u32, window: HWND) -> bool {
     unsafe { GetWindow(window, GW_OWNER) }.is_ok_and(|owner| process_of(owner) == pid)
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use windows::core::w;

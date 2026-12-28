@@ -38,8 +38,7 @@ pub fn forget(note: &Path, place: &Path) {
 /// Deletes the folder, and forgets it once it is gone.
 pub fn remove(note: &Path, place: &Path) {
     let _ = std::fs::remove_dir_all(crate::archive::extended_length(place));
-    let drive_is_there = place.ancestors().last().is_some_and(Path::exists);
-    if drive_is_there && !place.exists() {
+    if !crate::core::types::drive_is_away(place) && !place.exists() {
         forget(note, place);
     }
 }
@@ -48,6 +47,26 @@ pub fn remove(note: &Path, place: &Path) {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_on_a_drive_that_is_out_stays_noted_until_the_drive_is_back() {
+        let dir = std::env::temp_dir().join(format!("omoio-leftovers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (note, there) = (dir.join("note.txt"), dir.join("there"));
+        std::fs::create_dir_all(&there).unwrap();
+        // Nothing is mounted under this name.
+        let away = PathBuf::from(format!("/media/omoio-test-{}/stick/copy", std::process::id()));
+        add(&note, &there);
+        add(&note, &away);
+        for place in noted(&note) {
+            remove(&note, &place);
+        }
+        assert_eq!(noted(&note), [away]);
+        assert!(!there.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
     #[test]
     fn a_folder_is_forgotten_only_once_it_is_gone() {
         let dir = std::env::temp_dir().join(format!("omoio-leftovers-{}", std::process::id()));

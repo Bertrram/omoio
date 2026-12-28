@@ -16,7 +16,7 @@ pub fn client() -> reqwest::Client {
         .read_timeout(QUIET)
         .build()
         // `Client::new` stops the program on the same failure.
-        .expect("Windows' network functions start")
+        .expect("the system's network functions start")
 }
 
 /// What `host` answers when asked for `what`, or why the player can't have

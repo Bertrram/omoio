@@ -136,6 +136,13 @@ enum Fault {
 }
 
 impl Server {
+    /// The server at `address`, reached with `builder`. For a server of one's
+    /// own, as the one meet/test/local.mjs starts, which `builder` has to
+    /// trust.
+    pub fn at(address: &str, builder: reqwest::ClientBuilder) -> Option<Server> {
+        Server::new(address, builder, TIMES)
+    }
+
     fn new(address: &str, builder: reqwest::ClientBuilder, times: Times) -> Option<Server> {
         let client = builder
             .https_only(true)
@@ -182,6 +189,7 @@ impl Server {
                 return Err(Fault::Time);
             }
             match timeout(left.min(each), self.once(body)).await {
+                Err(_) if left <= each => return Err(Fault::Time),
                 Ok(Err(Fault::Lost)) | Err(_) => {}
                 Ok(answer) => return answer,
             }

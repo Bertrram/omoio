@@ -70,6 +70,12 @@ use crate::core::pad_layout::{self, Pad, Player, PLAYERS};
 use crate::keyboard_pad;
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
+#[cfg(target_os = "linux")]
+use crate::keys::{
+    VIRTUAL_KEY, VK_DECIMAL, VK_DOWN, VK_LEFT, VK_LSHIFT, VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3,
+    VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9, VK_RIGHT, VK_RSHIFT, VK_UP,
+};
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, MapVirtualKeyExW, MAPVK_VSC_TO_VK_EX, VIRTUAL_KEY, VK_DECIMAL, VK_DOWN, VK_LEFT, VK_LSHIFT,
     VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8,
@@ -301,7 +307,7 @@ impl Keymap {
 
     fn number(&self, input: &str) -> Option<u64> {
         if let Some(arrow) = arrow_for(input) {
-            return Some(u64::from(arrow.0));
+            return Some(u64::from(key_number(arrow)));
         }
         self.0.iter().find(|(name, _)| *name == input).map(|&(_, number)| number)
     }
@@ -340,14 +346,33 @@ fn cemu_key(name: &str, scan: u16, layout: &dyn Fn(u16) -> u32) -> Option<u64> {
         "NumpadDecimal" => Some(VK_DECIMAL),
         _ => None,
     };
-    let code = fixed.map_or_else(|| layout(scan), |key| u32::from(key.0));
+    let code = fixed.map_or_else(|| layout(scan), key_number);
     (code != 0).then_some(u64::from(code))
 }
 
-/// The virtual-key code of a scan code in the keyboard layout Windows has
-/// now, 0 for none. An extended key's scan code carries 0xE0 in its high
-/// byte, as core/keys.rs keeps it, which `MAPVK_VSC_TO_VK_EX` reads
-/// ("MapVirtualKeyExW function", Microsoft Learn, read 20 October 2026).
+/// The number Cemu keeps for a key that is the same in every layout: the
+/// virtual-key code on Windows.
+#[cfg(windows)]
+fn key_number(key: VIRTUAL_KEY) -> u32 {
+    u32::from(key.0)
+}
+
+/// On Linux it is the GDK keyval, which wxWidgets on GTK gives as a key
+/// event's raw code and Cemu keeps as it comes (`CemuApp::FilterEvent`,
+/// gui/CemuApp.cpp, and `fix_raw_keycode`, gui/helpers/wxHelpers.cpp, which
+/// changes nothing outside Windows, Cemu v2.6). A GDK keyval is the X keysym.
+#[cfg(target_os = "linux")]
+fn key_number(key: VIRTUAL_KEY) -> u32 {
+    crate::keys::keysym(key).unwrap_or(0)
+}
+
+#[cfg(target_os = "linux")]
+fn layout_vk(scan: u16) -> u32 {
+    crate::pads::keysym_at(scan)
+}
+
+/// The same on Windows.
+#[cfg(windows)]
 fn layout_vk(scan: u16) -> u32 {
     unsafe { MapVirtualKeyExW(u32::from(scan), MAPVK_VSC_TO_VK_EX, Some(GetKeyboardLayout(0))) }
 }
@@ -663,12 +688,18 @@ pub fn missing_first_player(app: &AppHandle, players: &[Player], connected: &[Pa
 
 fn missing(players: &[Player], connected: &[Pad], usable: &dyn Fn(&Player) -> bool) -> Option<String> {
     let first = players.first()?;
-    if stand_in(players, connected, usable).first().is_some_and(usable) {
+    if first.pad.is_automatic() || stand_in(players, connected, usable).first().is_some_and(usable) {
         return None;
     }
     if first.pad.is_none() {
         return Some(
             "Player 1 has no controller, so the game won't answer anyone as player 1. Choose one for player 1 in Settings, under Controllers."
+                .to_string(),
+        );
+    }
+    if cfg!(target_os = "linux") && first.pad.handler == "XInput" {
+        return Some(
+            "Player 1 has no controller plugged in, so the game won't answer one plugged in after it starts. Plug in your controller first, or choose Keyboard and mouse for player 1 in Settings, under Controllers."
                 .to_string(),
         );
     }
@@ -782,7 +813,7 @@ fn profile_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// writes it here too, which lasts only until the next game starts and
 /// writes its own.
 pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(), String> {
-    if !super::install_dir(app)?.join("Cemu.exe").is_file() {
+    if !super::exe_path(app)?.is_file() {
         return Ok(());
     }
     friend::is_served(players)?;
@@ -1264,6 +1295,8 @@ mod tests {
     /// A DualSense on USB, as Windows reports it, for sdl.rs to find.
     fn dualsense_hid() -> sdl::HidPad {
         sdl::HidPad {
+            #[cfg(target_os = "linux")]
+            evdev: None,
             vendor: 0x054C,
             product: 0x0CE6,
             version: 0x0100,
@@ -1409,6 +1442,8 @@ mod tests {
             product_name: Some("Pro Controller".to_string()),
             bluetooth: true,
             sdl,
+            #[cfg(target_os = "linux")]
+            evdev: None,
         };
         vec![sdl::HidPad { bluetooth: true, sdl, ..dualsense_hid() }, pro]
     }
@@ -1471,6 +1506,8 @@ mod tests {
     #[test]
     fn a_switch_pad_gilrs_has_no_ids_for_keeps_its_buttons_by_letter() {
         let pro = sdl::HidPad {
+            #[cfg(target_os = "linux")]
+            evdev: None,
             vendor: 0x057E,
             product: 0x2009,
             version: 0x0210,
@@ -1582,20 +1619,42 @@ mod tests {
         assert_eq!(german_keys.number("KeyZ"), Some(u64::from(b'Y')));
         assert_eq!(german_keys.number("KeyW"), Some(u64::from(b'W')));
 
-        assert_eq!(cemu_key("ShiftLeft", 0x2A, &us), Some(160), "left Shift apart from right");
-        assert_eq!(cemu_key("ShiftRight", 0x36, &us), Some(161));
-        assert_eq!(cemu_key("Numpad8", 0x48, &us), Some(0x68), "as with Num Lock on, not the up arrow");
-        assert_eq!(cemu_key("NumpadDecimal", 0x53, &us), Some(0x6E));
-        assert_eq!(cemu_key("NumpadEnter", 0xE01C, &us), Some(0x0D), "the keypad's Enter is Enter");
+        #[cfg(windows)]
+        {
+            assert_eq!(cemu_key("ShiftLeft", 0x2A, &us), Some(160), "left Shift apart from right");
+            assert_eq!(cemu_key("ShiftRight", 0x36, &us), Some(161));
+            assert_eq!(cemu_key("Numpad8", 0x48, &us), Some(0x68), "as with Num Lock on, not the up arrow");
+            assert_eq!(cemu_key("NumpadDecimal", 0x53, &us), Some(0x6E));
+            assert_eq!(cemu_key("NumpadEnter", 0xE01C, &us), Some(0x0D), "the keypad's Enter is Enter");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(cemu_key("ShiftLeft", 0x2A, &us), Some(0xFFE1), "left Shift apart from right");
+            assert_eq!(cemu_key("ShiftRight", 0x36, &us), Some(0xFFE2));
+            assert_eq!(cemu_key("Numpad8", 0x48, &us), Some(0xFFB8), "the keypad's, not the up arrow");
+            assert_eq!(cemu_key("NumpadDecimal", 0x53, &us), Some(0xFFAE));
+        }
         assert_eq!(cemu_key("CapsLock", 0x3A, &us), None, "a key the layout has no code for");
         assert_eq!(us_keys.number("CapsLock"), None);
 
-        assert_eq!(us_keys.number("MouseMoveUp"), Some(0x26), "the mouse moving is the arrows");
-        assert_eq!(us_keys.number("MouseMoveLeft"), Some(0x25));
+        assert_eq!(us_keys.number("MouseMoveUp"), Some(if cfg!(windows) { 0x26 } else { 0xFF52 }), "the mouse moving is the arrows");
+        assert_eq!(us_keys.number("MouseMoveLeft"), Some(if cfg!(windows) { 0x25 } else { 0xFF51 }));
         assert_eq!(us_keys.number("MouseLeft"), None, "Cemu reads no mouse button");
         assert_eq!(us_keys.number("WheelUp"), None);
     }
 
+    /// Run under Xvfb, whose keyboard is a US one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_x_server_gives_the_keyvals_cemu_keeps() {
+        assert_eq!(layout_vk(0x39), 0x20, "Space");
+        assert_eq!(layout_vk(0x1E), 0x61, "the A key, as typed with no Shift");
+        assert_eq!(layout_vk(0x2A), 0xFFE1, "left Shift");
+        assert_eq!(layout_vk(0xE048), 0xFF52, "the up arrow, an extended key");
+        assert_eq!(layout_vk(0xE01C), 0xFF8D, "the keypad's Enter is its own on Linux");
+    }
+
+    #[cfg(windows)]
     #[test]
     fn windows_gives_the_codes_cemu_keeps() {
         // The same on every keyboard layout.
@@ -1607,10 +1666,13 @@ mod tests {
 
     #[test]
     fn a_keyboard_player_one_is_cemus_keyboard_as_the_gamepad() {
+        // The keys that are the same in every layout.
+        let [shift, left, up, right, down] =
+            [VK_LSHIFT, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN].map(|key| key_number(key) as u32);
         let entries: String = [
-            (1, b'E'), (2, b' '), (3, b'K'), (4, b'J'), (5, b'Q'), (6, b'R'), (7, b'F'), (8, b'G'), (9, 0x0D),
-            (10, 0x08), (11, b'1'), (12, b'3'), (13, b'4'), (14, b'2'), (15, 160), (16, b'C'), (17, b'W'), (18, b'S'),
-            (19, b'A'), (20, b'D'), (21, 0x26), (22, 0x28), (23, 0x25), (24, 0x27),
+            (1, u32::from(b'E')), (2, u32::from(b' ')), (3, u32::from(b'K')), (4, u32::from(b'J')), (5, u32::from(b'Q')), (6, u32::from(b'R')), (7, u32::from(b'F')), (8, u32::from(b'G')), (9, 0x0D),
+            (10, 0x08), (11, u32::from(b'1')), (12, u32::from(b'3')), (13, u32::from(b'4')), (14, u32::from(b'2')), (15, shift), (16, u32::from(b'C')), (17, u32::from(b'W')), (18, u32::from(b'S')),
+            (19, u32::from(b'A')), (20, u32::from(b'D')), (21, up), (22, down), (23, left), (24, right),
         ]
         .iter()
         .map(|(mapping, button)| {
@@ -1663,7 +1725,7 @@ mod tests {
         assert!(pro.contains(&entry(14, u64::from(b'A'))), "d-pad left: {pro}");
         assert!(pro.contains(&entry(15, u64::from(b'D'))), "d-pad right: {pro}");
         assert!(pro.contains(&entry(18, u64::from(b'W'))), "stick up: {pro}");
-        assert!(pro.contains(&entry(22, 0x26)), "right stick up on the up arrow: {pro}");
+        assert!(pro.contains(&entry(22, u64::from(key_number(VK_UP)))), "right stick up on the up arrow: {pro}");
         assert!(!pro.contains(&format!("<button>{}</button>", b'1')), "1 to 4 have no button here: {pro}");
         let gamepad = std::fs::read_to_string(dir.join(kept_as(0, Kind::GamePad))).unwrap();
         assert!(gamepad.contains(&entry(11, u64::from(b'1'))), "as the GamePad the d-pad is 1 to 4: {gamepad}");
@@ -1847,7 +1909,7 @@ mod tests {
     #[test]
     fn only_a_profile_cemu_would_load_for_that_player_keeps_the_friend_out() {
         let install = scratch("taken");
-        let (own, shipped) = (install.join("portable").join("gameProfiles"), install.join("gameProfiles").join("default"));
+        let (own, shipped) = (install.join("portable").join("gameProfiles"), super::super::shipped_profiles(&install).join("default"));
         let pads = install.join("portable").join("controllerProfiles");
         for dir in [&own, &shipped, &pads] {
             std::fs::create_dir_all(dir).unwrap();

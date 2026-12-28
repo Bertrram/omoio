@@ -19,6 +19,7 @@ import { capFace } from "./padArt";
 import * as friend from "../coop/session";
 import { buttonLine, friendName, INVITE, lineWords, sessionLine, turnWords } from "../coop/words";
 import { store } from "../state";
+import { linux } from "../system";
 import { t } from "../language";
 
 /// The button over a game whose toy's menu works, by the toy, and what it
@@ -41,14 +42,14 @@ export function renderPlayingBar(playing: Playing): HTMLElement {
     <span class="playing-dot"></span>
     <span class="playing-name" data-tauri-drag-region></span>
     <span class="playing-time" data-tauri-drag-region></span>
-    <span class="playing-note" role="status"></span>
+    <span class="playing-note" role="status" data-tauri-drag-region></span>
     <div class="playing-actions">
       <button class="btn playing-turn gone" id="friend-turn"><span class="long"></span><span class="short" aria-hidden="true"></span></button>
       <button class="btn playing-friend gone" id="friend-card"><span class="friend-dot"></span><span></span></button>
       <button class="btn gone" id="open-portal" title="${t("Insert or Tab on the keyboard opens and closes it too.")}">
         ${icon("toy-brick")}<span class="playing-menu"></span><span class="cap" id="portal-pad"></span><span class="cap">${t("Insert")}</span>
       </button>
-      <button class="btn" id="to-big-picture" aria-label="${t("Big Picture")}" title="${t("Big Picture, with the game still running. View and Menu together on the pad do the same.")}">${icon("tv")}<span class="wide-only">${t("Big Picture")}</span></button>
+      <button class="btn" id="to-big-picture" aria-label="${t("Big Picture")}" title="${t("Big Picture, with the game still running. View and Menu together on the pad do the same.")}${linux ? " " + t("The game sees that press; Game in the portal menu does this without.") : ""}">${icon("tv")}<span class="wide-only">${t("Big Picture")}</span></button>
       <button class="btn" id="toggle-fullscreen"><span></span><span class="cap">F11</span></button>
       <button class="btn danger" id="stop-game">${t("Stop")}</button>
     </div>

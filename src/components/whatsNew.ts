@@ -5,14 +5,19 @@ import { startWaits } from "../starts";
 import { store } from "../state";
 import { icon } from "./icons";
 import { openSheet } from "./sheet";
+import { linux } from "../system";
 import news from "../whats-new.json";
 
 /// What the running version of Omoio brought. The words ship with it, so
 /// someone who downloaded it by hand reads them too.
-export const WHATS_NEW = { title: t("New in Omoio {version}", { version: news.version }), lines: news.lines.map(said) };
+// Nothing to someone on Linux: a line about Windows, and the faster Cemu,
+// which is built for Windows alone.
+const forThisSystem = (lines: string[]) => (linux ? lines.filter((line) => !/Windows|faster Cemu/.test(line)) : lines).map(said);
+
+export const WHATS_NEW = { title: t("New in Omoio {version}", { version: news.version }), lines: forThisSystem(news.lines) };
 
 /// The version before, for someone who went past it.
-export const NEW_BEFORE = { title: t("New in {version}", { version: news.earlier.version }), lines: news.earlier.lines.map(said) };
+export const NEW_BEFORE = { title: t("New in {version}", { version: news.earlier.version }), lines: forThisSystem(news.earlier.lines) };
 
 const RELEASES = "https://github.com/Bertrram/omoio/releases";
 

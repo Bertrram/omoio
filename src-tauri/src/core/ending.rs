@@ -62,6 +62,10 @@ const CPP_EXCEPTION: u32 = 0xE06D_7363;
 /// PowerShell's Stop-Process, the 1 that taskkill leaves (both measured on
 /// this PC, 4 November 2026), and any small number a program returns.
 pub fn is_exception(code: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    if signal_of(code).is_some_and(|signal| CRASH_SIGNALS.iter().any(|(named, ..)| *named == signal)) {
+        return true;
+    }
     ((code & 0xE000_0000) == 0xC000_0000 && code != CONTROL_C_EXIT && code != HUNG_CLOSED)
         || WARNING_EXCEPTIONS.contains(&code)
         || code == CPP_EXCEPTION
@@ -74,7 +78,73 @@ pub fn is_exception(code: u32) -> bool {
 /// (`HUNG_CLOSED`). Any other end, a program closing itself or being ended
 /// from outside, leaves Windows nothing to report.
 pub fn windows_reports(code: u32) -> bool {
+    // On Linux the journal may hold a word about a crash, and about a
+    // process the kernel killed for want of memory.
+    #[cfg(target_os = "linux")]
+    if signal_of(code) == Some(SIGKILL) {
+        return true;
+    }
     is_exception(code) || code == HUNG_CLOSED
+}
+
+// ---------------------------------------------------------------------------
+// Linux
+// ---------------------------------------------------------------------------
+
+/// A process a signal ended has no exit code on Linux. process_watch gives
+/// 128 and the signal's number, as a shell does, and this is that number.
+/// The numbers are x86_64's (signal(7)).
+#[cfg(target_os = "linux")]
+fn signal_of(code: u32) -> Option<u32> {
+    code.checked_sub(128).filter(|signal| (1..=64).contains(signal))
+}
+
+#[cfg(target_os = "linux")]
+const SIGKILL: u32 = 9;
+
+/// The signals a program dies of by its own fault, the number, its name and
+/// what it means.
+#[cfg(target_os = "linux")]
+const CRASH_SIGNALS: [(u32, &str, &str); 7] = [
+    (4, "SIGILL", "an illegal instruction: the processor met an instruction it doesn't have"),
+    (5, "SIGTRAP", "a breakpoint: it stopped on a check built into it"),
+    (6, "SIGABRT", "an abort: it stopped itself on a fatal error, as a failed check does"),
+    (7, "SIGBUS", "a bus error: part of a file couldn't be read back from its disk, as when a drive goes away"),
+    (8, "SIGFPE", "an arithmetic fault, such as a division by zero"),
+    (11, "SIGSEGV", "a segmentation fault: it used memory it had no right to"),
+    (31, "SIGSYS", "a bad system call: it asked for something the system refuses it"),
+];
+
+/// What the journal says, as event_log_linux.rs writes it: a core dump of
+/// the process, its end by the out-of-memory killer, or trouble of the
+/// graphics driver's.
+pub const COREDUMP: &str = "systemd-coredump";
+pub const OUT_OF_MEMORY: &str = "Out-of-memory killer";
+pub const GRAPHICS_DRIVER: &str = "Linux graphics driver";
+
+#[cfg(target_os = "linux")]
+fn linux_exit_note(emulator: &str, code: u32, by_signal: Option<bool>) -> String {
+    let what = match signal_of(code).filter(|_| by_signal != Some(false)) {
+        Some(signal) => {
+            let (name, words) = match CRASH_SIGNALS.iter().find(|(named, ..)| *named == signal) {
+                Some((_, name, words)) => (name.to_string(), *words),
+                None => match signal {
+                    1 => ("SIGHUP".into(), "as when the session it ran in closed"),
+                    2 => ("SIGINT".into(), "as Ctrl+C sends"),
+                    SIGKILL => (
+                        "SIGKILL".into(),
+                        "what Linux's out-of-memory killer sends when memory runs out, and what a system monitor's Kill sends",
+                    ),
+                    15 => ("SIGTERM".into(), "a request to close, as a system monitor or a shutdown sends"),
+                    other => (format!("signal {other}"), "which Omoio has no words for"),
+                },
+            };
+            return format!("Omoio's note: {emulator} was ended by {name}, {words}.");
+        }
+        None if code == 0 => "the code a program gives when it ends on its own",
+        None => "a code of its own",
+    };
+    format!("Omoio's note: {emulator} ended with exit code {code}, {what}.")
 }
 
 /// Plain words for the exception codes an emulator is likely to end with,
@@ -141,6 +211,10 @@ fn code_text(code: u32) -> String {
 
 /// Omoio's note of how the emulator's process ended, for the kept log.
 pub fn exit_note(emulator: &str, code: u32) -> String {
+    #[cfg(target_os = "linux")]
+    if code < 256 {
+        return linux_exit_note(emulator, code, None);
+    }
     let what = if is_exception(code) {
         NAMED
             .iter()
@@ -414,6 +488,11 @@ fn hex(value: Option<&str>) -> Option<u64> {
 /// field (its message, read on this PC, 4 November 2026), so it can't be
 /// matched to a process and is left out.
 pub fn is_about(event: &WinEvent, pid: u32, created: u64) -> bool {
+    // The journal's entries name the process by its id alone, and only those
+    // written since it started are read.
+    if event.provider == COREDUMP || event.provider == OUT_OF_MEMORY {
+        return event.field("ProcessId").and_then(|id| id.parse().ok()) == Some(pid);
+    }
     let (id_field, start_field) = match (event.provider.as_str(), event.id) {
         (APPLICATION_ERROR, CRASH_EVENT) => ("ProcessId", "ProcessCreationTime"),
         (APPLICATION_HANG, HANG_EVENT) => ("ProcessId", "StartTime"),
@@ -426,11 +505,12 @@ pub fn is_about(event: &WinEvent, pid: u32, created: u64) -> bool {
 /// DISPLAY_SAYS), so they are taken by their time alone, as a fact about the
 /// machine during the game, and never make a crash on their own.
 pub fn is_display_event(event: &WinEvent) -> bool {
-    event.provider == DISPLAY && DISPLAY_EVENTS.contains(&event.id)
+    (event.provider == DISPLAY && DISPLAY_EVENTS.contains(&event.id)) || event.provider == GRAPHICS_DRIVER
 }
 
 fn is_crash_event(event: &WinEvent) -> bool {
-    event.provider == APPLICATION_ERROR && event.id == CRASH_EVENT
+    (event.provider == APPLICATION_ERROR && event.id == CRASH_EVENT) || event.provider == COREDUMP
+        || event.provider == OUT_OF_MEMORY
 }
 
 fn is_hang_event(event: &WinEvent) -> bool {
@@ -491,6 +571,16 @@ const NOTED_FIELDS: &[&str] = &[
 /// display event its sentence. Only `NOTED_FIELDS` are kept when the event
 /// has them, empty fields are left out, and a path is cut to its file name.
 pub fn event_note(event: &WinEvent) -> String {
+    if [COREDUMP, OUT_OF_MEMORY, GRAPHICS_DRIVER].contains(&event.provider.as_str()) {
+        let said = event.data.iter().filter(|(_, value)| !value.is_empty());
+        let said: Vec<_> = said.map(|(name, value)| format!("{name}={}", file_name(value))).collect();
+        return format!(
+            "Omoio's note: the system's journal has an entry ({}) at {}: {}",
+            event.provider,
+            readable_time(&event.time),
+            said.join(", ")
+        );
+    }
     let display = DISPLAY_SAYS
         .iter()
         .find(|(id, _)| event.provider == DISPLAY && *id == event.id);
@@ -997,6 +1087,9 @@ pub struct Evidence {
     pub stopped_by_us: bool,
     /// The emulator's exit code, when Omoio read one.
     pub exit_code: Option<u32>,
+    /// On Linux, whether `exit_code` came from a signal (`Some(true)`) or a
+    /// normal exit status (`Some(false)`). `None` when not known.
+    pub by_signal: Option<bool>,
     /// What `log_crash` found in the emulator's own log.
     pub crash_line: Option<String>,
     /// Windows' events for this session: those `is_about` matched to the
@@ -1022,7 +1115,7 @@ pub fn decide(evidence: &Evidence) -> Ending {
         Ending::Refused
     } else if evidence.stopped_by_us {
         Ending::Stopped
-    } else if evidence.exit_code.is_some_and(is_exception)
+    } else if (evidence.by_signal != Some(false) && evidence.exit_code.is_some_and(is_exception))
         || evidence.crash_line.is_some()
         || evidence.events.iter().any(is_crash_event)
     {
@@ -1040,7 +1133,20 @@ pub fn notes(emulator: &str, evidence: &Evidence) -> Vec<String> {
         return Vec::new();
     }
     let mut notes = vec![match evidence.exit_code {
-        Some(code) => exit_note(emulator, code),
+        Some(code) => {
+            #[cfg(target_os = "linux")]
+            {
+                if code < 256 {
+                    linux_exit_note(emulator, code, evidence.by_signal)
+                } else {
+                    exit_note(emulator, code)
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                exit_note(emulator, code)
+            }
+        }
         None => format!("Omoio's note: Omoio couldn't read {emulator}'s exit code."),
     }];
     notes.extend(evidence.events.iter().map(event_note));
@@ -1056,8 +1162,10 @@ fn crash_words(console: Console, emulator: &str, evidence: &Evidence) -> String 
             Console::WiiU => format!("{emulator} caught a crash and closed."),
             Console::Wii | Console::GameCube | Console::N3ds => format!("{emulator}'s log shows a crash."),
         }
+    } else if evidence.events.iter().any(|event| event.provider == OUT_OF_MEMORY) {
+        format!("The computer ran out of memory and {emulator} was stopped.")
     } else if evidence.events.iter().any(is_crash_event) {
-        format!("Windows reported that {emulator} crashed.")
+        format!("{} reported that {emulator} crashed.", crate::system::NAME)
     } else {
         format!("{emulator} ended unexpectedly.")
     }
@@ -1097,30 +1205,40 @@ pub fn summary(console: Console, emulator: &str, ending: Ending, evidence: &Evid
     } else if crashlog {
         said.push(format!("{emulator} caught a crash."));
     } else if evidence.events.iter().any(is_hang_event) {
-        said.push(format!("Windows reported that {emulator} stopped responding and was closed."));
+        said.push(format!("{} reported that {emulator} stopped responding and was closed.", crate::system::NAME));
     }
+    // An emulator logs errors all through a game that plays well, so they are
+    // counted only for one that crashed. The lines are kept either way.
+    let crashed = ending == Ending::Crashed;
     if console == Console::WiiU {
         // The crashlog's own lines are its problems, and "no crash" beside a
         // crash Windows reported would read as if the two disagreed.
-        if !crashlog && ending != Ending::Crashed {
+        if !crashlog && !crashed {
             said.push(format!("{emulator}'s log shows no crash."));
         }
-        if !crashlog && !problems.is_empty() {
+        if !crashlog && crashed && !problems.is_empty() {
             said.push(errors_logged(console, problems.len()));
         }
     } else if problems.is_empty() {
         said.push(format!("{emulator} logged no errors."));
-    } else {
+    } else if crashed {
         said.push(errors_logged(console, problems.len()));
+    } else if said.is_empty() {
+        said.push(format!("{emulator} didn't crash."));
     }
     if evidence.events.iter().any(is_display_event) {
-        said.push("Windows reported a display driver problem during the game.".to_string());
+        said.push(format!("{} reported a display driver problem during the game.", crate::system::NAME));
     }
     said.join(" ")
 }
 
 #[cfg(test)]
 mod tests {
+    /// The summaries name the system they are told on.
+    fn words(said: &str) -> String {
+        said.replace("Windows", crate::system::NAME)
+    }
+
     use super::*;
 
     #[test]
@@ -1210,6 +1328,59 @@ mod tests {
 
     // ---- exit codes -------------------------------------------------------
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_signal_of_a_programs_own_fault_is_a_crash_and_one_sent_to_it_is_not() {
+        // SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGSEGV and SIGSYS.
+        for signal in [4, 5, 6, 7, 8, 11, 31] {
+            assert!(is_exception(128 + signal), "{signal}");
+            assert!(windows_reports(128 + signal), "{signal}");
+        }
+        for code in [0, 1, 3, 127, 128, 129, 130, 137, 143] {
+            assert!(!is_exception(code), "{code}");
+        }
+        assert!(windows_reports(137), "the kernel may have killed it for want of memory");
+        assert!(!windows_reports(143));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn says_which_signal_ended_an_emulator_in_plain_words() {
+        assert_eq!(
+            exit_note("Cemu", 139),
+            "Omoio's note: Cemu was ended by SIGSEGV, a segmentation fault: it used memory it had no right to."
+        );
+        assert!(exit_note("RPCS3", 134).contains("SIGABRT, an abort"));
+        assert!(exit_note("Azahar", 132).contains("SIGILL, an illegal instruction"));
+        assert!(exit_note("Dolphin", 137).contains("SIGKILL, what Linux's out-of-memory killer sends"));
+        assert!(exit_note("Dolphin", 143).contains("SIGTERM"));
+        assert!(exit_note("Dolphin", 0).contains("exit code 0, the code a program gives when it ends on its own"));
+        assert!(exit_note("Dolphin", 42).contains("exit code 42, a code of its own"));
+        for code in (0..=200).chain([255]) {
+            let note = exit_note("Cemu", code);
+            assert!(note.ends_with('.') && !note.ends_with(".."), "{note}");
+            assert!(!note.contains("Windows") && !note.contains("Task Manager"), "{note}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_the_kernel_killed_for_memory_is_said_so() {
+        let xml = "<Event><System><Provider Name='Out-of-memory killer'/><EventID>2</EventID>\
+            <TimeCreated SystemTime='2026-12-27T10:00:00.000Z'/><Channel>journal</Channel></System>\
+            <EventData><Data Name='ProcessId'>4242</Data></EventData></Event>";
+        let event = parse_event(xml).unwrap();
+        assert!(is_about(&event, 4242, 0) && !is_about(&event, 4243, 0));
+        let evidence = Evidence { exit_code: Some(137), events: vec![event], ..Evidence::default() };
+        assert_eq!(decide(&evidence), Ending::Crashed);
+        assert_eq!(
+            summary(Console::WiiU, "Cemu", Ending::Crashed, &evidence, &[]),
+            "The computer ran out of memory and Cemu was stopped."
+        );
+        let note = &notes("Cemu", &evidence)[1];
+        assert!(note.contains("Out-of-memory killer") && note.contains("ProcessId=4242"), "{note}");
+    }
+
     #[test]
     fn exception_codes_are_crashes_and_other_endings_are_not() {
         for code in [0xC000_0005, 0xC000_0409, 0xC000_00FD, 0xC000_0374, 0x8000_0003, 0xE06D_7363, 0xC000_0135] {
@@ -1230,6 +1401,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn notes_an_exception_in_plain_words() {
         assert_eq!(
@@ -1240,6 +1412,7 @@ mod tests {
         assert!(exit_note("Dolphin", 0xC000_0123).contains("0xC0000123, an exception code Omoio has no name for."));
     }
 
+    #[cfg(windows)]
     #[test]
     fn notes_an_ending_from_outside_without_calling_it_a_crash() {
         let note = exit_note("Cemu", 1);
@@ -1250,6 +1423,7 @@ mod tests {
         assert!(exit_note("Dolphin", 42).contains("exit code 42, a code of its own"));
     }
 
+    #[cfg(windows)]
     #[test]
     fn notes_read_plainly() {
         let codes = NAMED.iter().map(|(code, _)| *code).chain([0, 1, 3, 259, 42, 0xFFFF_FFFF, 0xC000_013A]);
@@ -1703,6 +1877,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
     #[test]
     fn task_manager_a_hang_and_a_driver_reset_are_closed_normally() {
         assert_eq!(decide(&Evidence { exit_code: Some(1), ..Default::default() }), Ending::Closed);
+        assert_eq!(
+            decide(&Evidence { exit_code: Some(139), by_signal: Some(false), ..Default::default() }),
+            Ending::Closed,
+            "a normal exit(139) is not SIGSEGV"
+        );
         assert_eq!(decide(&Evidence { exit_code: Some(0xFFFF_FFFF), ..Default::default() }), Ending::Closed);
         let hang = Evidence { exit_code: Some(1), events: vec![parse_event(APP_HANG).unwrap()], ..Default::default() };
         assert_eq!(decide(&hang), Ending::Closed);
@@ -1739,16 +1918,16 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
         assert_eq!(summary_of(Console::WiiU, "Cemu", &crashlog, &lines), "Cemu caught a crash and closed.");
 
         let reported = Evidence { exit_code: Some(0xC000_0409), events: vec![crash_event()], ..Default::default() };
-        assert_eq!(summary_of(Console::WiiU, "Cemu", &reported, &[]), "Windows reported that Cemu crashed.");
+        assert_eq!(summary_of(Console::WiiU, "Cemu", &reported, &[]), words("Windows reported that Cemu crashed."));
         let trouble = vec!["[20:31:39.880] Unrecoverable error in Vulkan renderer".to_string(), "[20:31:39.880] Msg: x".to_string()];
-        assert_eq!(summary_of(Console::WiiU, "Cemu", &reported, &trouble), "Windows reported that Cemu crashed. 2 problems logged.");
+        assert_eq!(summary_of(Console::WiiU, "Cemu", &reported, &trouble), words("Windows reported that Cemu crashed. 2 problems logged."));
 
         let exception = Evidence { exit_code: Some(0xC000_0374), ..Default::default() };
         assert_eq!(summary_of(Console::WiiU, "Cemu", &exception, &[]), "Cemu ended unexpectedly.");
 
         let closed = Evidence { exit_code: Some(0), ..Default::default() };
         assert_eq!(summary_of(Console::WiiU, "Cemu", &closed, &[]), "Cemu's log shows no crash.");
-        assert_eq!(summary_of(Console::WiiU, "Cemu", &closed, &trouble), "Cemu's log shows no crash. 2 problems logged.");
+        assert_eq!(summary_of(Console::WiiU, "Cemu", &closed, &trouble), "Cemu's log shows no crash.");
 
         // Stopped by the player while Cemu was stuck after its crashlog.
         let stopped = Evidence { stopped_by_us: true, crash_line: Some("Crashlog for Cemu c170da5".into()), ..Default::default() };
@@ -1759,7 +1938,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
     fn rpcs3_and_dolphin_summaries_count_errors_as_the_page_did() {
         let closed = Evidence { exit_code: Some(0), ..Default::default() };
         assert_eq!(summary_of(Console::Ps3, "RPCS3", &closed, &[]), "RPCS3 logged no errors.");
-        assert_eq!(summary_of(Console::Ps3, "RPCS3", &closed, &["·E a".to_string()]), "1 error logged.");
+        assert_eq!(summary_of(Console::Ps3, "RPCS3", &closed, &["·E a".to_string()]), "RPCS3 didn't crash.", "noise isn't a problem");
         assert_eq!(summary_of(Console::Wii, "Dolphin", &closed, &[]), "Dolphin logged no errors.");
 
         let fatal = Evidence { exit_code: Some(0xC000_0409), crash_line: Some("·F 0:00:01.0 RSX: it fell over".into()), ..Default::default() };
@@ -1769,7 +1948,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
         let reported = Evidence { exit_code: Some(0xC000_0005), events: vec![crash_event()], ..Default::default() };
         assert_eq!(
             summary_of(Console::GameCube, "Dolphin", &reported, &[]),
-            "Windows reported that Dolphin crashed. Dolphin logged no errors."
+            words("Windows reported that Dolphin crashed. Dolphin logged no errors.")
         );
         let exception = Evidence { exit_code: Some(0xC000_0005), ..Default::default() };
         assert_eq!(summary_of(Console::Wii, "Dolphin", &exception, &three), "Dolphin ended unexpectedly. 3 problems logged.");
@@ -1780,12 +1959,12 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
         let hang = Evidence { exit_code: Some(1), events: vec![parse_event(APP_HANG).unwrap()], ..Default::default() };
         assert_eq!(
             summary_of(Console::WiiU, "Cemu", &hang, &[]),
-            "Windows reported that Cemu stopped responding and was closed. Cemu's log shows no crash."
+            words("Windows reported that Cemu stopped responding and was closed. Cemu's log shows no crash.")
         );
         let reset = Evidence { exit_code: Some(0xC000_0409), events: vec![crash_event(), parse_event(DISPLAY_RESET).unwrap()], ..Default::default() };
         assert_eq!(
             summary_of(Console::WiiU, "Cemu", &reset, &[]),
-            "Windows reported that Cemu crashed. Windows reported a display driver problem during the game."
+            words("Windows reported that Cemu crashed. Windows reported a display driver problem during the game.")
         );
     }
 
@@ -1811,5 +1990,21 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
                 assert!(!said.contains('\u{2014}') && !said.contains('!'), "{said}");
             }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn normal_exit_139_is_not_called_sigsegv_in_notes() {
+        let normal = Evidence { exit_code: Some(139), by_signal: Some(false), ..Default::default() };
+        assert_eq!(decide(&normal), Ending::Closed);
+        let kept = notes("Dolphin", &normal);
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].contains("exit code 139"), "{}", kept[0]);
+        assert!(!kept[0].contains("SIGSEGV"), "{}", kept[0]);
+
+        let signalled = Evidence { exit_code: Some(139), by_signal: Some(true), ..Default::default() };
+        assert_eq!(decide(&signalled), Ending::Crashed);
+        let kept = notes("Dolphin", &signalled);
+        assert!(kept[0].contains("SIGSEGV"), "{}", kept[0]);
     }
 }

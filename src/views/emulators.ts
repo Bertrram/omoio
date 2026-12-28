@@ -34,6 +34,7 @@ import mgbaIcon from "../icons/emulators/mgba.png";
 import vita3kIcon from "../icons/emulators/vita3k.svg";
 import azaharIcon from "../icons/emulators/azahar.svg";
 import melondsIcon from "../icons/emulators/melonds.svg";
+import { dialogExtensions } from "../system";
 import { plural, said, t } from "../language";
 
 type Emulator = {
@@ -172,7 +173,7 @@ async function cemuRows({ official, chosen, faster }: EmulatorVersion): Promise<
         multiple: false,
         directory: false,
         title: t("Choose your keys file"),
-        filters: [{ name: t("Keys file"), extensions: ["txt", "key", "keys"] }],
+        filters: [{ name: t("Keys file"), extensions: dialogExtensions(["txt", "key", "keys"]) }],
       });
       if (typeof picked !== "string") return;
       try {

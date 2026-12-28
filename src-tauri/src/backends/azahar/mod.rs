@@ -14,6 +14,7 @@ pub(crate) mod old;
 pub mod release;
 pub mod saves;
 pub mod settings;
+#[cfg_attr(target_os = "linux", path = "window_linux.rs")]
 pub mod window;
 
 pub use install::install;
@@ -264,10 +265,17 @@ impl super::EmulatorBackend for Azahar {
     }
 
     fn old_copies(&self, app: &AppHandle) -> Vec<super::OldCopy> {
+        if cfg!(target_os = "linux") {
+            return Vec::new();
+        }
         old::copies(app)
     }
 
     fn old_copy(&self, app: &AppHandle, picked: &Path) -> Option<Result<super::OldCopy, String>> {
+        // Only Cemu's old folders are read on Linux so far (cemu/old.rs).
+        if cfg!(target_os = "linux") {
+            return None;
+        }
         old::picked(picked, app.path().data_dir().ok().as_deref())
     }
 
@@ -328,7 +336,7 @@ impl super::EmulatorBackend for Azahar {
         if !game.path.exists() {
             return Err("This game isn't where it was. Reconnect the drive it's on.".to_string());
         }
-        let child = std::process::Command::new(&exe)
+        let child = install::command(&install::install_dir(app)?)
             .env("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "0")
             .arg("-f")
             .arg(&game.path)

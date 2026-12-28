@@ -14,20 +14,42 @@
 /// The release's tag, which is its name.
 pub const VERSION: &str = "2127.1.1";
 
+#[cfg(windows)]
 pub const DOWNLOAD: &str =
     "https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar-windows-mxe-2127.1.1.zip";
 
+/// Azahar's one Linux build, an AppImage, whose SHA-256 was checked against
+/// the file on 27 December 2026.
+#[cfg(target_os = "linux")]
+pub const DOWNLOAD: &str = "https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar.AppImage";
+
 /// The file's name, which is what it is saved as while it downloads.
+#[cfg(windows)]
 pub const FILE: &str = "azahar-windows-mxe-2127.1.1.zip";
+#[cfg(target_os = "linux")]
+pub const FILE: &str = "azahar.AppImage";
 
 /// SHA-256 of `DOWNLOAD`, as hex. 94,281,880 bytes.
+#[cfg(windows)]
 pub const SHA256: &str = "1801ed086a66bc7150b372eda2586ad70c111349f71a84ab1e1ef0e8ed1b3294";
+#[cfg(target_os = "linux")]
+pub const SHA256: &str = "0338235f2391744ec4ce11b624e5d4b1ff59b344175f91d5e7d7c2c65fd59641";
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::versions::is_newer_release;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_linux_download_is_the_release() {
+        assert!(DOWNLOAD.ends_with(&format!("/releases/download/{VERSION}/{FILE}")));
+        assert_eq!(FILE, "azahar.AppImage");
+        assert_eq!(SHA256.len(), 64);
+        assert!(SHA256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn the_download_is_the_release() {
         assert_eq!(FILE, format!("azahar-windows-mxe-{VERSION}.zip"));

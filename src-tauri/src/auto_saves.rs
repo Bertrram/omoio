@@ -221,7 +221,7 @@ fn settle(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &str, taken:
         Taken::Skipped(why) => {
             not_taken.insert(title_id.to_string(), why);
         }
-        Taken::RoomUnknown => log("Windows didn't say how much room the drive has"),
+        Taken::RoomUnknown => log(&format!("{} didn't say how much room the drive has", crate::system::NAME)),
         Taken::Changed => log(&format!("they changed while they were copied, after {} had closed", backend.name())),
         Taken::Failed(why) => log(&why),
     }

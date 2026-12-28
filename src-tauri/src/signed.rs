@@ -4,12 +4,37 @@
 //! (pad_driver.rs) are installed this way. Omoio starts itself with permission
 //! through here too, to change a portal's driver (real_portal.rs).
 
+#[cfg(windows)]
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(windows)]
 use windows::core::{w, HRESULT, HSTRING, PCWSTR};
+#[cfg(windows)]
 use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE, HWND, WAIT_OBJECT_0};
+
+/// Linux has no Authenticode and nothing of Omoio's to install this way, so
+/// no file is ever taken for its maker's there, and nothing is run.
+#[cfg(target_os = "linux")]
+pub fn write_held(_: &Path, _: &[u8], _: &str) -> Result<std::fs::File, Refused> {
+    Err(Refused::NotTheirs)
+}
+
+#[cfg(target_os = "linux")]
+pub struct Running;
+
+#[cfg(target_os = "linux")]
+impl Running {
+    pub fn ended(&self, _: Duration) -> Option<u32> {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn run_elevated(_: &Path, _: &str, _: Option<isize>) -> Result<Running, NotStarted> {
+    Err(NotStarted::Failed("nothing is installed this way on Linux".to_string()))
+}
 
 /// Why a file wasn't kept to be run.
 #[derive(Debug, PartialEq, Eq)]
@@ -61,6 +86,7 @@ pub fn new_folder() -> std::io::Result<PathBuf> {
     Ok(folder)
 }
 
+#[cfg(windows)]
 /// Writes the installer and gives it back held, if it is as `organisation`
 /// signed it. Any program of the user's can write to the temporary folder,
 /// and this one is about to be given administrator rights, so it is held from
@@ -79,6 +105,7 @@ pub fn write_held(installer: &Path, bytes: &[u8], organisation: &str) -> Result<
     Ok(held)
 }
 
+#[cfg(windows)]
 /// Opens a file so others can read and run it and nothing more.
 pub fn hold(file: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
@@ -86,6 +113,7 @@ pub fn hold(file: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(file)
 }
 
+#[cfg(windows)]
 /// Whether Windows finds the file unchanged since it was signed, trusts who
 /// signed it, and that is `organisation`, spelled as in the certificate.
 fn signed_by(path: &Path, held: &std::fs::File, organisation: &str) -> bool {
@@ -141,9 +169,11 @@ fn signed_by(path: &Path, held: &std::fs::File, organisation: &str) -> bool {
     }
 }
 
+#[cfg(windows)]
 /// An installer that was started.
 pub struct Running(OwnedHandle);
 
+#[cfg(windows)]
 impl Running {
     /// The code it ended with, waiting this long for it at most. `None` when
     /// it is still open.
@@ -160,6 +190,7 @@ impl Running {
     }
 }
 
+#[cfg(windows)]
 /// Starts the installer as administrator, its own windows showing. Windows
 /// asks the user first, and this waits for the answer. `over` is the window
 /// the question belongs to: without one Windows may leave it blinking in the
@@ -214,6 +245,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_a_file_as_its_maker_signed_it_is_kept() {
         const MICROSOFT: &str = "Microsoft Corporation";

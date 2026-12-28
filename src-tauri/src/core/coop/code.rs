@@ -157,7 +157,7 @@ pub enum Unreadable {
 /// A new invite's secret, from Windows' own generator.
 pub fn secret() -> Result<[u8; 16], String> {
     let mut secret = [0; 16];
-    getrandom::fill(&mut secret).map_err(|_| "Windows couldn't make a random number.".to_string())?;
+    getrandom::fill(&mut secret).map_err(|_| format!("{} couldn't make a random number.", if cfg!(windows) { "Windows" } else { "Linux" }))?;
     Ok(secret)
 }
 

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.omoio.desktop</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Omoio</name>
+  <summary>A game library that sets up and runs console emulators</summary>
+  <description>
+    <p>Omoio keeps your own game dumps in one library and sets up and runs them through RPCS3, Cemu, Dolphin and Azahar.</p>
+    <p>This is a community port of Omoio to Linux. It is not an official Omoio release.</p>
+  </description>
+  <launchable type="desktop-id">Omoio.desktop</launchable>
+  <url type="homepage">https://github.com/Bertrram/omoio</url>
+  <categories>
+    <category>Game</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.6.0" date="2026-12-28"/>
+    <release version="0.5.2" date="2026-12-27"/>
+  </releases>
+</component>

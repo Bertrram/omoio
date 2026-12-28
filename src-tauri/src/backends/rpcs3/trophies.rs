@@ -71,9 +71,9 @@ fn sets(update: &Path, game: &Path) -> Vec<Set> {
             found.push(set);
         }
     };
-    for folder in [update.join("TROPDIR"), game.join("PS3_GAME").join("TROPDIR"), game.join("TROPDIR")] {
+    for folder in [crate::core::files::any_case(update, "TROPDIR"), crate::core::files::any_case(game, "PS3_GAME/TROPDIR"), crate::core::files::any_case(game, "TROPDIR")] {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let file = entry.path().join("TROPHY.TRP");
+            let file = crate::core::files::any_case(&entry.path(), "TROPHY.TRP");
             if file.is_file() {
                 add(Set { id: entry.file_name().to_string_lossy().into_owned(), file: Some(file), at: 0 });
             }

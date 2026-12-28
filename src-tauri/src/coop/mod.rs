@@ -19,6 +19,7 @@
 pub mod away;
 pub mod capture;
 pub mod commands;
+#[cfg_attr(target_os = "linux", path = "encode_linux.rs")]
 pub mod encode;
 mod friend;
 pub mod heard;
@@ -27,12 +28,17 @@ mod lender;
 pub mod meeting;
 pub mod path;
 pub mod peer;
+/// The friend's end of the connection where the webview has no WebRTC.
+#[cfg(target_os = "linux")]
+#[path = "receiver_linux.rs"]
+pub mod receiver;
 pub mod relay;
 #[cfg(debug_assertions)]
 mod scripted;
 pub mod sound;
 mod strip;
 pub mod visitors;
+#[cfg_attr(target_os = "linux", path = "xbox_pad_linux.rs")]
 pub mod xbox_pad;
 
 use crate::backends::friend::WayIn;
@@ -73,14 +79,29 @@ impl Trouble {
     /// What the player is told, with what to do about it.
     pub fn says(self) -> &'static str {
         match self {
+            #[cfg(windows)]
             Trouble::NoEncoder => {
                 "This PC couldn't turn the game's picture into video. Update the graphics driver, then try again."
             }
+            #[cfg(target_os = "linux")]
+            Trouble::NoEncoder => {
+                "This PC couldn't turn the game's picture into video. Start the game again. If that doesn't help, Omoio's log on the Logs page says why."
+            }
+            #[cfg(windows)]
             Trouble::EncoderBusy => {
                 "The graphics card's video encoder is taken. Stop any recording or streaming, then try again."
             }
+            #[cfg(target_os = "linux")]
+            Trouble::EncoderBusy => {
+                "The video encoder is busy. Start the game again."
+            }
+            #[cfg(windows)]
             Trouble::NoCapture => {
                 "Windows didn't let Omoio take the game's picture, so your friend can't see it. Start the game again. If that doesn't help, Omoio's log on the Logs page says why."
+            }
+            #[cfg(target_os = "linux")]
+            Trouble::NoCapture => {
+                "Omoio couldn't take the game's picture, so your friend can't see it. Start the game again. If that doesn't help, Omoio's log on the Logs page says why."
             }
             Trouble::NotTheGame => "Omoio didn't find the game's window. Start the game again.",
             Trouble::GameClosed => "The game has closed.",
@@ -170,6 +191,16 @@ fn hold<T: ?Sized>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Microseconds on this PC's performance counter, which the pictures are
 /// stamped with too.
+#[cfg(target_os = "linux")]
+fn clock_us() -> u64 {
+    let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: fills in the struct handed over.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut at) };
+    at.tv_sec as u64 * 1_000_000 + at.tv_nsec as u64 / 1_000
+}
+
+/// The same on Windows.
+#[cfg(windows)]
 fn clock_us() -> u64 {
     use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
     let (mut count, mut a_second) = (0, 0);
@@ -420,6 +451,17 @@ fn publish(app: &AppHandle, number: u64, state: &CoopState) {
         let mut kept = hold(&coop.state);
         if kept.0 > number || kept.1 == *state {
             return;
+        }
+        // What a report of a session that failed is read by: never a code, a
+        // key, an address or a name.
+        let was = &kept.1;
+        if (was.side, was.step) != (state.side, state.step) || was.problem.is_some() != state.problem.is_some() {
+            crate::omoio_log::line(&format!(
+                "co-op: {:?} {:?}{}",
+                state.side,
+                state.step,
+                state.problem.as_ref().map_or(String::new(), |problem| format!(", with a problem (offers {:?})", problem.can))
+            ));
         }
         *kept = (number, state.clone());
     }
@@ -755,12 +797,17 @@ pub fn put_away(app: &AppHandle) {
         on.game(Now::NotOn);
         on.seat.take()
     };
+    // On Linux serving starts during preparation, even for a game played
+    // alone.
+    #[cfg(target_os = "linux")]
+    crate::dsu::stop();
     if let Some(seat) = seat {
         // Out before the host's players go back, one of whom may have been
         // waiting on its slot.
         drop(seat);
         // Served from before the friend was in the emulator's files, so it is
         // stopped even when `put_back` has nothing to do.
+        #[cfg(windows)]
         crate::dsu::stop();
         if let Err(err) = crate::controllers::put_back(app) {
             crate::omoio_log::line(&format!("The players from before a friend joined aren't back: {err}"));
@@ -917,6 +964,8 @@ pub fn visit_menu(app: &AppHandle) {
 
 /// The friend's window has gone. Closing it is how a player leaves too.
 pub fn visit_closed(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    receiver::close();
     if !friend::left_by_window() {
         return;
     }

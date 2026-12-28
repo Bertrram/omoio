@@ -32,8 +32,12 @@ use crate::backends::rpcs3::overlay;
 use crate::session::Session;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use crate::win_types::RECT;
+#[cfg(windows)]
+use windows::Win32::Foundation::{HWND, POINT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::ClientToScreen;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{ClipCursor, GetClientRect, IsWindowVisible};
 
 /// How often the front is looked at. Short, so a switch away frees the
@@ -71,7 +75,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                 return;
             }
             let window = session.shown().filter(|&(_, shown)| shown == pid).map(|(game, _)| game);
-            if !window.is_some_and(|game| unsafe { IsWindowVisible(HWND(game as *mut _)) }.as_bool()) {
+            if !window.is_some_and(visible) {
                 held_by_emulator = false;
             }
             let game = window
@@ -90,7 +94,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                     // Again at every look: the window moves and changes size
                     // when Omoio's window does, and Windows itself may have
                     // let the cursor go.
-                    holding = unsafe { ClipCursor(Some(&rest.unwrap_or(rect))) }.is_ok();
+                    holding = keep_inside(rest.unwrap_or(rect));
                     let since = *in_front_since.get_or_insert_with(Instant::now);
                     if !held_by_emulator && since.elapsed() >= SETTLED {
                         held_by_emulator = backend.is_none_or(|backend| backend.hold_mouse(game_window));
@@ -108,8 +112,50 @@ pub fn watch(app: AppHandle, pid: u32) {
     });
 }
 
+#[cfg(windows)]
+fn visible(window: isize) -> bool {
+    unsafe { IsWindowVisible(HWND(window as *mut _)) }.as_bool()
+}
+
+#[cfg(windows)]
+fn keep_inside(rect: RECT) -> bool {
+    unsafe { ClipCursor(Some(&rect)) }.is_ok()
+}
+
+#[cfg(windows)]
 fn let_go() {
     let _ = unsafe { ClipCursor(None) };
+}
+
+#[cfg(target_os = "linux")]
+fn visible(window: isize) -> bool {
+    crate::x11::visible(window)
+}
+
+/// The barriers that hold the pointer now.
+#[cfg(target_os = "linux")]
+static HELD: std::sync::Mutex<Option<crate::x11::Confined>> = std::sync::Mutex::new(None);
+
+#[cfg(target_os = "linux")]
+fn keep_inside(rect: RECT) -> bool {
+    let mut held = HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let outside = crate::x11::pointer()
+        .is_some_and(|at| !(rect.left..rect.right).contains(&at.x) || !(rect.top..rect.bottom).contains(&at.y));
+    if outside || held.as_ref().map(|held| held.to) != Some(rect) {
+        // Down before the new ones go up, so the pointer can be taken there.
+        *held = None;
+        *held = crate::x11::confine_pointer(rect);
+    }
+    held.is_some()
+}
+
+/// Also run as Omoio fails, so it never waits. The X server takes the
+/// barriers down by itself once Omoio has gone.
+#[cfg(target_os = "linux")]
+fn let_go() {
+    if let Ok(mut held) = HELD.try_lock() {
+        *held = None;
+    }
 }
 
 /// Lets the cursor go if Omoio fails. A release build ends at once when it
@@ -124,6 +170,7 @@ pub fn let_go_if_omoio_fails() {
     }));
 }
 
+#[cfg(windows)]
 /// The inside of a window, without its frame, on the screen.
 fn inside(window: isize) -> Option<RECT> {
     let window = HWND(window as *mut _);
@@ -140,4 +187,9 @@ fn inside(window: isize) -> Option<RECT> {
         right: corner.x + width,
         bottom: corner.y + height,
     })
+}
+
+#[cfg(target_os = "linux")]
+fn inside(window: isize) -> Option<RECT> {
+    crate::x11::geometry(window).filter(|rect| rect.right > rect.left && rect.bottom > rect.top)
 }

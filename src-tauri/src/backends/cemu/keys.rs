@@ -176,7 +176,7 @@ pub fn count(app: &AppHandle) -> usize {
 /// Adds the keys in the user's file to Cemu's, leaving those already there.
 /// Returns how many were new.
 pub fn add(app: &AppHandle, from: &Path) -> Result<usize, String> {
-    if !super::install_dir(app)?.join("Cemu.exe").is_file() {
+    if !super::exe_path(app)?.is_file() {
         return Err("Install Cemu first, then add your keys.".to_string());
     }
     let bytes = std::fs::read(from).map_err(|_| "Couldn't read that file.".to_string())?;

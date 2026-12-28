@@ -23,24 +23,46 @@ pub fn install_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 pub fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(install_dir(app)?.join("azahar.exe"))
+    Ok(program(&install_dir(app)?))
+}
+
+/// Where the program of the Azahar in `dir` is.
+pub(crate) fn program(dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        dir.join("azahar.exe")
+    } else {
+        // The process that runs: AppRun hands over to it (appimage.rs).
+        dir.join("app").join("usr").join("bin").join("azahar")
+    }
 }
 
 /// Where Azahar keeps its settings, saves and logs. A folder named `user`
 /// beside azahar.exe has it keep them there rather than in %APPDATA%, where
 /// the user may already have an Azahar of their own (`SetUserPath` in
-/// src/common/file_util.cpp, Azahar 2127.1.1, read 22 December 2026).
+/// src/common/file_util.cpp, Azahar 2127.1.1, read 22 December 2026). On
+/// Linux it is the `user` folder in the folder Azahar is started in, which is
+/// Omoio's for it (the same function, its `FileUtil::GetCurrentDir` branch).
 pub fn user_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(install_dir(app)?.join("user"))
 }
 
 pub fn detect_version(app: &AppHandle) -> Option<String> {
     let dir = install_dir(app).ok()?;
-    if !dir.join("azahar.exe").is_file() {
+    if !program(&dir).is_file() {
         return None;
     }
-    let version = std::fs::read_to_string(dir.join(VERSION_FILE)).ok()?;
+    let version = std::fs::read_to_string(version_file(&dir)).ok()?;
     Some(version.trim().to_string()).filter(|version| !version.is_empty())
+}
+
+/// On Linux the version lies in the unpacked program, so the two change
+/// together.
+fn version_file(dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        dir.join(VERSION_FILE)
+    } else {
+        dir.join("app").join(VERSION_FILE)
+    }
 }
 
 fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
@@ -52,6 +74,15 @@ fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
             total,
         },
     );
+}
+
+/// Azahar as installed in `dir`, ready for arguments. It keeps its data in
+/// the `user` folder of the one it is started in, which is `dir`, and the
+/// caches of what it loads go there too.
+pub fn command(dir: &Path) -> std::process::Command {
+    let mut command = crate::spawn::emulator(&program(dir), Some(dir));
+    command.current_dir(dir);
+    command
 }
 
 /// Whether Omoio's own Azahar is running. Its files are held open while it
@@ -109,15 +140,27 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
         .map_err(|e| e.to_string())??;
 
     std::fs::create_dir_all(user_dir(&app)?).map_err(not_written)?;
-    std::fs::write(dir.join(VERSION_FILE), release::VERSION).map_err(not_written)?;
+    std::fs::write(version_file(&dir), release::VERSION).map_err(not_written)?;
 
     emit(&app, "done", 1, 1);
-    detect_version(&app).ok_or_else(|| "Azahar unpacked, but azahar.exe isn't where it should be.".to_string())
+    #[cfg(windows)]
+    const GONE: &str = "Azahar unpacked, but azahar.exe isn't where it should be.";
+    #[cfg(target_os = "linux")]
+    const GONE: &str = "Azahar unpacked, but its program isn't where it should be.";
+    detect_version(&app).ok_or_else(|| GONE.to_string())
+}
+
+/// The release is an AppImage on Linux, unpacked into `app` (appimage.rs).
+#[cfg(target_os = "linux")]
+fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
+    crate::backends::appimage::install(archive, dest, |new| std::fs::write(new.join(VERSION_FILE), release::VERSION))
+        .map_err(|why| not_unpacked("Azahar", &why))
 }
 
 /// The archive holds one folder around everything, which is dropped, so
 /// azahar.exe sits in Omoio's folder whatever the release. It carries nothing
 /// of the `user` folder, so settings and saves stay through an update.
+#[cfg(windows)]
 fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
     let failed = |why: std::io::Error| not_unpacked("Azahar", &why);
     let file = std::fs::File::open(archive).map_err(failed)?;
@@ -145,10 +188,12 @@ fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use std::io::Write;
 
     /// Unpacks the release at `AZAHAR_ZIP` into `AZAHAR_INTO`, as an install
     /// does once it has it.
+    #[cfg(windows)]
     #[test]
     #[ignore = "needs the release's archive"]
     fn the_real_release_is_the_file_expected_and_unpacks() {
@@ -160,6 +205,23 @@ mod tests {
         assert!(into.join("azahar.exe").is_file());
     }
 
+    /// Unpacks the release at `AZAHAR_APPIMAGE` into `AZAHAR_INTO`, as an
+    /// install does once it has it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs the release's AppImage"]
+    fn the_real_appimage_is_the_file_expected_and_unpacks() {
+        let var = |name: &str| PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} isn't set")));
+        let (archive, into) = (var("AZAHAR_APPIMAGE"), var("AZAHAR_INTO"));
+        let got: String = Sha256::digest(std::fs::read(&archive).unwrap()).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(got, release::SHA256);
+        std::fs::create_dir_all(&into).unwrap();
+        unpack(&archive, &into).unwrap();
+        assert!(program(&into).is_file());
+        assert_eq!(std::fs::read_to_string(version_file(&into)).unwrap(), release::VERSION);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn the_top_folder_is_dropped_and_nothing_climbs_out() {
         let dir = std::env::temp_dir().join(format!("omoio-azahar-unpack-{}", std::process::id()));

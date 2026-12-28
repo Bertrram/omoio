@@ -60,6 +60,7 @@ import { isStarting } from "../starts";
 import { store, type AppState } from "../state";
 import { openGameLanguage } from "../views/settings";
 import { openTrophies } from "../views/trophies";
+import { linux } from "../system";
 import { plural, said, saidAs, t } from "../language";
 
 /// Both parts come from lists off the internet, so never through innerHTML.
@@ -337,7 +338,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
               </button>
             </div>
             <div class="note plain" id="detail-pictures-note" role="status"></div>
-            <div class="note plain gone" id="detail-game-bar">${t("If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.")}</div>
+            <div class="note plain gone" id="detail-game-bar">${linux ? "" : t("If Windows' Game Bar opens instead, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar.")}</div>
             <details class="more"><summary>${icon("chevron-right")}<span></span></summary><p id="detail-portal-about"></p></details>
           </div>
         </section>
@@ -539,7 +540,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       const { place, name } = await menuButton();
       for (const shown of body.querySelectorAll(".menu-key")) shown.textContent = name;
       // Windows takes only the home button for itself.
-      body.querySelector("#detail-game-bar")!.classList.toggle("gone", place !== "Guide");
+      body.querySelector("#detail-game-bar")!.classList.toggle("gone", linux || place !== "Guide");
     };
     void showKey();
 

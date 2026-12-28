@@ -29,7 +29,9 @@
 //! to 66).
 
 use crate::core::keys;
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, MapVirtualKeyExW, ToUnicodeEx, MAPVK_VSC_TO_VK_EX};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 /// A keyboard layout: for a key's scan code, the virtual key Windows gives it
@@ -165,6 +167,7 @@ pub fn button<'a>(inputs: impl Iterator<Item = &'a str>, layout: &Layout) -> Str
     names.join(",")
 }
 
+#[cfg(windows)]
 /// The keyboard layout in use now, read as Qt reads it in RPCS3's window.
 ///
 /// The game's window isn't there yet as the file is written, so the window in
@@ -194,6 +197,98 @@ pub fn layout_now() -> impl Fn(u16) -> Option<(u16, char)> {
             return None;
         }
         char::from_u32(u32::from(typed[0])).map(|c| (virtual_key, c))
+    }
+}
+
+/// The same on Linux: what X's keyboard mapping types at each key's place in
+/// the layout in use now, and the virtual key Windows would give it, which is
+/// what `typed_name` asks about.
+#[cfg(target_os = "linux")]
+pub fn layout_now() -> impl Fn(u16) -> Option<(u16, char)> {
+    let map = linux::Mapping::read();
+    move |scan| {
+        let evdev = crate::raw_input::evdev_of_scan(scan)?;
+        let typed = linux::typed(map.as_ref()?.keysym(evdev)?)?;
+        Some((linux::virtual_key(evdev, typed)?, typed))
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::ConnectionExt as _;
+
+    /// X's keysym for each keycode, and which of its layouts is in use.
+    pub struct Mapping {
+        first: u8,
+        per: usize,
+        keysyms: Vec<u32>,
+        group: usize,
+    }
+
+    impl Mapping {
+        pub fn read() -> Option<Mapping> {
+            let (conn, screen) = x11rb::connect(None).ok()?;
+            let setup = conn.setup();
+            let (first, last, root) = (setup.min_keycode, setup.max_keycode, setup.roots.get(screen)?.root);
+            let map = conn.get_keyboard_mapping(first, last - first + 1).ok()?.reply().ok()?;
+            // The layout in use is in the keyboard state's bits 13 and 14
+            // (XKB's core protocol compatibility).
+            let pointer = conn.query_pointer(root).ok()?.reply().ok()?;
+            let group = usize::from((u16::from(pointer.mask) >> 13) & 3);
+            Some(Mapping { first, per: usize::from(map.keysyms_per_keycode).max(1), keysyms: map.keysyms, group })
+        }
+
+        /// The keysym of the key with this evdev code, with nothing held. The
+        /// core protocol keeps the first two layouts, two keysyms each; a
+        /// third or fourth layout reads as the first.
+        pub fn keysym(&self, evdev: u16) -> Option<u32> {
+            let at = usize::from(evdev.checked_add(8)?.checked_sub(u16::from(self.first))?);
+            let row = self.keysyms.get(at * self.per..(at + 1) * self.per)?;
+            let in_use = (self.group < 2).then(|| row.get(self.group * 2)).flatten().copied();
+            in_use.filter(|&keysym| keysym != 0).or_else(|| row.first().copied()).filter(|&keysym| keysym != 0)
+        }
+    }
+
+    /// The character a keysym types. A dead key gives its own character, as
+    /// Qt reads it.
+    pub fn typed(keysym: u32) -> Option<char> {
+        let dead = match keysym {
+            0xfe50 => Some('`'),
+            0xfe51 => Some('\u{b4}'),
+            0xfe52 => Some('^'),
+            0xfe53 => Some('~'),
+            0xfe54 => Some('\u{af}'),
+            0xfe55 => Some('\u{2d8}'),
+            0xfe56 => Some('\u{2d9}'),
+            0xfe57 => Some('\u{a8}'),
+            0xfe58 => Some('\u{2da}'),
+            0xfe59 => Some('\u{2dd}'),
+            0xfe5a => Some('\u{2c7}'),
+            0xfe5b => Some('\u{b8}'),
+            0xfe5c => Some('\u{2db}'),
+            _ => None,
+        };
+        dead.or_else(|| gtk::gdk::keys::Key::from(keysym).to_unicode().filter(|typed| !typed.is_control()))
+    }
+
+    /// The virtual key Windows gives the key at this place typing this: the
+    /// digit row's own digit, the letter it types, the punctuation keys by
+    /// what they type, and by place otherwise, as for a Cyrillic letter.
+    pub fn virtual_key(evdev: u16, typed: char) -> Option<u16> {
+        if (2..=11).contains(&evdev) {
+            return Some(u16::from(b"1234567890"[usize::from(evdev - 2)]));
+        }
+        if typed.is_ascii_alphabetic() {
+            return Some(typed.to_ascii_uppercase() as u16);
+        }
+        match typed {
+            '+' => Some(0xBB),
+            ',' => Some(0xBC),
+            '-' => Some(0xBD),
+            '.' => Some(0xBE),
+            _ => crate::keys::from_evdev(evdev).map(|key| key.0),
+        }
     }
 }
 
@@ -385,5 +480,39 @@ mod tests {
             wanted.sort();
             assert_eq!(rpcs3_reads(&text), wanted, "{text}");
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::*;
+
+    #[test]
+    fn a_key_gets_the_virtual_key_windows_would_give_it() {
+        let vk = linux::virtual_key;
+        assert_eq!(vk(21, 'z'), Some(u16::from(b'Z')), "the German layout's Z, where a US one has Y");
+        assert_eq!(vk(2, '&'), Some(u16::from(b'1')), "the French digit row");
+        assert_eq!(vk(27, '+'), Some(0xBB));
+        assert_eq!(vk(39, '\u{f8}'), Some(0xBA), "by place for a letter beyond ASCII");
+        assert_eq!(vk(16, '\u{439}'), Some(u16::from(b'Q')), "a Cyrillic letter");
+        assert_eq!(linux::typed(0xfe52), Some('^'), "a dead key");
+        assert_eq!(linux::typed(0x06ca), Some('\u{439}'), "an old style Cyrillic keysym");
+        assert_eq!(linux::typed(0xff0d), None, "Return types nothing");
+    }
+
+    /// Against the X server the tests run on. `OMOIO_LAYOUT=de` after a
+    /// `setxkbmap de` looks for the German letters.
+    #[test]
+    fn the_layout_in_use_is_read_by_place() {
+        if !crate::x11::available() {
+            eprintln!("no X display, nothing tried");
+            return;
+        }
+        let layout = layout_now();
+        let typed = |name: &str| layout(keys::scan_code(name).unwrap()).map(|(_, typed)| typed);
+        let german = std::env::var("OMOIO_LAYOUT").is_ok_and(|layout| layout == "de");
+        assert_eq!(typed("KeyW"), Some('w'));
+        assert_eq!(typed("KeyY"), Some(if german { 'z' } else { 'y' }));
+        assert_eq!(typed("Semicolon"), Some(if german { '\u{f6}' } else { ';' }));
     }
 }

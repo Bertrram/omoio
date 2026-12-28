@@ -96,8 +96,6 @@ pub fn read_machine(log: &str) -> Machine {
         } else if line.contains(" Threads |") {
             // "AMD EPYC 7543P | 8 Threads | 27.98 GiB RAM | ... | AVX+ | FMA3"
             machine.cpu = Some(line.trim().to_string());
-        } else if line.contains("Found Vulkan-compatible GPU:") {
-            machine.gpu = line.split_once("GPU: ").map(|(_, g)| g.trim().to_string());
         } else if line.contains("Setting the default renderer to") {
             // "...renderer to Vulkan. Default GPU: '...'" - the sentence ends
             // at the stop, and the rest is about the card, not the renderer.
@@ -106,7 +104,34 @@ pub fn read_machine(log: &str) -> Machine {
                 .map(|(_, rest)| rest.split('.').next().unwrap_or(rest).trim().to_string());
         }
     }
+    machine.gpu = gpu_of(log);
     machine
+}
+
+/// The card the game was drawn on. RPCS3 lists every Vulkan device it finds,
+/// Linux's software renderer (llvmpipe) after the real one, so the one the
+/// renderer started on is taken, and a listed one only where it never did.
+fn gpu_of(log: &str) -> Option<String> {
+    let listed: Vec<&str> = log
+        .lines()
+        .filter(|line| line.contains("Found Vulkan-compatible GPU:"))
+        .filter_map(|line| line.split_once("GPU: "))
+        .map(|(_, gpu)| gpu.trim())
+        .collect();
+    let used = log
+        .lines()
+        .filter_map(|line| line.split_once("Vulkan: Renderer initialized on device '"))
+        .filter_map(|(_, rest)| rest.trim_end().strip_suffix('\''))
+        .last();
+    let gpu = match used {
+        // The listed line adds the driver's version.
+        Some(used) => {
+            let quoted = format!("'{used}'");
+            listed.iter().find(|gpu| gpu.starts_with(&quoted)).copied().unwrap_or(used)
+        }
+        None => listed.iter().find(|gpu| !gpu.contains("llvmpipe")).or(listed.first()).copied()?,
+    };
+    Some(gpu.to_string())
 }
 
 fn after_colon(line: &str) -> String {
@@ -234,6 +259,16 @@ Operating system: Windows, Major: 10, Minor: 0, Build: 22621, Service Pack: none
 Qt version: Compiled against Qt 6.11.2\n\
 ·A 0:00:00.155719 {Vulkan Device Enumeration Thread} RSX: Found Vulkan-compatible GPU: 'NVIDIA RTX A4500' running on driver 597.6.0.0\n\
 ·! 0:00:00.156589 CFG: Setting the default renderer to Vulkan. Default GPU: 'NVIDIA RTX A4500'\n";
+
+    #[test]
+    fn the_card_the_renderer_started_on_is_the_one_told_of() {
+        let listed = "·A 0:00:00.0 RSX: Found Vulkan-compatible GPU: 'AMD Radeon RX 6650 XT (RADV NAVI23)' running on driver 26.3.2\n\
+·A 0:00:00.0 RSX: Found Vulkan-compatible GPU: 'llvmpipe (LLVM 23.1.6, 256 bits)' running on driver 26.3.2\n";
+        let used = format!("{listed}·! 0:00:01.0 RSX: Vulkan: Renderer initialized on device 'AMD Radeon RX 6650 XT (RADV NAVI23)'\n");
+        let real = Some("'AMD Radeon RX 6650 XT (RADV NAVI23)' running on driver 26.3.2");
+        assert_eq!(read_machine(&used).gpu.as_deref(), real);
+        assert_eq!(read_machine(listed).gpu.as_deref(), real, "never drawn: the real card of those listed");
+    }
 
     #[test]
     fn lifts_the_machine_out_of_the_header() {

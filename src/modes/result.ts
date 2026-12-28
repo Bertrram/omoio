@@ -8,6 +8,7 @@ import { does, duration, frame, here, host, reload, turnTo, type Page } from "./
 import { dayWords, ENDS, RULES } from "./names";
 import { resultPicture } from "./picture";
 import { afterUndo, takeAllOff, tileOf } from "./run";
+import { linux } from "../system";
 import { plural, said, saidAs, t } from "../language";
 
 /// How a run went: who stood, who fell and where, how far it got, and what
@@ -97,8 +98,12 @@ export function showResult(id: string, again = false) {
 
   async function remove(run: Run) {
     const what = run.own
-      ? t("How it went goes to the Recycle Bin, or is gone for good if yours is off. Your game and your saved figures stay as they are.")
-      : t("How it went goes to the Recycle Bin with the figures it was played with, or is gone for good if yours is off. Your game stays as it is.");
+      ? linux
+        ? t("How it went goes to the Trash. Your game and your saved figures stay as they are.")
+        : t("How it went goes to the Recycle Bin, or is gone for good if yours is off. Your game and your saved figures stay as they are.")
+      : linux
+        ? t("How it went goes to the Trash with the figures it was played with. Your game stays as it is.")
+        : t("How it went goes to the Recycle Bin with the figures it was played with, or is gone for good if yours is off. Your game stays as it is.");
     const sure = await ask(t("Delete this {title}?", { title: said(run.title) }), what, [t("No"), t("Delete it")], t("Choose"));
     if (sure !== 1) return;
     try {

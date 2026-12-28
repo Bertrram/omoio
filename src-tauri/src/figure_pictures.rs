@@ -33,7 +33,9 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+#[cfg(windows)]
+use std::process::Command;
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
@@ -164,7 +166,24 @@ fn fingerprint(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+#[cfg(target_os = "linux")]
+#[path = "figure_pictures_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::{named, reader, run, Reader};
+
+/// The reader on Windows is its own program.
+#[cfg(windows)]
+type Reader = PathBuf;
+
+/// A file as the reader is to be given it.
+#[cfg(windows)]
+fn named(_reader: &Reader, path: &Path) -> std::ffi::OsString {
+    path.as_os_str().to_owned()
+}
+
 /// The reader, downloaded the first time and checked every time.
+#[cfg(windows)]
 async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
     let path = app
         .path()
@@ -188,10 +207,10 @@ async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn run(reader: &Path) -> Command {
+#[cfg(windows)]
+fn run(reader: &Reader) -> Command {
     let mut command = Command::new(reader);
     // The reader writes to a console, and Windows would open a window for it.
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -202,8 +221,8 @@ fn run(reader: &Path) -> Command {
 
 /// Which game an archive holds, as the reader finds it in the archive's own
 /// meta.xml.
-fn title_of(reader: &Path, copy: &Path) -> Option<String> {
-    let out = run(reader).arg("title").arg(copy).output().ok()?;
+fn title_of(reader: &Reader, copy: &Path) -> Option<String> {
+    let out = run(reader).arg("title").arg(named(reader, copy)).output().ok()?;
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .find_map(|line| line.strip_prefix("title ").map(str::to_string))
@@ -417,6 +436,7 @@ impl Drop for Reading {
 /// copy is deleted again whatever happens.
 pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Game, copy: bool) -> Result<Got, String> {
     let _reading = Reading::begin()?;
+    CANCEL.store(false, Ordering::Relaxed);
     // The reader takes a PS3 game's folder only. A plain disc image is
     // copied from (backends/rpcs3/image_copy.rs); an encrypted one can't be
     // read without its key, so the reader isn't fetched for nothing.
@@ -493,23 +513,54 @@ fn read_said(title_id: &str, written: usize, skipped: &[String]) -> String {
     said
 }
 
-fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
+fn read(app: &AppHandle, reader: &Reader, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
     // Written beside and swapped in at the end, so a run that fails or is
     // stopped leaves the pictures from before as they were.
     let fresh = folder.with_extension("new");
     let _ = std::fs::remove_dir_all(&fresh);
     let picked = data_dir(app).ok().and_then(|dir| Settings::load(&dir.join("settings.json")).game_language);
-    let mut child = run(reader)
-        .arg("pictures")
-        .arg(copy)
-        .arg(&fresh)
+    if CANCEL.load(Ordering::Relaxed) {
+        let _ = std::fs::remove_dir_all(&fresh);
+        return Err("Stopped. The pictures from before are kept.".to_string());
+    }
+    let mut cmd = run(reader);
+    cmd.arg("pictures")
+        .arg(named(reader, copy))
+        .arg(named(reader, &fresh))
         .args(READS_UPGRADES.then(|| upgrade_language(picked.as_deref())))
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| "Couldn't start the picture reader.".to_string())?;
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = cmd.spawn().map_err(|_| "Couldn't start the picture reader.".to_string())?;
     let (out, err) = (child.stdout.take(), child.stderr.take());
-    *RUNNING.lock().unwrap() = Some(child);
+    // Drain stderr concurrently so a verbose reader cannot block on a full pipe.
+    let stderr_thread = std::thread::spawn(move || {
+        let mut said = String::new();
+        if let Some(mut err) = err {
+            let _ = err.read_to_string(&mut said);
+        }
+        said
+    });
+    {
+        let mut running = RUNNING.lock().unwrap();
+        if CANCEL.load(Ordering::Relaxed) {
+            #[cfg(target_os = "linux")]
+            unsafe {
+                let _ = libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            drop(running);
+            let _ = stderr_thread.join();
+            let _ = std::fs::remove_dir_all(&fresh);
+            return Err("Stopped. The pictures from before are kept.".to_string());
+        }
+        *running = Some(child);
+    }
 
     let mut written = 0;
     let mut skipped = Vec::new();
@@ -529,16 +580,20 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         }
     }
     let Some(mut child) = RUNNING.lock().unwrap().take() else {
+        let _ = stderr_thread.join();
         let _ = std::fs::remove_dir_all(&fresh);
         return Err("Stopped. The pictures from before are kept.".to_string());
     };
     let ended = child.wait().ok();
+    let said = stderr_thread.join().unwrap_or_default();
     if !ended.is_some_and(|status| status.success()) {
-        let mut said = String::new();
-        let _ = err.map(|mut err| err.read_to_string(&mut said));
         let _ = std::fs::remove_dir_all(&fresh);
         crate::omoio_log::line(&format!("The picture reader failed: {}", said.trim().replace(['\r', '\n'], " ")));
         return Err(why_it_failed(ended.and_then(|status| status.code()), &said));
+    }
+    if CANCEL.load(Ordering::Relaxed) {
+        let _ = std::fs::remove_dir_all(&fresh);
+        return Err("Stopped. The pictures from before are kept.".to_string());
     }
     crate::omoio_log::line(&read_said(&game.title_id, written, &skipped));
     if !has_figures(&fresh) {
@@ -565,7 +620,14 @@ fn has_figures(folder: &Path) -> bool {
 pub fn stop() {
     CANCEL.store(true, Ordering::Relaxed);
     if let Some(mut child) = RUNNING.lock().unwrap().take() {
+        #[cfg(target_os = "linux")]
+        // SAFETY: sending SIGKILL to the process group we placed the child in
+        // (or the child alone if it did not start its own group).
+        unsafe {
+            let _ = libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+        }
         let _ = child.kill();
+        let _ = child.wait();
     }
 }
 

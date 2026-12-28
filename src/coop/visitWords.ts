@@ -1,11 +1,11 @@
 import type { FromHost, Phase, Turn, Way, Why } from "./types";
-import { t } from "../language";
+import { said, t } from "../language";
 import { clock } from "./words";
 
 /// What the friend's window knows of the game on the host's PC, and every
 /// sentence it says about it. Nothing in here touches the page.
 
-export type Ended = Why | "lost" | "stranger" | "broken";
+export type Ended = Why | "lost" | "stranger" | "broken" | { text: string };
 
 export interface Visit {
   /// Names as they may be shown, once the host has said them.
@@ -101,6 +101,7 @@ export function over(visit: Visit): Over | null {
 }
 
 function endedWords(ended: Ended, host: string | null): string {
+  if (typeof ended === "object") return said(ended.text);
   switch (ended) {
     case "game-ended":
       return host ? t("{host} stopped the game.", { host }) : t("Your friend stopped the game.");

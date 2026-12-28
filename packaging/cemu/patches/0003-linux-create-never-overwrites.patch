@@ -1,0 +1,62 @@
+diff --git a/src/Cafe/OS/libs/nsyshid/SkylanderPortalIPC.cpp b/src/Cafe/OS/libs/nsyshid/SkylanderPortalIPC.cpp
+index ae76a02..6b454ab 100644
+--- a/src/Cafe/OS/libs/nsyshid/SkylanderPortalIPC.cpp
++++ b/src/Cafe/OS/libs/nsyshid/SkylanderPortalIPC.cpp
+@@ -19,6 +19,7 @@
+ #include <netinet/in.h>
+ #include <poll.h>
+ #include <unistd.h>
++fs::path findPathCI(const fs::path& path); // Common/unix/FileStream_unix.cpp
+ #endif
+ 
+ // The protocol is the one RPCS3's Skylanders portal server speaks (rpcs3/Emu/Io/SkylanderPortalIPC.cpp,
+@@ -97,6 +98,19 @@ namespace nsyshid::SkylanderPortalIPC
+ #endif
+ 	}
+ 
++	static bool FigureFileExists(const fs::path& path)
++	{
++		std::error_code ec;
++		if (fs::exists(fs::symlink_status(path, ec)))
++			return true;
++#if !BOOST_OS_WINDOWS
++		// FileStream opens a path whatever the case of its names, so a new figure would empty one that differs only in case
++		if (fs::exists(fs::symlink_status(findPathCI(path), ec)))
++			return true;
++#endif
++		return false;
++	}
++
+ 	static bool ParseNumber(std::string_view text, sint64& value)
+ 	{
+ 		const char* end = text.data() + text.size();
+@@ -184,8 +198,7 @@ namespace nsyshid::SkylanderPortalIPC
+ 
+ 		// the figure maker in the Emulated USB Devices window asks before it replaces a file, and nobody can be asked here
+ 		const fs::path figurePath = _utf8ToPath(path);
+-		std::error_code ec;
+-		if (fs::exists(fs::symlink_status(figurePath, ec)))
++		if (FigureFileExists(figurePath))
+ 			return "error file exists\n";
+ 
+ 		if (!g_skyportal.CreateSkylander(figurePath, skyId, skyVar))
+@@ -310,8 +323,7 @@ namespace nsyshid::SkylanderPortalIPC
+ 
+ 		// the figure maker in the Emulated USB Devices window asks before it replaces a file, and nobody can be asked here
+ 		const fs::path figurePath = _utf8ToPath(path);
+-		std::error_code ec;
+-		if (fs::exists(fs::symlink_status(figurePath, ec)))
++		if (FigureFileExists(figurePath))
+ 			return "error file exists\n";
+ 
+ 		if (!g_infinitybase.CreateFigure(figurePath, number, series))
+@@ -556,8 +568,7 @@ namespace nsyshid::SkylanderPortalIPC
+ 
+ 		// the figure maker in the Emulated USB Devices window asks before it replaces a file, and nobody can be asked here
+ 		const fs::path tagPath = _utf8ToPath(path);
+-		std::error_code ec;
+-		if (fs::exists(fs::symlink_status(tagPath, ec)))
++		if (FigureFileExists(tagPath))
+ 			return "error file exists\n";
+ 
+ 		if (!g_dimensionstoypad.CreateFigure(tagPath, id))

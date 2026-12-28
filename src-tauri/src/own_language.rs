@@ -66,8 +66,30 @@ pub fn first_set_up(settings: &mut Settings) {
     }
 }
 
+/// The languages of this desktop's messages, the one wanted most first, such
+/// as "da-DK", as gettext reads the environment: LANGUAGE's list, then the
+/// first of LC_ALL, LC_MESSAGES and LANG that says anything.
+#[cfg(target_os = "linux")]
+fn of_windows() -> Vec<String> {
+    from_locale(&|name| std::env::var(name).ok())
+}
+
+#[cfg(target_os = "linux")]
+fn from_locale(var: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let said = |name: &str| var(name).filter(|value| !value.is_empty());
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(said).unwrap_or_default();
+    // gettext leaves LANGUAGE unread in the C locale.
+    let listed = said("LANGUAGE").filter(|_| !matches!(locale.split('.').next(), Some("C" | "POSIX" | "")));
+    let tag = |one: &str| one.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
+    let mut found: Vec<String> = listed.iter().flat_map(|list| list.split(':')).map(tag).collect();
+    found.push(tag(&locale));
+    found.retain(|tag| !tag.is_empty() && tag != "C" && tag != "POSIX");
+    found
+}
+
 /// The languages Windows shows its own menus in, the one wanted most first,
 /// such as "da-DK". Not the region, which says only how dates are written.
+#[cfg(windows)]
 fn of_windows() -> Vec<String> {
     use windows::core::PWSTR;
     use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
@@ -170,6 +192,18 @@ pub fn set_language(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_desktops_language_is_read_as_gettext_reads_it() {
+        let read = |held: &[(&str, &str)]| {
+            super::from_locale(&|name| held.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string()))
+        };
+        assert_eq!(read(&[("LANG", "de_DE.UTF-8")]), ["de-DE"]);
+        assert_eq!(read(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "da:en")]), ["da", "en", "en-US"]);
+        assert_eq!(read(&[("LANG", "en_US.UTF-8"), ("LC_MESSAGES", "fr_FR@euro")]), ["fr-FR"]);
+        assert_eq!(read(&[("LANG", "C.UTF-8"), ("LANGUAGE", "de")]), Vec::<String>::new());
+    }
+
     use super::*;
 
     fn windows(tags: &[&str]) -> Vec<String> {
@@ -186,6 +220,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn windows_gives_the_first_language_omoio_has() {
         assert_eq!(as_windows(&windows(&["de"])), "de");

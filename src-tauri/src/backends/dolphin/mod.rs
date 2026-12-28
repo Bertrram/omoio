@@ -708,10 +708,17 @@ impl super::EmulatorBackend for Dolphin {
     }
 
     fn old_copies(&self, app: &AppHandle) -> Vec<super::OldCopy> {
+        if cfg!(target_os = "linux") {
+            return Vec::new();
+        }
         if self.console == Console::Wii { old::copies(app) } else { Vec::new() }
     }
 
     fn old_copy(&self, app: &AppHandle, picked: &Path) -> Option<Result<super::OldCopy, String>> {
+        // Only Cemu's old folders are read on Linux so far (cemu/old.rs).
+        if cfg!(target_os = "linux") {
+            return None;
+        }
         if self.console == Console::Wii { old::picked(picked, &old::Pc::this(app)) } else { None }
     }
 
@@ -824,8 +831,8 @@ impl super::EmulatorBackend for Dolphin {
                 command.args(own_portal_args(&dolphin_ini, crate::own_portal::picked(app, &game.title_id)));
             }
         }
-        // Served only with a friend in the game (`prepare`).
-        if let Some(port) = [crate::dsu::SLOT, crate::dsu::FRIEND_SLOT].into_iter().find_map(crate::dsu::port) {
+        // Use the server already prepared for this game.
+        if let Some(port) = crate::dsu::running_port() {
             // A file that can't be read is taken as no servers of the player's.
             let own = ini::read(&user.join("Config").join("DSUClient.ini")).unwrap_or_default();
             command.args(controllers::friends_server(&own, port));
@@ -852,7 +859,7 @@ impl super::EmulatorBackend for Dolphin {
         let game_language = omoio.ok().and_then(|file| crate::core::settings::Settings::load(&file).game_language);
         command.args(language_args(self.console, game_language.as_deref()));
         for disc in discs {
-            command.arg("--exec").arg(disc);
+            command.arg("--exec").arg(disc::bootable(disc));
         }
         let child = command.spawn().map_err(|e| e.to_string())?;
         // Before `child` is dropped as this returns, which closes the
@@ -930,6 +937,7 @@ impl super::EmulatorBackend for Dolphin {
     /// front (`BackgroundInput` off, settings.rs). When it may hear again,
     /// the game gets the keyboard back if one of Dolphin's own windows has
     /// it, as the portal's file windows take it.
+    #[cfg(windows)]
     fn hush(&self, pid: u32, hushed: bool) -> Result<(), String> {
         if !hushed {
             portal::give_back_to_game(pid);

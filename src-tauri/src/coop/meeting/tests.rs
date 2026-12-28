@@ -526,8 +526,12 @@ fn each_reason_has_its_words() {
     );
 
     for (why, host, friend) in [
-        // Nobody knows who that was: the server started again, or a PC slept.
-        (1, "The code stopped working before you were connected.", FriendStopped::CodeStopped),
+        // An older server also says this if the code expired between polls.
+        (
+            1,
+            if cfg!(windows) { "The code stopped working before you were connected." } else { "The code stopped working. Make a new one." },
+            FriendStopped::CodeStopped,
+        ),
         (4, "MarkerMia left before you were connected.", FriendStopped::StoppedAnswering),
         (5, "MarkerMia waited, but the time ran out.", FriendStopped::NoAnswer),
     ] {
@@ -537,7 +541,11 @@ fn each_reason_has_its_words() {
         let stopped = hosting.stopped();
         assert_eq!(stopped.words(), host);
         assert_eq!(stopped.can(), [Can::Code]);
-        assert_eq!(joining.stopped(), friend);
+        let stopped = joining.stopped();
+        assert_eq!(stopped, friend);
+        if why == 1 {
+            assert_eq!(stopped.words(), "That code stopped working. Ask your friend for a new one.");
+        }
     }
 }
 
@@ -554,6 +562,17 @@ fn a_server_that_starts_again_gives_the_host_a_new_code() {
     rooms.end_all(1);
     // It counts as well, or a server could have codes made for ever.
     assert!(hosting.stopped() == HostStopped::ThreeSpoiled);
+}
+
+#[test]
+fn reaching_the_codes_deadline_during_a_request_counts_as_expiring() {
+    let at = StandIn::new(|_| Says::Silence);
+    let server = at.server(Times { again_in_all: Duration::ZERO, ..QUICK });
+    let request = Request::Wait(2).write(&[0; 16]);
+    block_on(async {
+        let until = Instant::now() + Duration::from_millis(200);
+        assert!(matches!(server.ask(&request, QUICK.held, until).await, Err(Fault::Time)));
+    });
 }
 
 /// The host's own clock, against a server that never says it is over.

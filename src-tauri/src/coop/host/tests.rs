@@ -327,7 +327,12 @@ fn two_pcs_that_never_meet_say_why_within_half_a_minute() {
     let mut answer = reply();
     answer.at = invite(Place::Elsewhere).at;
     same.tell(Told::Met(Box::new((invite(Place::Elsewhere), answer))));
-    same.wait(30_000);
+    // Behind one router it is known within a moment, and there is no half
+    // minute to wait for on Linux.
+    let patience = if cfg!(target_os = "linux") { 8_000 } else { 24_000 };
+    same.wait(patience - 100);
+    assert!(!same.is_over());
+    same.wait(100);
     assert_eq!(same.problem().1, [Can::Home]);
 }
 
@@ -381,7 +386,12 @@ fn a_friend_who_is_cut_off_isnt_connected_again() {
     assert!(one.is_over());
     assert_eq!(one.did(), ["end"]);
     assert_eq!(one.turns.lock().unwrap().now(), Turn::Host);
-    assert_eq!(one.problem(), ("Mia's PC sent more than Omoio does, so Omoio ended the session.".into(), vec![Can::Again]));
+    let said = if cfg!(windows) {
+        "Mia's PC sent more than Omoio does, so Omoio ended the session."
+    } else {
+        "The connection to Mia stopped. Try again with a new code."
+    };
+    assert_eq!(one.problem(), (said.into(), vec![Can::Again]));
 }
 
 #[test]

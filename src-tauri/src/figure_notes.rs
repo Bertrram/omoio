@@ -177,6 +177,13 @@ pub fn gone(data: &Path, file: &str) {
 /// Whether no other program has the file open. Every emulator keeps a
 /// figure's open for as long as it is on its portal
 /// (`portal_menu::restore_from`).
+#[cfg(target_os = "linux")]
+pub(crate) fn is_free(figure: &Path) -> io::Result<bool> {
+    crate::core::files::open_elsewhere(figure).map(|held| !held)
+}
+
+/// The same on Windows.
+#[cfg(windows)]
 pub(crate) fn is_free(figure: &Path) -> io::Result<bool> {
     use std::os::windows::fs::OpenOptionsExt;
     match std::fs::OpenOptions::new().read(true).share_mode(0).open(figure) {
@@ -358,6 +365,7 @@ fn is_new(figure: &Path, id: u16) -> bool {
 mod tests {
     use super::*;
     use crate::portal_menu::copies_in;
+    #[cfg(windows)]
     use std::os::windows::fs::OpenOptionsExt;
 
     /// A figure of `id`, `mark` standing in for what a game wrote to it.
@@ -458,6 +466,7 @@ mod tests {
         assert_eq!(data.copies("PURPLE one.sky"), [5]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_rename_is_refused_rather_than_costing_a_figure() {
         let data = Data::new("refused");
@@ -541,6 +550,7 @@ mod tests {
         assert_eq!(std::fs::read(data.figure("Spyro.sky")).unwrap(), figure(16, 0));
     }
 
+    #[cfg(windows)]
     #[test]
     fn an_emulator_that_lets_nobody_read_the_new_figure_has_made_it() {
         let data = Data::new("locked");

@@ -78,7 +78,7 @@ fn stun(packet: &[u8]) -> Option<([u8; 2], [u8; 12])> {
 /// Starts passing packets between `path` and the page, and gives the port on
 /// 127.0.0.1 the page should connect to. It ends with the path.
 pub fn start(path: Arc<Path>) -> Result<u16, String> {
-    let failed = |_| "Windows couldn't open a connection for the picture.".to_string();
+    let failed = |_| if cfg!(windows) { "Windows couldn't open a connection for the picture." } else { "Couldn't open a connection for the picture." }.to_string();
     let socket = Arc::new(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).map_err(failed)?);
     socket.set_read_timeout(Some(LOOK)).map_err(failed)?;
     let port = socket.local_addr().map_err(failed)?.port();

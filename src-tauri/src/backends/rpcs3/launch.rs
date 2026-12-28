@@ -12,8 +12,8 @@ use tauri::AppHandle;
 /// PS3_GAME; an installed PSN title keeps USRDIR at the top.
 fn eboot_path(root: &Path) -> Option<PathBuf> {
     let candidates = [
-        root.join("PS3_GAME").join("USRDIR").join("EBOOT.BIN"),
-        root.join("USRDIR").join("EBOOT.BIN"),
+        crate::core::files::any_case(root, "PS3_GAME/USRDIR/EBOOT.BIN"),
+        crate::core::files::any_case(root, "USRDIR/EBOOT.BIN"),
     ];
     candidates.into_iter().find(|p| p.is_file())
 }
@@ -24,8 +24,9 @@ pub fn missing_file(path: &Path) -> Option<String> {
     if !path.is_dir() {
         return crate::backends::empty_image(path);
     }
-    let disc = path.join("PS3_GAME");
-    let program = if disc.is_dir() { disc } else { path.to_path_buf() }.join("USRDIR").join("EBOOT.BIN");
+    let disc = crate::core::files::any_case(path, "PS3_GAME");
+    let program = if disc.is_dir() { disc } else { path.to_path_buf() };
+    let program = crate::core::files::any_case(&program, "USRDIR/EBOOT.BIN");
     (crate::backends::holds_bytes(&program) == Some(false)).then(|| crate::backends::no_program("EBOOT.BIN"))
 }
 
@@ -67,7 +68,7 @@ fn merged_list(existing: &str, title_id: &str, root: &Path) -> String {
 }
 
 pub fn register(app: &AppHandle, game: &Game) -> Result<(), String> {
-    let config_dir = super::install_dir(app)?.join("config");
+    let config_dir = super::config_dir(&super::install_dir(app)?);
     let list = config_dir.join("games.yml");
 
     let existing = crate::core::files::read_text(&list).map_err(|_| "Couldn't read RPCS3's list of games.".to_string())?;
@@ -80,6 +81,14 @@ pub fn register(app: &AppHandle, game: &Game) -> Result<(), String> {
 /// off the same way clicking its checkbox would, before the emulator ever runs.
 fn with_welcome_disabled(existing: &str) -> String {
     with_setting(existing, "[main_window]", "infoBoxEnabledWelcome", "false")
+}
+
+/// RPCS3 closing in order writes down how its game window was, and starts the
+/// next one that way: after a game stopped in fullscreen the next opened in
+/// fullscreen, whatever Omoio was set to. Omoio places the window itself.
+#[cfg(any(target_os = "linux", test))]
+fn with_window_forgotten(existing: &str) -> String {
+    without_setting(&with_setting(existing, "[GSFrame]", "visibility", "Windowed"), "[GSFrame]", "geometry")
 }
 
 /// RPCS3 asks "Do you really want to exit the game?" as one of its windows is
@@ -243,6 +252,7 @@ fn with_cursor_for(existing: &str, keyboard: bool) -> String {
     }
 }
 
+#[cfg(windows)]
 /// Presses RPCS3's mouse lock (`MOUSE_LOCK`) in the game's window, and says
 /// whether it did. SendInput types into whatever window is in front ("SendInput
 /// function", Microsoft Learn, read 20 October 2026), so it is pressed only
@@ -277,12 +287,34 @@ pub fn lock_mouse(game: isize) -> bool {
     unsafe { SendInput(&presses, std::mem::size_of::<INPUT>() as i32) == presses.len() as u32 }
 }
 
+/// The same on Linux, pressed with XTEST for the window that has the
+/// keyboard: only the game's, and with no Shift, Ctrl, Alt or Super held.
+#[cfg(target_os = "linux")]
+pub fn lock_mouse(game: isize) -> bool {
+    use crate::keys::{keysym, VK_F9, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN};
+    let held = |key| keysym(key).is_some_and(crate::x11::key_down);
+    if [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN].into_iter().any(held) {
+        return false;
+    }
+    if crate::x11::active_window() != game {
+        return false;
+    }
+    let (Some(control), Some(f9)) = (keysym(VK_LCONTROL), keysym(VK_F9)) else {
+        return false;
+    };
+    [(control, true), (f9, true), (f9, false), (control, false)]
+        .into_iter()
+        .all(|(key, down)| crate::x11::fake_key(key, down))
+}
+
 fn prepare_gui_settings(app: &AppHandle, keyboard: bool) -> Result<(), String> {
     let dir = super::install_dir(app)?.join("GuiConfigs");
     let file = dir.join("CurrentSettings.ini");
     let existing =
         crate::core::files::read_text(&file).map_err(|_| "Couldn't read RPCS3's window settings.".to_string())?;
     let updated = with_cursor_for(&with_english(&with_keys_freed(&with_exit_unasked(&with_welcome_disabled(&existing)))), keyboard);
+    #[cfg(target_os = "linux")]
+    let updated = with_window_forgotten(&updated);
     if updated == existing {
         return Ok(());
     }
@@ -314,6 +346,34 @@ fn leave_fullscreen_to_omoio(app: &AppHandle) {
     set(app, "Exclusive Fullscreen Mode", "Disable");
 }
 
+/// RPCS3 ships with "Async Recompiler with Shader Interpreter", which draws
+/// with its interpreter while a new shader is built. On Linux that held the
+/// game still for one frame of about 0.4 s at each new Skylander and new
+/// attack (Giants, RX 6650 XT, RADV, 28 December 2026: worst frames 444, 418
+/// and 381 ms in that mode, 34 and 27 ms without the interpreter). Without it
+/// the new thing shows a moment late instead. Only the shipped value is
+/// changed, so a mode chosen for one game, or set by hand, stays.
+#[cfg(target_os = "linux")]
+fn build_shaders_aside(app: &AppHandle) {
+    let Ok(dir) = super::install_dir(app) else {
+        return;
+    };
+    let path = super::config_dir(&dir).join("config.yml");
+    let Ok(config) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    let updated = without_interpreter(&config);
+    if updated != config {
+        let _ = crate::core::files::replace(&path, updated);
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn without_interpreter(config: &str) -> String {
+    let shipped = "Shader Mode: Async Recompiler with Shader Interpreter";
+    config.replace(shipped, "Shader Mode: Async Recompiler (multi-threaded)")
+}
+
 fn switch_off(app: &AppHandle, key: &str) {
     set(app, key, "false");
 }
@@ -323,7 +383,7 @@ fn set(app: &AppHandle, key: &str, value: &str) {
     let Ok(dir) = super::install_dir(app) else {
         return;
     };
-    let path = dir.join("config").join("config.yml");
+    let path = super::config_dir(&dir).join("config.yml");
     let Ok(config) = std::fs::read_to_string(&path) else {
         return;
     };
@@ -418,6 +478,8 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
     prepare_gui_settings(app, super::controllers::keyboard_plays(app, &game.title_id))?;
     keep_pad_to_the_game(app);
     leave_fullscreen_to_omoio(app);
+    #[cfg(target_os = "linux")]
+    build_shaders_aside(app);
     super::account::start_in_game_language(app);
     super::trophies::remember(app, game);
 
@@ -440,7 +502,11 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
     }
     let child = command.arg(&boot).spawn().map_err(|e| e.to_string())?;
     // The friend's pad plays only while this process has the front.
-    if crate::pads::apart().is_some() {
+    #[cfg(windows)]
+    let friend_pad = crate::pads::apart().is_some();
+    #[cfg(target_os = "linux")]
+    let friend_pad = crate::coop::xbox_pad::friend().is_some();
+    if friend_pad {
         crate::dsu::follow(child.id());
     }
     match toy {
@@ -458,6 +524,7 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn rpcs3_gets_a_second_try_only_when_it_crashed_without_a_word() {
         use std::os::windows::process::ExitStatusExt;
@@ -528,6 +595,25 @@ mod tests {
         std::fs::write(shaders.join("1941A3676017517.bin"), b"shader").unwrap();
         assert!(has_drawn(&cache));
         let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn only_the_shipped_shader_mode_loses_its_interpreter() {
+        let shipped = "Video:\n  Shader Mode: Async Recompiler with Shader Interpreter\n  Aspect ratio: 16:9\n";
+        assert_eq!(
+            without_interpreter(shipped),
+            "Video:\n  Shader Mode: Async Recompiler (multi-threaded)\n  Aspect ratio: 16:9\n"
+        );
+        let chosen = "Video:\n  Shader Mode: Shader Interpreter only\n";
+        assert_eq!(without_interpreter(chosen), chosen);
+    }
+
+    #[test]
+    fn the_game_window_rpcs3_wrote_down_is_forgotten() {
+        let kept = "[GSFrame]\ngeometry=@Rect(0 52 1920 1080)\nscreen=0\nvisibility=FullScreen\n\n[Meta]\nattachCommandLine=false\n";
+        let out = with_window_forgotten(kept);
+        assert!(out.contains("visibility=Windowed") && !out.contains("FullScreen") && !out.contains("geometry="), "{out}");
+        assert!(out.contains("screen=0") && out.contains("attachCommandLine=false"));
     }
 
     #[test]
@@ -765,7 +851,7 @@ mod tests {
 /// (rpcs3.cpp, the boot from the command line; RPCS3/rpcs3 c365ea7, read 27
 /// October 2026).
 pub fn refused_image(app: &AppHandle, since: std::time::SystemTime) -> Option<&'static str> {
-    let log = super::install_dir(app).ok()?.join("log").join("RPCS3.log");
+    let log = super::log_path(&super::install_dir(app).ok()?);
     let log = this_run(&log, since);
     key_refusal(&log).or_else(|| boot_refusal(&log))
 }
@@ -816,7 +902,7 @@ fn key_refusal(log: &str) -> Option<&'static str> {
 pub(super) fn headless(app: &AppHandle, what: &str, flag: &str, file: &Path) -> std::io::Result<(ExitStatus, String)> {
     let dir = super::install_dir(app).map_err(std::io::Error::other)?;
     let exe = super::exe_path(app).map_err(std::io::Error::other)?;
-    let log = dir.join("log").join("RPCS3.log");
+    let log = super::log_path(&dir);
     once_more_if_silent(what, || {
         let started = std::time::SystemTime::now();
         let ended = super::command(&exe).arg("--headless").arg(flag).arg(file).status()?;

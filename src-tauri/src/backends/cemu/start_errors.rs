@@ -13,14 +13,23 @@
 //! knows the case, in Cemu's otherwise, and never with a path, which goes in
 //! the session's log only.
 
-use super::portal::{self, children, class, close, is_message, main_window, out_of_sight, title, until, windows_of};
-use crate::backends::qt::{self, Automation};
+use super::portal::{self, close, is_message, main_window, title, until, windows_of};
 use std::process::Child;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
+#[cfg(windows)]
+use super::portal::{children, class, out_of_sight};
+#[cfg(windows)]
+use crate::backends::qt::{self, Automation};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::UI::Accessibility::UIA_TextControlTypeId;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, IDNO, WM_USER};
+// Finding, reading and answering Cemu's messages on Linux.
+#[cfg(target_os = "linux")]
+include!("start_errors_linux.rs");
 
 /// How long after Cemu starts its messages are looked for. Cemu refuses a
 /// game as it starts (`FileLoad`, posted from `MainWindow`'s constructor,
@@ -81,6 +90,7 @@ const CACHE_QUESTION: &str = "Outdated shader cache";
 const CACHE_VERSION: &str = "1.25.0";
 const CACHE_ANSWER: &str = "Keep outdated cache file";
 
+#[cfg(windows)]
 /// Clicks a task dialog's button by its id ("TDM_CLICK_BUTTON message",
 /// Microsoft Learn, read 21 October 2026; `WM_USER + 102` in CommCtrl.h).
 /// wxWidgets gives a question's No button the id IDNO even under a label
@@ -179,7 +189,6 @@ pub fn watch(mut cemu: Child, game: String) {
     std::thread::spawn(move || {
         let pid = cemu.id();
         heard().retain(|said| said.pid != pid);
-        let automation = Automation::new();
         let end = Instant::now() + WATCH;
         let mut seen: Vec<isize> = Vec::new();
         while Instant::now() < end && running(&mut cemu) {
@@ -204,7 +213,7 @@ pub fn watch(mut cemu: Child, game: String) {
                     continue;
                 }
             };
-            let said = read(automation.as_ref(), message);
+            let said = read(message);
             if question {
                 let caption = title(message);
                 if !is_cache_question(&caption, &said, &game) {
@@ -216,8 +225,7 @@ pub fn watch(mut cemu: Child, game: String) {
                     continue;
                 }
                 seen.push(message.0 as isize);
-                out_of_sight(message);
-                let _ = unsafe { PostMessageW(Some(message), TDM_CLICK_BUTTON, WPARAM(IDNO.0 as usize), LPARAM(0)) };
+                say_no(message);
                 heard().push(Heard {
                     pid,
                     at: Instant::now(),
@@ -271,6 +279,7 @@ fn quit(cemu: &mut Child) {
     }
 }
 
+#[cfg(windows)]
 /// Whether a window is a message: a task dialog, or the plain message box
 /// Windows shows without one, which holds only its text and buttons. Not
 /// one of the windows the portal opens, nor a window of Cemu's own made
@@ -284,6 +293,7 @@ fn is_box(window: HWND) -> bool {
         || (!inside.is_empty() && inside.iter().all(|kind| kind == "Static" || kind == "Button"))
 }
 
+#[cfg(windows)]
 /// A task dialog's buttons are windows of their own inside it (seen 20
 /// October 2026), so they are counted without reading their words.
 fn buttons(message: HWND) -> usize {
@@ -298,8 +308,11 @@ fn is_cache_question(caption: &str, said: &str, game: &str) -> bool {
     caption == CACHE_QUESTION || plain_words(said, game).contains(CACHE_VERSION)
 }
 
+#[cfg(windows)]
 /// All a message says. A plain message box keeps its text in a Static.
-fn read(automation: Option<&Automation>, message: HWND) -> String {
+fn read(message: HWND) -> String {
+    let automation = Automation::new();
+    let automation = automation.as_ref();
     let texts: Vec<String> = match automation.and_then(|automation| Some((automation, automation.window(message)?))) {
         Some((automation, element)) => automation
             .of_kind(&element, UIA_TextControlTypeId)
@@ -318,6 +331,13 @@ fn read(automation: Option<&Automation>, message: HWND) -> String {
             .collect()
     };
     texts.into_iter().filter(|text| !text.trim().is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// Answers No to Cemu's question, so it keeps what it asked about.
+#[cfg(windows)]
+fn say_no(message: HWND) {
+    out_of_sight(message);
+    let _ = unsafe { PostMessageW(Some(message), TDM_CLICK_BUTTON, WPARAM(IDNO.0 as usize), LPARAM(0)) };
 }
 
 struct Understood {
@@ -415,7 +435,13 @@ fn path_start(line: &str) -> Option<usize> {
             && ((bytes[at].is_ascii_alphabetic()
                 && bytes.get(at + 1) == Some(&b':')
                 && bytes.get(at + 2).is_some_and(|&byte| slash(byte)))
-                || (slash(bytes[at]) && bytes.get(at + 1).is_some_and(|&byte| slash(byte))))
+                || (slash(bytes[at]) && bytes.get(at + 1).is_some_and(|&byte| slash(byte)))
+                // A Linux path, such as /home/me/mlc01: a slash starting a
+                // word, a name, and another slash further on.
+                || (cfg!(target_os = "linux")
+                    && bytes[at] == b'/'
+                    && bytes.get(at + 1).is_some_and(u8::is_ascii_alphanumeric)
+                    && bytes[at + 1..].contains(&b'/')))
     })
 }
 
@@ -529,6 +555,14 @@ mod tests {
         assert_eq!(understand(said, "").shown, "Cemu couldn't start the game: Unable to launch game.");
         // Words that only look a little like a path stay.
         assert_eq!(path_start("See https://cemu.info or keys.txt"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_path_is_left_out() {
+        let said = "Cemu failed to write to the mlc directory.\nThe path is:\n/home/me/.local/share/Omoio/cemu/mlc01";
+        assert_eq!(understand(said, "").shown, "Cemu couldn't start the game: Cemu failed to write to the mlc directory.");
+        assert_eq!(path_start("Keep it and/or delete it"), None);
     }
 
     #[test]

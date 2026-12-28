@@ -1,3 +1,4 @@
+import { linux as systemLinux } from "../system";
 import type { CoopState, Driver, Turn, Way, WithFriend } from "./types";
 import { number, saidAs, t } from "../language";
 
@@ -79,13 +80,55 @@ export const DRIVER = {
 
 const megabytes = (bytes: number) => number(bytes / 1e6, 1);
 
+/// What a PS3 game needs on Linux: nothing to download, only the right to
+/// make a controller, which one rule gives.
+const LINUX_DRIVER: typeof DRIVER = {
+  title: t("One thing first"),
+  what: t("PS3 games need one setting before a friend can join. It lets Omoio make your friend's controller look plugged in to this PC. Your friend doesn't need it."),
+  facts: t("A udev rule and the uinput module · part of Omoio, nothing is downloaded"),
+  how: t("Omoio adds its udev rule (which gives access to uinput, PlayStation and Nintendo controllers, and USB portals) and loads the uinput module. Linux asks for your password, since that is a change for the whole system. They stay until you delete them."),
+  old: t("The files are 60-omoio-uinput.rules in /etc/udev/rules.d and omoio-uinput.conf in /etc/modules-load.d."),
+  get: t("Set it up"),
+  heard: DRIVER.heard,
+  hands: DRIVER.hands,
+  ready: t("Your friend's controller is set up."),
+};
+
+/// What the driver's steps say on Linux.
+const LINUX_LINES: Partial<Record<Driver["state"], string>> = {
+  installing: t("Linux asks for your password. Type it in the window that opens."),
+  declined: t("Nothing was changed."),
+  restart: t("Restart your PC to finish. Then choose {button} again.", { button: PLAY_WITH }),
+  silent: t("Setting it up didn't work. Restart your PC, then try again."),
+};
+
+let linux = false;
+
+/// Says the driver's words for the system Omoio runs on, as Rust names it.
+export function useSystem(system: string): void {
+  linux = system === "linux";
+  if (linux) Object.assign(DRIVER, LINUX_DRIVER);
+}
+
+if (systemLinux) useSystem("linux");
+
+/// Whether nothing has been tried yet, so the button sets it up.
+export function driverMissing(driver: Driver): boolean {
+  return driver.state === "missing" || driver.state === "no-permission" || driver.state === "no-module";
+}
+
 /// Where the driver stands, or nothing while it is only missing.
 export function driverLine(driver: Driver): string {
+  const own = linux ? LINUX_LINES[driver.state] : undefined;
+  if (own) return own;
   switch (driver.state) {
     case "ready":
       return DRIVER.ready;
     case "missing":
+    case "no-permission":
       return "";
+    case "no-module":
+      return t("The uinput module isn't loaded yet.");
     case "fetching":
       return t("Downloading, {done} of {total} MB", { done: megabytes(driver.done), total: megabytes(driver.total) });
     case "checking":

@@ -29,7 +29,10 @@ pub const WHOLE_GAME: &str = "This has a game or a game's own program in it, not
 const PROGRAM: &str = "This pack has a Windows program in it, which a graphic pack never needs, so Omoio won't add it.";
 const LINK: &str = "This pack has a link to another place in it, so Omoio won't add it.";
 const LEADS_OUT: &str = "This has files in it that would land outside the pack's folder, so Omoio won't add it.";
+#[cfg(windows)]
 const BAD_NAME: &str = "This pack has a file in it with a name Windows can't use, so Omoio won't add it.";
+#[cfg(target_os = "linux")]
+const BAD_NAME: &str = "This pack has a file in it with a name Omoio can't use, so Omoio won't add it.";
 const TOO_MANY: &str = "There is too much in this for a graphic pack. Choose the pack's own folder.";
 const UNREADABLE: &str =
     "Couldn't read this pack. It may be damaged, not fully downloaded or locked with a password. Unpack it with another program, then choose the folder.";
@@ -679,8 +682,13 @@ mod tests {
         std::fs::create_dir_all(&pack).unwrap();
         std::fs::create_dir_all(&private).unwrap();
         std::fs::write(pack.join("rules.txt"), RULES).unwrap();
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(pack.join("content")).arg(&private).output().unwrap();
-        assert!(made.status.success());
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(pack.join("content")).arg(&private).output().unwrap();
+            assert!(made.status.success());
+        }
+        #[cfg(target_os = "linux")]
+        std::os::unix::fs::symlink(&private, pack.join("content")).unwrap();
         assert_eq!(survey(&pack, &titles(), &AtomicBool::new(false)).unwrap_err(), LINK);
         assert!(is_ours(&pack, &dir));
         assert!(!is_ours(&pack.join("content"), &pack), "a link is never deleted through");
@@ -749,6 +757,7 @@ mod tests {
         assert_eq!(folder_name(Path::new("C:/x/Pok\u{e9}mon & <co>.zip")), "Pok_mon _ _co");
         assert_eq!(folder_name(Path::new("C:/x/\u{30ab}\u{30aa}\u{30b9}.zip")), "Pack");
         assert_eq!(folder_name(Path::new("C:/x/aux.1.zip")), "Pack");
+        #[cfg(windows)]
         assert_eq!(folder_name(Path::new("C:/")), "Pack");
         assert_eq!(folder_name(Path::new(&format!("C:/{}.zip", "a".repeat(100)))).len(), 40);
     }

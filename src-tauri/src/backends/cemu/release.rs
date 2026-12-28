@@ -48,7 +48,7 @@ use serde::Deserialize;
 
 pub struct Release {
     pub tag: &'static str,
-    /// The Windows build, from the project's GitHub releases.
+    /// The build for this system, from the project's GitHub releases.
     pub download: &'static str,
     /// The file's name, which is what it is saved as while it downloads.
     pub file: &'static str,
@@ -57,6 +57,7 @@ pub struct Release {
 }
 
 /// What everyone gets.
+#[cfg(windows)]
 pub const OMOIO: Release = Release {
     tag: "v2.6-4",
     download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-4/cemu-2.6-4-windows-x64.zip",
@@ -67,6 +68,7 @@ pub const OMOIO: Release = Release {
 /// The official Cemu, which a player can switch to on the Emulators screen.
 /// It is what Omoio installed until 0.3.3, and the portal menu goes through
 /// its windows as it did then (portal.rs).
+#[cfg(windows)]
 pub const OFFICIAL: Release = Release {
     tag: "v2.6",
     download: "https://github.com/cemu-project/Cemu/releases/download/v2.6/cemu-2.6-windows-x64.zip",
@@ -74,14 +76,40 @@ pub const OFFICIAL: Release = Release {
     sha256: "a6bcc2bc42a362d10213819948f3152fae7d47f70067f25939b51d3ddcfb0896",
 };
 
+/// What everyone gets. On Linux it comes inside Omoio's package instead of
+/// being downloaded: `file` is its name among Omoio's resources, and its
+/// SHA-256 lies beside it there (unpack_linux.rs).
+#[cfg(target_os = "linux")]
+pub const OMOIO: Release = Release {
+    tag: "v2.6-4",
+    download: "",
+    file: "cemu-2.6-4-linux-x64.tar.zst",
+    sha256: "",
+};
+
+/// The official Cemu, which a player can switch to on the Emulators screen,
+/// as its AppImage (SHA-256 checked on 27 December 2026).
+#[cfg(target_os = "linux")]
+pub const OFFICIAL: Release = Release {
+    tag: "v2.6",
+    download: "https://github.com/cemu-project/Cemu/releases/download/v2.6/Cemu-2.6-x86_64.AppImage",
+    file: "Cemu-2.6-x86_64.AppImage",
+    sha256: "0c20c4aeb800bb13d9bab9474ef45a6f8fcde6402cad9b32ac2a1bbd03186313",
+};
+
 /// The faster Cemu, which a player can switch to on the Emulators screen.
 /// Without a `download` and a `sha256` no screen offers it.
+#[cfg(windows)]
 pub const FASTER: Release = Release {
     tag: "v2.6-6",
     download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-6/cemu-2.6-6-windows-x64.zip",
     file: "cemu-2.6-6-windows-x64.zip",
     sha256: "dd718e6f7ff7704d7a0641319749ce7c6ab013b34514c74eea3a2fa4755d2c7b",
 };
+
+/// No faster build is made for Linux yet, so no screen offers one.
+#[cfg(target_os = "linux")]
+pub const FASTER: Release = Release { tag: "v2.6-6", download: "", file: "", sha256: "" };
 
 /// The first of Omoio's builds made from Cemu's main branch rather than from
 /// v2.6, by the number after the dash. It has SDL 3 and wxWidgets 3.3 in it;
@@ -246,6 +274,20 @@ mod tests {
     use super::*;
     use crate::core::versions::is_newer_release;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_linux_downloads_are_the_tagged_releases() {
+        assert_eq!(version(), "2.6-4");
+        assert_eq!(OFFICIAL.version(), "2.6");
+        assert!(OFFICIAL.download.starts_with("https://github.com/cemu-project/Cemu/"), "Cemu's own");
+        assert!(OFFICIAL.download.ends_with(&format!("/releases/download/{}/{}", OFFICIAL.tag, OFFICIAL.file)));
+        assert_eq!(OFFICIAL.sha256.len(), 64);
+        assert!(OFFICIAL.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert_eq!(OMOIO.file, format!("cemu-{}-linux-x64.tar.zst", version()));
+        assert!(OMOIO.download.is_empty(), "packaged, not downloaded");
+    }
+
+    #[cfg(windows)]
     #[test]
     fn the_downloads_are_the_tagged_releases() {
         assert_eq!(version(), "2.6-4");

@@ -426,7 +426,7 @@ fn file_names(game_id: &str, revision: Option<u16>) -> Vec<String> {
 
 /// Where Dolphin keeps the files it comes with, beside itself.
 fn shipped_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(super::install::install_dir(app)?.join("Sys").join("GameSettings"))
+    Ok(super::install::sys_dir(&super::install::install_dir(app)?).join("GameSettings"))
 }
 
 fn user_dir(app: &AppHandle) -> Result<PathBuf, String> {

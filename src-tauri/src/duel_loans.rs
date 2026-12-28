@@ -191,6 +191,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 4);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_half_written_loan_goes_and_one_held_open_waits_for_the_next_time() {
         use std::os::windows::fs::OpenOptionsExt;

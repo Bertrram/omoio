@@ -1,0 +1,82 @@
+diff --git a/src/Cafe/OS/libs/nsyshid/Dimensions.cpp b/src/Cafe/OS/libs/nsyshid/Dimensions.cpp
+index 8b5fe0a..a56686b 100644
+--- a/src/Cafe/OS/libs/nsyshid/Dimensions.cpp
++++ b/src/Cafe/OS/libs/nsyshid/Dimensions.cpp
+@@ -1236,6 +1236,10 @@ namespace nsyshid
+ 
+ 		dimFile->SetPosition(0);
+ 		dimFile->writeData(data.data(), data.size());
++#if !BOOST_OS_WINDOWS
++		// else it stays in Cemu's own buffer, and is lost if Cemu is ended
++		dimFile->flush();
++#endif
+ 	}
+ 
+ 	std::map<const uint32, const char*> DimensionsUSB::GetListMinifigs()
+diff --git a/src/Cafe/OS/libs/nsyshid/Infinity.cpp b/src/Cafe/OS/libs/nsyshid/Infinity.cpp
+index a91faf1..79d84bb 100644
+--- a/src/Cafe/OS/libs/nsyshid/Infinity.cpp
++++ b/src/Cafe/OS/libs/nsyshid/Infinity.cpp
+@@ -823,6 +823,10 @@ namespace nsyshid
+ 
+ 		infFile->SetPosition(0);
+ 		infFile->writeData(data.data(), data.size());
++#if !BOOST_OS_WINDOWS
++		// else it stays in Cemu's own buffer, and is lost if Cemu is ended
++		infFile->flush();
++#endif
+ 	}
+ 
+ 	bool InfinityUSB::RemoveFigure(uint8 position)
+diff --git a/src/Cafe/OS/libs/nsyshid/Skylander.cpp b/src/Cafe/OS/libs/nsyshid/Skylander.cpp
+index 2a4ad30..44edf51 100644
+--- a/src/Cafe/OS/libs/nsyshid/Skylander.cpp
++++ b/src/Cafe/OS/libs/nsyshid/Skylander.cpp
+@@ -1083,7 +1083,12 @@ namespace nsyshid
+ 			return;
+ 
+ 		skyFile->SetPosition(0);
+-		const sint32 written = skyFile->writeData(data.data(), data.size());
++		sint32 written = skyFile->writeData(data.data(), data.size());
++#if !BOOST_OS_WINDOWS
++		// else the figure's progress stays in Cemu's own buffer, and is lost if Cemu is ended
++		if (!skyFile->flush())
++			written = 0;
++#endif
+ 		const bool failed = written != (sint32)data.size();
+ 		if (failed && !saveFailed)
+ 		{
+diff --git a/src/Common/unix/FileStream_unix.cpp b/src/Common/unix/FileStream_unix.cpp
+index 4bc9b52..f70f25b 100644
+--- a/src/Common/unix/FileStream_unix.cpp
++++ b/src/Common/unix/FileStream_unix.cpp
+@@ -163,6 +163,16 @@ sint32 FileStream::writeData(const void* data, sint32 length)
+ 	return length;
+ }
+ 
++bool FileStream::flush()
++{
++	m_fileStream.flush();
++	if (m_fileStream.good())
++		return true;
++	// so that a later write is tried again
++	m_fileStream.clear();
++	return false;
++}
++
+ void FileStream::writeU64(uint64 v)
+ {
+ 	writeData(&v, sizeof(uint64));
+diff --git a/src/Common/unix/FileStream_unix.h b/src/Common/unix/FileStream_unix.h
+index 12c971d..8067a5c 100644
+--- a/src/Common/unix/FileStream_unix.h
++++ b/src/Common/unix/FileStream_unix.h
+@@ -36,6 +36,8 @@ class FileStream
+ 	void writeU32(uint32 v);
+ 	void writeU16(uint16 v);
+ 	void writeU8(uint8 v);
++	// hands what was written to the system, as every write does on Windows. False if it didn't take it all
++	bool flush();
+ 
+ 	// writing (strings)
+ 	void writeStringFmt(const char* format, ...);

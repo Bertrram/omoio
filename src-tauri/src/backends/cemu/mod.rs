@@ -6,6 +6,7 @@
 pub mod added_packs;
 pub mod compat;
 pub mod controllers;
+#[cfg_attr(target_os = "linux", path = "convert_linux.rs")]
 pub mod convert;
 pub mod extras;
 pub mod game_profile;
@@ -14,11 +15,14 @@ pub mod keys;
 pub(crate) mod old;
 pub mod pack_folders;
 pub mod packs;
+#[cfg_attr(target_os = "linux", path = "portal_linux.rs")]
 pub mod portal;
 pub mod release;
 pub mod sdl;
 pub mod start_errors;
 pub mod toypad;
+#[cfg(target_os = "linux")]
+mod unpack_linux;
 pub mod wua;
 
 use super::{not_unpacked, not_written, Seat, Temporary};
@@ -54,7 +58,33 @@ pub fn install_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(install_dir(app)?.join("Cemu.exe"))
+    Ok(program(&install_dir(app)?))
+}
+
+/// Where the program of the Cemu in `dir` is.
+fn program(dir: &Path) -> PathBuf {
+    #[cfg(windows)]
+    return dir.join("Cemu.exe");
+    #[cfg(target_os = "linux")]
+    return unpack_linux::program(dir);
+}
+
+/// The game profiles the Cemu in `dir` comes with.
+fn shipped_profiles(dir: &Path) -> PathBuf {
+    #[cfg(windows)]
+    return dir.join("gameProfiles");
+    #[cfg(target_os = "linux")]
+    return unpack_linux::shipped_profiles(dir);
+}
+
+/// Where the version installed is kept. On Linux it lies in the unpacked
+/// program, so the two change together.
+fn version_file(dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        dir.join(VERSION_FILE)
+    } else {
+        dir.join("app").join(VERSION_FILE)
+    }
 }
 
 /// Whether player 1 has to be on a Pro Controller here
@@ -131,10 +161,10 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
 
 pub fn detect_version(app: &AppHandle) -> Option<String> {
     let dir = install_dir(app).ok()?;
-    if !dir.join("Cemu.exe").is_file() {
+    if !program(&dir).is_file() {
         return None;
     }
-    let tag = std::fs::read_to_string(dir.join(VERSION_FILE)).ok()?;
+    let tag = std::fs::read_to_string(version_file(&dir)).ok()?;
     let tag = tag.trim();
     Some(tag.strip_prefix('v').unwrap_or(tag).to_string())
 }
@@ -197,34 +227,45 @@ pub async fn install(app: AppHandle, build: Option<release::Build>, cancel: Arc<
     let dir = install_dir(&app)?;
     let not_written = |why: std::io::Error| not_written("Cemu", &why);
     std::fs::create_dir_all(&dir).map_err(not_written)?;
-    let zip_path = dir.join(release.file);
-    let _zip_path = Temporary(zip_path.clone());
-
-    let request = client.get(release.download).header("User-Agent", USER_AGENT);
-    let download = or_cancelled(&cancel, answer("GitHub", "Cemu", request)).await.ok_or("cancelled")??;
-    let total = download.content_length().unwrap_or(0);
-    let mut file = tokio::fs::File::create(&zip_path).await.map_err(not_written)?;
-    let mut stream = download.bytes_stream();
-    let mut done: u64 = 0;
-    let mut hasher = Sha256::new();
-    loop {
-        let Some(next) = or_cancelled(&cancel, stream.next()).await else {
-            return Err("cancelled".to_string());
-        };
-        let Some(chunk) = next else {
-            break;
-        };
-        let chunk = chunk.map_err(|why| stopped("Cemu", why))?;
-        file.write_all(&chunk).await.map_err(not_written)?;
-        hasher.update(&chunk);
-        done += chunk.len() as u64;
-        emit(&app, "downloading", done, total);
-    }
-    file.flush().await.map_err(not_written)?;
-    drop(file);
-    let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if got != release.sha256 {
-        return Err("The Cemu download wasn't the file Omoio expects. Try again in a while.".to_string());
+    // Omoio's own Cemu is in its package on Linux, so nothing is fetched.
+    #[cfg(target_os = "linux")]
+    let official = build == release::Build::Official;
+    #[cfg(target_os = "linux")]
+    let packaged = if official { None } else { Some(unpack_linux::packaged(&app)?) };
+    #[cfg(windows)]
+    let packaged: Option<PathBuf> = None;
+    let zip_path = packaged.clone().unwrap_or_else(|| dir.join(release.file));
+    let _zip_path = packaged.is_none().then(|| Temporary(zip_path.clone()));
+    if packaged.is_some() {
+        #[cfg(target_os = "linux")]
+        unpack_linux::check(&zip_path)?;
+    } else {
+        let request = client.get(release.download).header("User-Agent", USER_AGENT);
+        let download = or_cancelled(&cancel, answer("GitHub", "Cemu", request)).await.ok_or("cancelled")??;
+        let total = download.content_length().unwrap_or(0);
+        let mut file = tokio::fs::File::create(&zip_path).await.map_err(not_written)?;
+        let mut stream = download.bytes_stream();
+        let mut done: u64 = 0;
+        let mut hasher = Sha256::new();
+        loop {
+            let Some(next) = or_cancelled(&cancel, stream.next()).await else {
+                return Err("cancelled".to_string());
+            };
+            let Some(chunk) = next else {
+                break;
+            };
+            let chunk = chunk.map_err(|why| stopped("Cemu", why))?;
+            file.write_all(&chunk).await.map_err(not_written)?;
+            hasher.update(&chunk);
+            done += chunk.len() as u64;
+            emit(&app, "downloading", done, total);
+        }
+        file.flush().await.map_err(not_written)?;
+        drop(file);
+        let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if got != release.sha256 {
+            return Err("The Cemu download wasn't the file Omoio expects. Try again in a while.".to_string());
+        }
     }
 
     // Its files are held open while it runs, one opened on its own or left
@@ -235,7 +276,18 @@ pub async fn install(app: AppHandle, build: Option<release::Build>, cancel: Arc<
     }
     emit(&app, "extracting", 0, 1);
     let (from, into) = (zip_path.clone(), dir.clone());
-    tauri::async_runtime::spawn_blocking(move || unpack(&from, &into))
+    #[cfg(windows)]
+    let unpacking = move || unpack(&from, &into);
+    #[cfg(target_os = "linux")]
+    let unpacking = move || {
+        let unpacked = if official {
+            unpack_linux::unpack_official(&from, &into, release.tag)
+        } else {
+            unpack_linux::unpack_packaged(&from, &into, release.tag)
+        };
+        unpacked.map_err(|why| not_unpacked("Cemu", &why))
+    };
+    tauri::async_runtime::spawn_blocking(unpacking)
         .await
         .map_err(|e| e.to_string())??;
 
@@ -248,16 +300,21 @@ pub async fn install(app: AppHandle, build: Option<release::Build>, cancel: Arc<
     if release::Build::chosen(&Settings::load(&settings_file)) != build {
         Settings::edit(&settings_file, |settings| build.keep(settings))?;
     }
-    std::fs::write(dir.join(VERSION_FILE), release.tag).map_err(not_written)?;
+    std::fs::write(version_file(&dir), release.tag).map_err(not_written)?;
 
     emit(&app, "done", 1, 1);
-    detect_version(&app).ok_or_else(|| "Cemu unpacked, but Cemu.exe isn't where it should be.".to_string())
+    #[cfg(windows)]
+    const GONE: &str = "Cemu unpacked, but Cemu.exe isn't where it should be.";
+    #[cfg(target_os = "linux")]
+    const GONE: &str = "Cemu unpacked, but its program isn't where it should be.";
+    detect_version(&app).ok_or_else(|| GONE.to_string())
 }
 
 /// The release zip holds one folder, such as `Cemu_2.6/`, around everything.
 /// It is dropped, so Cemu.exe sits in Omoio's folder whatever the version.
 /// Nothing is ever unpacked into `portable`, where the saves, settings and
 /// keys are, so installing again can't touch them.
+#[cfg(windows)]
 fn unpack(zip_path: &Path, dest: &Path) -> Result<(), String> {
     let failed = |why: std::io::Error| not_unpacked("Cemu", &why);
     let file = std::fs::File::open(zip_path).map_err(failed)?;
@@ -288,6 +345,7 @@ fn unpack(zip_path: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn without_top_folder(path: &Path) -> Option<PathBuf> {
     let mut parts = path.components();
     parts.next()?;
@@ -740,7 +798,7 @@ fn readable_meta(name: &str) -> bool {
 
 /// An unpacked Wii U title: the three folders Cemu itself looks for.
 fn is_game_folder(dir: &Path) -> bool {
-    ["code", "content", "meta"].iter().all(|part| dir.join(part).is_dir())
+    ["code", "content", "meta"].iter().all(|part| crate::core::files::any_case(dir, part).is_dir())
 }
 
 /// Archives usually unpack into a folder of their own name, so the game may
@@ -822,7 +880,7 @@ fn own_picture(root: &Path) -> Option<Vec<u8>> {
     }
     PICTURES
         .into_iter()
-        .find_map(|name| tga_as_png(&root.join("meta").join(name)))
+        .find_map(|name| tga_as_png(&crate::core::files::any_case(root, &format!("meta/{name}"))))
 }
 
 const PICTURES: [&str; 2] = ["bootTvTex.tga", "iconTex.tga"];
@@ -930,7 +988,7 @@ fn title_type(title_id: &str) -> Option<u8> {
 
 fn identify(picked: &Path) -> Result<Game, String> {
     let root = find_root(picked).ok_or("This doesn't look like an unpacked Wii U game.")?;
-    let xml = std::fs::read_to_string(root.join("meta").join("meta.xml"))
+    let xml = std::fs::read_to_string(crate::core::files::any_case(&root, "meta/meta.xml"))
         .map_err(|_| "Couldn't read meta.xml. This folder doesn't look like a Wii U game.".to_string())?;
     let (title_id, title, version) = read_meta(&xml)?;
 
@@ -1282,6 +1340,15 @@ fn tune_settings(settings: &Path, toy: Option<Toy>, port: u16, omoio: &mut Setti
     for notice in ["ControllerProfiles", "ShaderCompiling", "FriendService"] {
         text = set_setting(&text, &["Graphic", "Notification"], notice, "false");
     }
+    // Cemu's sound on Linux is Cubeb, number 3 (`IAudioAPI::AudioAPI`,
+    // audio/IAudioAPI.h, Cemu v2.6); DirectSound, 0, is Windows' own.
+    #[cfg(target_os = "linux")]
+    if matches!(setting(&text, &["Audio"], "api").as_deref().map(str::trim), None | Some("0")) {
+        text = set_setting(&text, &["Audio"], "api", "3");
+        if setting(&text, &["Audio"], "TVDevice").is_none_or(|device| device.trim().is_empty()) {
+            text = set_setting(&text, &["Audio"], "TVDevice", "default");
+        }
+    }
     let direct_sound = matches!(setting(&text, &["Audio"], "api").as_deref().map(str::trim), None | Some("0"));
     let no_device = setting(&text, &["Audio"], "TVDevice").is_none_or(|device| device.trim().is_empty());
     if direct_sound && no_device {
@@ -1464,7 +1531,7 @@ fn missing_file(path: &Path) -> Option<String> {
     if !path.is_dir() {
         return super::empty_image(path);
     }
-    let programs = match std::fs::read_dir(path.join("code")) {
+    let programs = match std::fs::read_dir(crate::core::files::any_case(path, "code")) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(super::no_program("program")),
         Err(_) => return None,
@@ -1500,14 +1567,9 @@ fn prepared_graphics(portable: &Path, title_id: &str) -> Prepared {
 /// Cemu is a GUI program; without this every start of it from Omoio would
 /// flash a console window over whatever the user is looking at.
 fn command(exe: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new(exe);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    cmd
+    // On Linux the emulator's own folder is the one that holds `app`.
+    let home = exe.ancestors().find(|dir| dir.file_name().is_some_and(|name| name == "app")).and_then(Path::parent);
+    crate::spawn::emulator(exe, home)
 }
 
 /// Cemu's overlay as a counter of frames a second: where on the screen it is,
@@ -1640,12 +1702,18 @@ impl super::EmulatorBackend for Cemu {
     }
 
     fn old_copy(&self, app: &AppHandle, picked: &Path) -> Option<Result<super::OldCopy, String>> {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = app;
+            old::picked_here(picked)
+        }
+        #[cfg(windows)]
         old::picked(picked, old::appdata(app).as_deref())
     }
 
     fn look_through(&self, app: &AppHandle, old: &super::OldCopy, cancel: &AtomicBool) -> Result<super::Holds, String> {
         let mut holds = old::look(old, &install_dir(app)?.join("portable"), cancel)?;
-        packs::from_old(app, &old.data, &mut holds);
+        packs::from_old(app, &old::settings_dir(&old.data), &mut holds);
         Ok(holds)
     }
 
@@ -1772,10 +1840,12 @@ impl super::EmulatorBackend for Cemu {
         let Ok(dir) = install_dir(app) else {
             return Ok(());
         };
-        if !dir.join("Cemu.exe").is_file() {
+        if !program(&dir).is_file() {
             return Ok(());
         }
         let portable = dir.join("portable");
+        #[cfg(target_os = "linux")]
+        convert::restore_interrupted(&portable.join("settings.xml"))?;
         let _ = write_first_settings(&portable);
         let toy = plugged_in(app, game);
         let omoio_file = settings_file(app);
@@ -3052,10 +3122,12 @@ Deluxe");
         let others = "<EmulateInfinityBase>false</EmulateInfinityBase>\n\
                       <EmulateDimensionsToypad>false</EmulateDimensionsToypad>\n";
         let with_others = format!("</EmulateSkylanderPortal>{others}");
-        assert_eq!(text, SKYLANDERS_BEFORE.replace("</EmulateSkylanderPortal>", &with_others));
+        // On Linux the sound is Cubeb's, number 3.
+        let before = if cfg!(windows) { SKYLANDERS_BEFORE.to_string() } else { SKYLANDERS_BEFORE.replace("<api>0</api>", "<api>3</api>") };
+        assert_eq!(text, before.replace("</EmulateSkylanderPortal>", &with_others));
         // Once Cemu has saved its own, with all three in, nothing changes
         // at all.
-        let saved = SKYLANDERS_BEFORE.replace(
+        let saved = before.replace(
             "<EmulateSkylanderPortal>true</EmulateSkylanderPortal>",
             "<EmulateSkylanderPortal>true</EmulateSkylanderPortal>\
              <EmulateInfinityBase>false</EmulateInfinityBase>\
@@ -3251,6 +3323,7 @@ Deluxe");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn going_to_the_faster_cemu_and_back_leaves_everything_in_portable() {
         use std::io::Write;
@@ -3461,6 +3534,7 @@ Deluxe");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn unpacking_again_replaces_the_program_and_leaves_portable() {
         use std::io::Write;
@@ -3492,6 +3566,7 @@ Deluxe");
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_release_folder_is_dropped_when_unpacking() {
         assert_eq!(without_top_folder(Path::new("Cemu_2.6/Cemu.exe")), Some(PathBuf::from("Cemu.exe")));

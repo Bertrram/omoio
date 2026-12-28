@@ -1,0 +1,67 @@
+# Omoio for Linux, a community port of https://github.com/Bertrram/omoio and
+# not an official Omoio release.
+#
+# Builds the tree this file is in. For a git tag of the port instead:
+#   OMOIO_GIT='https://example.org/omoio.git#tag=v0.6.0-linux' makepkg
+# Omoio's own Cemu (packaging/cemu) has to be there, either in
+# src-tauri/resources/emulators of the tree or in the folder OMOIO_CEMU names.
+pkgname=omoio
+pkgver=0.6.0
+pkgrel=1
+pkgdesc='A game library that sets up and runs console emulators (community Linux port)'
+arch=('x86_64')
+url='https://github.com/Bertrram/omoio'
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libglvnd' 'vulkan-icd-loader' 'libpulse' 'systemd-libs' 'at-spi2-core' 'xdg-utils' 'bash')
+makedepends=('cargo' 'nodejs' 'npm' 'cmake' 'nasm' 'pkgconf' 'git')
+optdepends=('polkit: setting up the virtual controller from inside Omoio')
+# LTO is Cargo's own here; makepkg's would break the C libraries it builds.
+options=('!lto' '!debug')
+install=omoio.install
+source=()
+if [[ -n ${OMOIO_GIT:-} ]]; then
+    source=("omoio::git+$OMOIO_GIT")
+    sha256sums=('SKIP')
+fi
+
+_tree() {
+    if [[ -n ${OMOIO_GIT:-} ]]; then echo "$srcdir/omoio"; else cd "$startdir/../../.." && pwd; fi
+}
+
+prepare() {
+    # A copy, so nothing is written into a local tree.
+    rm -rf "$srcdir/build" && mkdir -p "$srcdir/build"
+    tar -C "$(_tree)" --exclude=./node_modules --exclude=./dist --exclude=./out --exclude=./src-tauri/target \
+        --exclude=./src-tauri/gen --exclude=./.git --exclude=./packaging/linux/arch/src \
+        --exclude=./packaging/linux/arch/pkg -cf - . | tar -C "$srcdir/build" -xf -
+    cd "$srcdir/build"
+    # The static and C libraries are only for phones.
+    sed -i 's/^crate-type = .*/crate-type = ["rlib"]/' src-tauri/Cargo.toml
+    local emulators=src-tauri/resources/emulators
+    if [[ -n ${OMOIO_CEMU:-} ]]; then cp "$OMOIO_CEMU"/cemu-2.6-4-linux-x64.tar.zst{,.sha256} "$emulators/"; fi
+    (cd "$emulators" && sha256sum -c cemu-2.6-4-linux-x64.tar.zst.sha256)
+    npm ci --no-audit --no-fund
+}
+
+build() {
+    cd "$srcdir/build"
+    npx tauri icon Images/Icon/omoio-icon-1024.png
+    npm run build
+    cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features tauri/custom-protocol --bin omoio
+}
+
+package() {
+    cd "$srcdir/build"
+    local linux=packaging/linux lib="$pkgdir/usr/lib/Omoio"
+    install -Dm755 "${CARGO_TARGET_DIR:-src-tauri/target}/release/omoio" "$pkgdir/usr/bin/omoio"
+    install -Dm644 -t "$lib/licences" src-tauri/licences/*
+    install -Dm644 -t "$lib/emulators" src-tauri/resources/emulators/*
+    install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" $linux/60-omoio-uinput.rules
+    install -Dm644 -t "$pkgdir/usr/lib/modules-load.d" $linux/omoio-uinput.conf
+    install -Dm644 -t "$pkgdir/usr/share/metainfo" $linux/com.omoio.desktop.metainfo.xml
+    install -Dm644 $linux/arch/Omoio.desktop "$pkgdir/usr/share/applications/Omoio.desktop"
+    install -Dm644 src-tauri/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/omoio.png"
+    install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/omoio.png"
+    install -Dm644 "src-tauri/icons/128x128@2x.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/omoio.png"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

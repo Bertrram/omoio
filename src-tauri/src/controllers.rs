@@ -26,7 +26,25 @@ fn path(app: &AppHandle) -> Result<PathBuf, String> {
 /// it can't be opened now, so it is never saved over.
 fn load(app: &AppHandle) -> Result<Layouts, String> {
     let kept = Layouts::load(&path(app)?).map_err(|_| COULDNT_SAVE.to_string())?;
-    Ok(kept.unwrap_or_else(|| from_emulators(app)))
+    let layouts = kept.unwrap_or_else(|| from_emulators(app));
+    #[cfg(target_os = "linux")]
+    return Ok(with_automatic_pads(layouts));
+    #[cfg(windows)]
+    Ok(layouts)
+}
+
+/// Old Linux layouts saved Windows slots even when no controller was in
+/// them. Keep their button assignments and make those places automatic.
+#[cfg(target_os = "linux")]
+fn with_automatic_pads(mut layouts: Layouts) -> Layouts {
+    for players in std::iter::once(&mut layouts.every_game).chain(layouts.games.values_mut()) {
+        for player in players.iter_mut().filter(|player| player.pad.handler == "XInput") {
+            if let Some(slot) = (0..PLAYERS).find(|&slot| crate::pads::xinput_slot(slot).device == player.pad.device) {
+                player.pad = Pad::automatic(slot);
+            }
+        }
+    }
+    layouts
 }
 
 fn from_emulators(app: &AppHandle) -> Layouts {
@@ -114,7 +132,7 @@ pub fn current(app: &AppHandle, title_id: &str, connected: &[Pad]) -> Current {
     let own = !title_id.is_empty() && layouts.games.contains_key(title_id);
     let found = layouts.get(if own { title_id } else { "" }).cloned();
     let saved = found.is_some();
-    let spare = crate::pads::xinput_slots();
+    let spare = crate::pads::spare_pads();
     let connected = &crate::pads::awake(connected);
     // A joystick no hand holds, such as vJoy, is given to a player only when
     // someone picks it (pads.rs, `seatable`).
@@ -168,7 +186,7 @@ pub fn undo(app: &AppHandle, players: Vec<Player>) -> Result<(), String> {
 /// Gives all four players their pad's own layout, pads plugged in first.
 pub fn restore_defaults(app: &AppHandle, title_id: &str) -> Result<(), String> {
     let connected = crate::pads::awake(&crate::pads::connected());
-    let players = pad_layout::default_players(&crate::pads::seatable(&connected), &crate::pads::xinput_slots());
+    let players = pad_layout::default_players(&crate::pads::seatable(&connected), &crate::pads::spare_pads());
     keep(app, title_id, &players)
 }
 
@@ -318,10 +336,27 @@ fn for_this_start(players: &[Player], friend: Option<(Way, Pad)>, apart: Option<
 /// The pad an emulator hears the friend on: the one plugged in for them
 /// where there is one (`pads::keep_apart`), and one Omoio serves otherwise.
 fn friends_pad(way: Way) -> Pad {
+    #[cfg(target_os = "linux")]
+    if let Some(pad) = crate::coop::xbox_pad::friend() {
+        return pad;
+    }
     match crate::pads::apart() {
         Some(slot) => crate::pads::xinput_slot(slot),
         None => Pad::omoio(crate::dsu::slot_for(way)),
     }
+}
+
+/// Linux has no XInput slot for player 2 to wait on. An empty place 2 of a
+/// PS3 game waits for the friend's controller by its name instead, which
+/// RPCS3 takes when it is plugged in, so a friend can join a game that runs.
+#[cfg(target_os = "linux")]
+fn keeping_a_place(given: Vec<Player>) -> Vec<Player> {
+    let place = pad_layout::friends_place(Way::Two);
+    let empty = given.get(place).is_none_or(|player| player.pad.is_none() || player.pad.is_automatic());
+    if given.is_empty() || !empty {
+        return given;
+    }
+    pad_layout::with_friend(&given, Way::Two, crate::coop::xbox_pad::waiting())
 }
 
 /// The players the running game was started with, as its emulator was told.
@@ -336,6 +371,10 @@ pub fn player_two_waits_on() -> Option<usize> {
 }
 
 fn waits_on(player: &Player) -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    if player.pad == crate::coop::xbox_pad::waiting() {
+        return player.buttons.is_empty().then_some(0);
+    }
     let slot = (0..4).find(|&slot| crate::pads::xinput_slot(slot).device == player.pad.device);
     slot.filter(|_| player.buttons.is_empty())
 }
@@ -485,6 +524,20 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     }
     *seated = friend.is_some();
     let given = for_this_start(&players, friend, crate::pads::apart());
+    #[cfg(target_os = "linux")]
+    let given = {
+        let mut given = given;
+        if matches!(backend.console(), Console::WiiU | Console::Wii | Console::GameCube)
+            && crate::dsu::port(crate::dsu::LATE_SLOT).is_some()
+        {
+            if let Some(first) = given.first_mut().filter(|first| first.pad.is_automatic()) {
+                first.pad = Pad::omoio(crate::dsu::LATE_SLOT);
+            }
+        }
+        given
+    };
+    #[cfg(target_os = "linux")]
+    let given = if backend.console() == Console::Ps3 && !*seated { keeping_a_place(given) } else { given };
     if *seated {
         let pads: Vec<&str> = given.iter().map(|player| player.pad.device.as_str()).collect();
         crate::omoio_log::line(&format!("With a friend, the players are on [{}]", pads.join(", ")));
@@ -514,6 +567,20 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_ps3_games_empty_place_waits_for_the_friends_controller() {
+        let waiting = crate::coop::xbox_pad::waiting();
+        let one = Player::on(pad("PS5 Controller 0", "SDL"));
+        for two in [vec![], vec![Player::on(Pad::none())]] {
+            let given = keeping_a_place([vec![one.clone()], two].concat());
+            assert_eq!((&given[0], &given[1].pad), (&one, &waiting));
+            assert_eq!(waits_on(&given[1]), Some(0));
+        }
+        let taken = vec![one.clone(), Player::on(pad("PS5 Controller 1", "SDL"))];
+        assert_eq!(keeping_a_place(taken.clone()), taken, "somebody plays as player 2");
+    }
+
     fn pad(device: &str, handler: &str) -> Pad {
         Pad {
             device: device.to_string(),
@@ -531,6 +598,21 @@ mod tests {
             saved: true,
             lone: false,
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn players_on_old_xinput_slots_keep_their_buttons_and_wait_for_a_controller() {
+        let buttons = [("South".to_string(), "East".to_string())].into_iter().collect();
+        let old = Player::with_buttons(crate::pads::xinput_slot(0), buttons);
+        let mut layouts = Layouts::default();
+        layouts.set("", vec![old.clone(), Player::on(Pad::none())]);
+        layouts.set("game", vec![Player::on(Pad::keyboard()), old.clone()]);
+        let layouts = with_automatic_pads(layouts);
+        assert_eq!(layouts.every_game[0], Player { pad: Pad::automatic(0), ..old.clone() });
+        assert!(layouts.every_game[1].pad.is_none());
+        assert!(layouts.games["game"][0].pad.is_keyboard());
+        assert_eq!(layouts.games["game"][1], Player { pad: Pad::automatic(0), ..old });
     }
 
     #[test]

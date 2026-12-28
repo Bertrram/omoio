@@ -54,7 +54,7 @@ pub fn prepare(app: &AppHandle, id: &str) {
     let Ok(dir) = install::install_dir(app) else {
         return;
     };
-    let file = dir.join("Sys").join("GameSettings").join(FILE);
+    let file = install::sys_dir(&dir).join("GameSettings").join(FILE);
     if !wanted(id, install::detect_version(app).as_deref(), file.exists()) {
         return;
     }
@@ -96,6 +96,8 @@ mod tests {
         assert!(!wanted("SK8P52", Some("2609a"), false), "Trap Team");
     }
 
+    /// Linux installs a later release, which has the file of its own.
+    #[cfg(windows)]
     #[test]
     fn this_goes_when_dolphin_has_the_patch() {
         assert_eq!(super::super::release::VERSION, WITHOUT_IT, "take swap_force.rs out if the new release has SVX.ini");

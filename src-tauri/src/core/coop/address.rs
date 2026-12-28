@@ -166,6 +166,19 @@ fn mapped(value: &[u8], id: &[u8; 12]) -> Option<SocketAddr> {
 /// within 30. Over the internet a way that opens has done so within a second.
 pub const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(24);
 
+/// How long they try when both have the same outside address, which only a
+/// router that turns a packet round lets through. One that does has done so
+/// within a second.
+pub const GIVE_UP_AT_HOME: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// Whether one of `theirs` is an outside IPv4 address of `mine`: both are
+/// behind the same router. Addresses in the home say nothing of that, since
+/// every home uses the same ones.
+pub fn same_outside(mine: &[SocketAddr], theirs: &[SocketAddr]) -> bool {
+    let outside = |at: &SocketAddr| matches!(at.ip(), IpAddr::V4(ip) if !ip.is_private());
+    mine.iter().any(|a| outside(a) && theirs.iter().any(|b| b.ip() == a.ip()))
+}
+
 /// Why the two PCs can't reach each other, as far as Omoio can tell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoWay {
@@ -182,10 +195,9 @@ impl NoWay {
     /// From this PC's addresses and router and the other's, which are in the
     /// codes.
     pub fn why(place: Place, mine: (Router, &[SocketAddr]), theirs: (Router, &[SocketAddr])) -> NoWay {
-        let same = |a: &SocketAddr| a.is_ipv4() && theirs.1.iter().any(|b| b.ip() == a.ip());
         if place == Place::Home {
             NoWay::Unknown
-        } else if mine.1.iter().any(same) {
+        } else if same_outside(mine.1, theirs.1) {
             NoWay::SameNetwork
         } else if mine.0 == Router::Changes && theirs.0 == Router::Changes {
             NoWay::BothChange
@@ -213,6 +225,9 @@ impl NoWay {
     pub fn words_to_friend(self, host: &str) -> String {
         match self {
             NoWay::Unknown => format!("Couldn't connect. Try with {host} joining you instead."),
+            NoWay::SameNetwork if cfg!(target_os = "linux") => {
+                format!("You are on the same network. Ask {host} to choose Play over your own network, then type the new code.")
+            }
             NoWay::SameNetwork => format!("You are on the same network. Ask {host} to choose Play over your own network."),
             why => why.words(host),
         }
@@ -227,6 +242,15 @@ mod tests {
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn only_outside_addresses_say_two_are_behind_one_router() {
+        let at = |list: &[&str]| list.iter().map(|at| at.parse().unwrap()).collect::<Vec<SocketAddr>>();
+        let mine = at(&["81.10.20.30:5000", "192.168.1.20:6000"]);
+        assert!(same_outside(&mine, &at(&["81.10.20.30:5001", "192.168.1.30:6001"])));
+        // Every home has a 192.168.1.20.
+        assert!(!same_outside(&mine, &at(&["90.40.50.60:5000", "192.168.1.20:6000"])));
     }
 
     fn home() -> Vec<Net> {

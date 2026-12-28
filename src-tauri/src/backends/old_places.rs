@@ -2,11 +2,17 @@
 //! running now, a shortcut in the Start menu, or what its installer wrote to
 //! the registry. No drive and no folder of the player's is looked through.
 
+#[cfg(windows)]
 use super::processes;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+#[cfg(windows)]
+use tauri::Manager;
+#[cfg(windows)]
 use windows::core::HSTRING;
+#[cfg(windows)]
 use windows::Win32::Foundation::ERROR_SUCCESS;
+#[cfg(windows)]
 use windows::Win32::System::Registry::{
     RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
@@ -81,6 +87,14 @@ pub fn shut(emulator: &str, folders: &[PathBuf]) -> Option<String> {
     Some(format!("Omoio couldn't open a folder {emulator} keeps its saves in, so some of them aren't listed here."))
 }
 
+/// An emulator of the player's own isn't looked for on Linux yet, so none is
+/// offered to bring over (bring_over.rs).
+#[cfg(target_os = "linux")]
+pub fn programs(_app: &AppHandle, _exe: &str, _name: &str, _emudeck: &str) -> Vec<PathBuf> {
+    Vec::new()
+}
+
+#[cfg(windows)]
 /// The programs called `exe`, such as "rpcs3.exe". A shortcut is opened only
 /// when it, or the folder it is in, has `name` in its own name. `emudeck` is
 /// where EmuDeck puts the program among its emulators
@@ -103,6 +117,7 @@ pub fn programs(app: &AppHandle, exe: &str, name: &str, emudeck: &str) -> Vec<Pa
     found
 }
 
+#[cfg(windows)]
 fn in_menu(menu: &Path, exe: &str, name: &str) -> Vec<PathBuf> {
     let entries = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
     let shortcut = |path: &PathBuf| path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("lnk"));
@@ -122,6 +137,7 @@ fn in_menu(menu: &Path, exe: &str, name: &str) -> Vec<PathBuf> {
     found
 }
 
+#[cfg(windows)]
 /// A text in the registry. An empty `value` is the key's own.
 pub fn registry_text(root: HKEY, key: &str, value: &str) -> Option<String> {
     let mut text = [0u16; 1024];
@@ -142,6 +158,7 @@ pub fn registry_text(root: HKEY, key: &str, value: &str) -> Option<String> {
     (status == ERROR_SUCCESS && !held.is_empty()).then(|| String::from_utf16_lossy(held))
 }
 
+#[cfg(windows)]
 pub fn registry_number(root: HKEY, key: &str, value: &str) -> Option<u32> {
     let mut number = 0u32;
     let mut size = std::mem::size_of::<u32>() as u32;
@@ -195,6 +212,7 @@ pub(crate) mod tests {
         assert_eq!(numbers(text, "Playtime"), [("BLES01689".to_string(), 7_200_000)]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_shortcuts_with_the_emulators_name_are_followed() {
         let dir = std::env::temp_dir().join(format!("omoio-old-places-{}", std::process::id()));
@@ -227,6 +245,7 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn what_the_registry_lacks_is_none() {
         assert!(registry_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "SystemRoot").is_some());

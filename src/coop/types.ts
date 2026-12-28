@@ -27,7 +27,7 @@ export interface Seat {
 /// `driver_state` gives it and with each `driver` event.
 export type Driver =
   | { state: "fetching"; done: number; total: number }
-  | { state: "ready" | "missing" | "checking" | "installing" | "declined" | "wrong-file" | "no-connection" | "restart" | "silent" };
+  | { state: "ready" | "missing" | "no-permission" | "no-module" | "checking" | "installing" | "declined" | "wrong-file" | "no-connection" | "restart" | "silent" };
 
 /// The session as Rust says it with each `coop` event and `coop_state`. The
 /// same as in src-tauri/src/core/coop/state.rs.
@@ -134,6 +134,7 @@ export type FromHost =
 export type ToPage =
   | { t: "open"; port: number; epoch: number; ufrag: string; pass: string; fingerprint: string }
   | { t: "say"; text: string }
+  | { t: "ended"; text: string }
   | { t: "pad"; bytes: number[] }
   /// The menu button: the card opens, or closes.
   | { t: "menu" }

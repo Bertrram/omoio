@@ -11,8 +11,11 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use crate::keys::VK_F11;
+#[cfg(target_os = "linux")]
+use crate::win_types::HwndExt;
+#[cfg(windows)]
 use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_F11;
 
 /// Where the game picture sits inside our window: across the whole of it,
 /// below the bar at the top, which keeps showing what is running and the way
@@ -62,10 +65,19 @@ impl Drop for Starting<'_> {
 /// `Instant` doesn't on Windows: a game left running overnight was played
 /// for the evening, not the night ("QueryUnbiasedInterruptTime function",
 /// Microsoft Learn: the count leaves out time the system spends asleep or
-/// in hibernation).
+/// in hibernation). Linux's CLOCK_MONOTONIC leaves it out too.
 struct Awake(u64);
 
 impl Awake {
+    #[cfg(target_os = "linux")]
+    fn now() -> Self {
+        let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: fills in the struct handed over.
+        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut at) };
+        Self(at.tv_sec as u64 * 10_000_000 + at.tv_nsec as u64 / 100)
+    }
+
+    #[cfg(windows)]
     fn now() -> Self {
         let mut hundred_nanoseconds = 0;
         // Fails only without somewhere to put the time.
@@ -122,6 +134,8 @@ struct Running {
     /// while Omoio is minimised waits outside it.
     seen: bool,
     fullscreen: bool,
+    #[cfg(target_os = "linux")]
+    placement: overlay::Placement,
     /// Taken off the screen for Big Picture while the game carries on.
     hidden: bool,
     started: Awake,
@@ -160,6 +174,8 @@ impl Session {
             window: None,
             seen: false,
             fullscreen: false,
+            #[cfg(target_os = "linux")]
+            placement: overlay::Placement::default(),
             hidden: false,
             started: Awake::now(),
             began: std::time::SystemTime::now(),
@@ -252,16 +268,20 @@ impl Session {
 
     /// Hands the keyboard and pad back to the game after Omoio moved it,
     /// unless it is hidden behind Big Picture, and says whether the game is
-    /// in front afterwards. Only from Omoio, the emulator or nobody: a
-    /// program the user went to keeps the front. Once, at once; see
+    /// in front afterwards. A program the user went to keeps the front.
+    /// Once, at once. Windows also accepts an empty foreground. See
     /// `give_game_front` for the hand-over that also makes sure it held.
     pub fn focus_game(&self) -> bool {
         let Some((game, pid)) = self.shown() else {
             return false;
         };
-        match first_step(front_now(game, pid, 0)) {
+        let front = overlay::front();
+        match next_step(front_at(front, game, pid, 0)) {
             Step::Wait => true,
+            #[cfg(windows)]
             Step::Take => overlay::bring_to_front(game),
+            #[cfg(target_os = "linux")]
+            Step::Take => overlay::bring_to_front(game, front),
             Step::Stop => false,
         }
     }
@@ -281,7 +301,7 @@ impl Session {
 
     /// Puts the game picture back, and with `activate` gives it the keyboard.
     /// Not the one of a game being stopped.
-    pub fn show_game(&self, activate: bool) {
+    pub fn show_game(&self, _activate: bool) {
         let window = {
             let mut inner = self.inner.lock().unwrap();
             let Some(running) = inner.as_mut().filter(|r| !r.stopped_by_us) else {
@@ -291,7 +311,10 @@ impl Session {
             running.window
         };
         if let Some(window) = window {
-            overlay::show(window, activate);
+            #[cfg(windows)]
+            overlay::show(window, _activate);
+            #[cfg(target_os = "linux")]
+            overlay::show(window);
         }
     }
 
@@ -306,6 +329,11 @@ impl Session {
     pub fn set_fullscreen(&self, on: bool) {
         if let Some(running) = self.inner.lock().unwrap().as_mut() {
             running.fullscreen = on;
+            // Asked for anew, also when only the window had left it.
+            #[cfg(target_os = "linux")]
+            {
+                running.placement = Default::default();
+            }
         }
     }
 
@@ -320,6 +348,10 @@ impl Session {
     fn adopt_window(&self, window: isize) {
         if let Some(running) = self.inner.lock().unwrap().as_mut() {
             running.window = Some(window);
+            #[cfg(target_os = "linux")]
+            {
+                running.placement = overlay::Placement::default();
+            }
         }
     }
 
@@ -572,8 +604,47 @@ fn kill(pid: u32) {
         .output();
 }
 
-#[cfg(not(windows))]
-fn kill(_pid: u32) {}
+/// Ends the process and everything it started, as `taskkill /T /F` does.
+#[cfg(target_os = "linux")]
+fn kill(pid: u32) {
+    if pid <= 1 {
+        return;
+    }
+    // Found before any is ended, since a child whose parent goes is moved.
+    let all = with_descendants(pid);
+    for pid in all {
+        // SAFETY: a signal to one process of the player's own.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    }
+}
+
+/// The process and those it started, and those they started.
+#[cfg(target_os = "linux")]
+fn with_descendants(pid: u32) -> Vec<u32> {
+    let parents: Vec<(u32, u32)> = std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
+        .filter_map(|pid| Some((pid, stat_of(pid)?.1)))
+        .collect();
+    let mut all = vec![pid];
+    let mut at = 0;
+    while at < all.len() {
+        let of = all[at];
+        all.extend(parents.iter().filter(|(_, parent)| *parent == of).map(|(child, _)| *child));
+        at += 1;
+    }
+    all
+}
+
+/// A process's state letter and its parent (proc(5), stat).
+#[cfg(target_os = "linux")]
+fn stat_of(pid: u32) -> Option<(char, u32)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let mut fields = stat.rsplit_once(") ")?.1.split(' ');
+    Some((fields.next()?.chars().next()?, fields.next()?.parse().ok()?))
+}
 
 fn still_running(pid: u32) -> bool {
     #[cfg(windows)]
@@ -589,10 +660,10 @@ fn still_running(pid: u32) -> bool {
         };
         String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
     }
-    #[cfg(not(windows))]
+    // One that has ended and isn't collected yet runs no more.
+    #[cfg(target_os = "linux")]
     {
-        let _ = pid;
-        false
+        stat_of(pid).is_some_and(|(state, _)| state != 'Z' && state != 'X')
     }
 }
 
@@ -669,6 +740,7 @@ pub fn watch(app: AppHandle, pid: u32) {
         let mut counted_at = std::time::Instant::now();
         let (mut covered, mut behind) = (false, Behind::default());
         // How often the game's window was found under Omoio's.
+        #[cfg(windows)]
         let mut lifted = 0u32;
         std::thread::spawn({
             let app = app.clone();
@@ -707,8 +779,19 @@ pub fn watch(app: AppHandle, pid: u32) {
             let pressed = crate::portal_menu::menu_key_pressed(VK_F11, &mut f11);
             if let (true, Some(game)) = (pressed, session.window()) {
                 if !crate::big_picture::is_on() && overlay::ours_has_focus(game, host) {
+                    #[cfg(windows)]
                     let now = !session.is_fullscreen();
+                    // The desktop or the emulator may have ended it since.
+                    #[cfg(target_os = "linux")]
+                    let now = !(session.is_fullscreen() && crate::x11::is_fullscreen(game));
                     session.set_fullscreen(now);
+                    #[cfg(target_os = "linux")]
+                    {
+                        if !now {
+                            raise_omoio_for_game(&app);
+                        }
+                        place(&window, &session);
+                    }
                     let _ = app.emit("game-fullscreen", now);
                     give_game_front(&app);
                 }
@@ -732,7 +815,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                     }
                 }
                 if let (Look::Take, Some(game)) = (&come_to, found) {
-                    take_window(&app, &session, game, host, pid);
+                    take_window(&app, &session, game, host, pid, true);
                     attached = true;
                     pads_unasked = Some(std::time::Instant::now());
                     let _ = app.emit("game-started", session.playing());
@@ -778,7 +861,10 @@ pub fn watch(app: AppHandle, pid: u32) {
                         // The emulator's own window can be in front of the
                         // question.
                         if overlay::front_belongs_to(&[pid]) {
+                            #[cfg(windows)]
                             overlay::bring_to_front(host);
+                            #[cfg(target_os = "linux")]
+                            overlay::bring_to_front(host, overlay::front());
                         }
                     }
                 }
@@ -786,7 +872,10 @@ pub fn watch(app: AppHandle, pid: u32) {
 
             if attached {
                 match session.window().filter(|&game| overlay::exists(game)) {
-                    Some(game) => overlay::keep(game, host),
+                    Some(_game) => {
+                        #[cfg(windows)]
+                        overlay::keep(_game, host);
+                    }
                     None => {
                         // Should an emulator make its game's window again
                         // while the game runs on, the new one is taken, and
@@ -796,7 +885,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                         // found in the code, not what closed Dolphin on
                         // Alt+Tab for players, which is still not found.
                         if let Some(game) = overlay::find_window(pid, &is_game) {
-                            take_window(&app, &session, game, host, pid);
+                            take_window(&app, &session, game, host, pid, false);
                             session.note("took the game's new window: the one it had was gone, and the game ran on");
                         } else {
                             gone = true;
@@ -804,9 +893,21 @@ pub fn watch(app: AppHandle, pid: u32) {
                     }
                 }
                 place(&window, &session);
+                // With everything minimised GNOME once gave the keyboard to a
+                // window of the emulator's that is kept out of sight.
+                #[cfg(target_os = "linux")]
+                if let Some((game, _)) = session.shown() {
+                    let front = overlay::front();
+                    if crate::x11::is_unseen(front) && overlay::process_of(front) == pid && !crate::x11::minimised(game) {
+                        overlay::bring_to_front(game, front);
+                    }
+                }
                 if let (Some(backend), Some(game)) = (backend, session.window()) {
                     backend.tidy_window(pid, game);
                 }
+                // X11's window managers keep a window over the one it
+                // belongs to (`overlay::attach`), so only Windows looks.
+                #[cfg(windows)]
                 if let Some((game, _)) = session.shown() {
                     if overlay::keep_over(game, host) {
                         lifted += 1;
@@ -867,6 +968,7 @@ pub fn watch(app: AppHandle, pid: u32) {
 }
 
 /// How many times one game's log says that its window was under Omoio's.
+#[cfg(windows)]
 const LIFTS_NOTED: u32 = 5;
 
 /// Takes the game's window into Omoio's, when it first appears or when the
@@ -875,14 +977,26 @@ const LIFTS_NOTED: u32 = 5;
 /// portal menu, which keeps the game deaf while it is up. Looked at again for
 /// a moment afterwards (`give_game_front`), as Omoio's own window can take the
 /// front back while the emulator is still starting.
-fn take_window(app: &AppHandle, session: &Session, game: isize, host: isize, pid: u32) {
-    overlay::attach(game, host);
+fn take_window(app: &AppHandle, session: &Session, game: isize, _host: isize, pid: u32, _first: bool) {
+    #[cfg(windows)]
+    overlay::attach(game, _host);
     session.adopt_window(game);
+    #[cfg(target_os = "linux")]
+    if let Some(window) = app.get_webview_window("main") {
+        place(&window, session);
+    }
     crate::coop::window_taken(app, game, pid);
     if session.is_hidden() {
         overlay::hide(game);
-    } else if front_is_ours(pid) && !crate::portal_menu::showing(app) {
+        return;
+    }
+    #[cfg(windows)]
+    if front_is_ours(pid) && !crate::portal_menu::showing(app) {
         give_game_front(app);
+    }
+    #[cfg(target_os = "linux")]
+    if _first && !crate::portal_menu::showing(app) {
+        session.focus_game();
     }
 }
 
@@ -935,6 +1049,20 @@ impl Behind {
 /// (`wasapi_stream_render_loop`, src/cubeb_wasapi.cpp in the cubeb Dolphin
 /// 2609a is built with). The device's name may be the player's own, so it is
 /// left out.
+#[cfg(target_os = "linux")]
+fn note_sound_output(app: &AppHandle, pid: u32) {
+    let mut outputs = crate::coop::sound::Outputs::new();
+    let mut heard = SoundOutput::at_first(outputs.now());
+    let session = app.state::<Session>();
+    while session.pid() == Some(pid) {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        if let Some(said) = heard.look(outputs.now()) {
+            session.note(said);
+        }
+    }
+}
+
+#[cfg(windows)]
 fn note_sound_output(app: &AppHandle, pid: u32) {
     use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
     use windows::Win32::System::Com::{
@@ -964,6 +1092,20 @@ fn note_sound_output(app: &AppHandle, pid: u32) {
     }
 }
 
+/// Who the log says has the sound device.
+#[cfg(windows)]
+macro_rules! sound_of {
+    () => {
+        "Windows"
+    };
+}
+#[cfg(target_os = "linux")]
+macro_rules! sound_of {
+    () => {
+        "Linux"
+    };
+}
+
 /// The sound device Windows has now, by its id, and the last one it had.
 struct SoundOutput {
     now: Option<String>,
@@ -983,12 +1125,12 @@ impl SoundOutput {
         }
         self.now = found.clone();
         let Some(found) = found else {
-            return Some("Windows has no sound device");
+            return Some(concat!(sound_of!(), " has no sound device"));
         };
         Some(match self.last.replace(found.clone()) {
-            None => "Windows has a sound device now",
-            Some(last) if last == found => "Windows has its sound device back",
-            Some(_) => "Windows moved its sound to another device",
+            None => concat!(sound_of!(), " has a sound device now"),
+            Some(last) if last == found => concat!(sound_of!(), " has its sound device back"),
+            Some(_) => concat!(sound_of!(), " moved its sound to another device"),
         })
     }
 }
@@ -1123,19 +1265,23 @@ pub fn quiet_game(app: &AppHandle) {
     });
 }
 
-/// Whether the window in front is Omoio's or the game's emulator's, or there
-/// is none, as there isn't for a moment while Windows switches. Anything
-/// else is a program the player went to, which Omoio never takes the front
-/// from.
+/// Whether Omoio or the emulator has the front. Windows also allows a
+/// briefly empty foreground while switching windows.
+#[cfg(windows)]
 pub(crate) fn front_is_ours(pid: u32) -> bool {
     if overlay::front() != 0 {
         return overlay::front_belongs_to(&[std::process::id(), pid]);
     }
     // Nobody is in front for a moment on the way to another program too, so
     // nobody counts only when it is still nobody a look later, as
-    // `next_step` has it.
+    // `retry_step` has it.
     std::thread::sleep(LOOK_EVERY);
     overlay::front() == 0 || overlay::front_belongs_to(&[std::process::id(), pid])
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn front_is_ours(pid: u32) -> bool {
+    overlay::front_belongs_to(&[std::process::id(), pid])
 }
 
 /// What is in front, seen from a game Omoio is handing the front to.
@@ -1188,12 +1334,16 @@ enum Step {
     Stop,
 }
 
-/// At the moment Omoio hands over: the front is taken from Omoio's own
-/// windows, the emulator's and nobody, never from another program.
-fn first_step(front: Front) -> Step {
+/// At the moment Omoio hands over after the player asks.
+fn next_step(front: Front) -> Step {
     match front {
         Front::Game => Step::Wait,
-        Front::Nobody | Front::OmoioMain | Front::OmoioOther | Front::Emulator => Step::Take,
+        Front::OmoioMain | Front::OmoioOther | Front::Emulator => Step::Take,
+        #[cfg(windows)]
+        Front::Nobody => Step::Take,
+        // Mutter can give the front to its overview or to a Wayland app.
+        #[cfg(target_os = "linux")]
+        Front::Nobody => Step::Stop,
         Front::EmulatorDialog | Front::Other => Step::Stop,
     }
 }
@@ -1204,7 +1354,8 @@ fn first_step(front: Front) -> Step {
 /// counts only when it was so at the look before too, so a switch to
 /// another program, which may pass through nobody (`Front::Nobody`), is
 /// never cut short.
-fn next_step(front: Front, covers_screen: bool, nobody_before: bool) -> Step {
+#[cfg(windows)]
+fn retry_step(front: Front, covers_screen: bool, nobody_before: bool) -> Step {
     match front {
         Front::Game => Step::Wait,
         Front::Nobody if nobody_before => Step::Take,
@@ -1218,7 +1369,10 @@ fn next_step(front: Front, covers_screen: bool, nobody_before: bool) -> Step {
 /// What is in front now. `main` is Omoio's own window, 0 when it doesn't
 /// matter which of Omoio's windows it is.
 fn front_now(game: isize, emulator: u32, main: isize) -> Front {
-    let front = overlay::front();
+    front_at(overlay::front(), game, emulator, main)
+}
+
+fn front_at(front: isize, game: isize, emulator: u32, main: isize) -> Front {
     if front == 0 {
         return Front::Nobody;
     }
@@ -1255,6 +1409,7 @@ fn front_now(game: isize, emulator: u32, main: isize) -> Front {
 
 /// Whether the game's picture fills the screen, so Omoio's own window has
 /// nothing the user can see or use while the game is on it.
+#[cfg(windows)]
 fn covers_screen(session: &Session) -> bool {
     crate::big_picture::is_on() || session.is_fullscreen()
 }
@@ -1268,13 +1423,65 @@ fn covers_screen(session: &Session) -> bool {
 /// still bring up one of its windows after a second and a half. These
 /// numbers are Omoio's own choice, not measured on a player's PC; the
 /// player tests in December 2026 will say whether they are right.
+#[cfg(windows)]
 const KEEP_WATCH: std::time::Duration = std::time::Duration::from_millis(3000);
 const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+#[cfg(windows)]
 const TAKES: u32 = 5;
 
 /// Which hand-over is being watched. A newer one ends the watch of the one
 /// before, so two never look at once.
 static HANDOVER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Brings Omoio's window up before a fullscreen game goes back into it, or
+/// before Big Picture takes the game off the screen. Only on the player's
+/// own asking, with Omoio or its emulator still in front and no visible
+/// emulator dialog to answer.
+#[cfg(target_os = "linux")]
+pub fn raise_omoio_for_game(app: &AppHandle) {
+    let session = app.state::<Session>();
+    let Some((game, pid)) = session.shown() else { return };
+    let from = overlay::front();
+    if matches!(front_at(from, game, pid, 0), Front::Other | Front::Nobody | Front::EmulatorDialog) {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else { return };
+    let _ = window.unminimize();
+    if let Ok(host) = window.hwnd() {
+        overlay::bring_to_front(host.id(), from);
+    }
+}
+
+/// Hands over after an explicit player action. The originating window must
+/// keep focus if the desktop needs time to manage a window just shown again.
+#[cfg(target_os = "linux")]
+pub fn give_game_front(app: &AppHandle) {
+    let session = app.state::<Session>();
+    let turn = HANDOVER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let Some((game, pid)) = session.shown() else {
+        return;
+    };
+    let from = overlay::front();
+    if next_step(front_at(from, game, pid, 0)) != Step::Take || overlay::bring_to_front(game, from) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let current = HANDOVER.load(std::sync::atomic::Ordering::Relaxed) == turn;
+            if !current
+                || overlay::front() != from
+                || app.state::<Session>().shown() != Some((game, pid))
+                || crate::portal_menu::showing(&app)
+                || overlay::bring_to_front(game, from)
+            {
+                return;
+            }
+        }
+    });
+}
 
 /// Gives the game the front and makes sure it keeps it: after the portal
 /// menu closes, after Resume, after leaving Big Picture into a game that
@@ -1301,6 +1508,7 @@ static HANDOVER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 /// presses Alt when Windows refuses, and this looks again for a moment in
 /// case something takes the front straight back. Never from another
 /// program, and off the calling thread after the first try.
+#[cfg(windows)]
 pub fn give_game_front(app: &AppHandle) {
     let session = app.state::<Session>();
     session.focus_game();
@@ -1312,6 +1520,7 @@ pub fn give_game_front(app: &AppHandle) {
     std::thread::spawn(move || keep_front(&app, game, pid, turn));
 }
 
+#[cfg(windows)]
 fn keep_front(app: &AppHandle, game: isize, pid: u32, turn: u64) {
     use std::sync::atomic::Ordering;
     let main = app
@@ -1343,7 +1552,7 @@ fn keep_front(app: &AppHandle, game: isize, pid: u32, turn: u64) {
         }
         let front = front_now(game, pid, main);
         last = front;
-        match next_step(front, covers_screen(&session), nobody_before) {
+        match retry_step(front, covers_screen(&session), nobody_before) {
             Step::Wait => {}
             Step::Stop => return left_with(front),
             Step::Take if takes == TAKES => return left_with(front),
@@ -1366,6 +1575,7 @@ fn keep_front(app: &AppHandle, game: isize, pid: u32, turn: u64) {
 /// it keeps it too when the keyboard brought it there, as someone may be on
 /// the way to a button in the bar. The mouse is done with the bar once it is
 /// let go, and the game would stay deaf to the pad until clicked.
+#[cfg(windows)]
 pub fn omoio_activated(app: &AppHandle) {
     let session = app.state::<Session>();
     if session.shown().is_none() || crate::portal_menu::showing(app) {
@@ -1386,6 +1596,33 @@ pub fn omoio_activated(app: &AppHandle) {
         // A moment for what the press set off, such as the portal menu.
         std::thread::sleep(AFTER_PRESS);
         if overlay::front() == main && !crate::portal_menu::showing(&app) {
+            give_game_front(&app);
+        }
+    });
+}
+
+/// The same on Linux, where a restore from the dash or Alt+Tab brings up
+/// Omoio's window and not the game's inside it: without this the game stays
+/// deaf to the pad and keys until clicked. A click in Omoio's bar is let
+/// finish first, so its button still works.
+#[cfg(target_os = "linux")]
+pub fn omoio_activated(app: &AppHandle) {
+    let session = app.state::<Session>();
+    if session.shown().is_none() || crate::portal_menu::showing(app) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let held = || crate::x11::pointer().is_some_and(|at| at.left);
+        while held() {
+            std::thread::sleep(LOOK_EVERY);
+        }
+        // A moment for what the press set off, such as the portal menu.
+        std::thread::sleep(AFTER_PRESS);
+        let Some(host) = app.get_webview_window("main").and_then(|window| window.hwnd().ok()) else {
+            return;
+        };
+        if overlay::front() == host.id() && !held() && !crate::portal_menu::showing(&app) {
             give_game_front(&app);
         }
     });
@@ -1566,6 +1803,14 @@ fn keep_session_log(
     let problems = if fresh { ending::log_problems(console, &emulator_log, 40) } else { Vec::new() };
     let crash_line = if fresh && refusal.is_none() { ending::log_crash(console, &emulator_log) } else { None };
     let exit_code = ended.process.as_ref().and_then(|process| process.exit_code());
+    #[cfg(target_os = "linux")]
+    let by_signal = ended
+        .process
+        .as_ref()
+        .and_then(|process| process.ended())
+        .map(|exit| matches!(exit, crate::process_watch::Exit::Signal { .. }));
+    #[cfg(not(target_os = "linux"))]
+    let by_signal = None;
     // The display driver's events name no process, so they are what Windows
     // has already written about the last moments of the game.
     let display = match ended.process.as_ref().filter(|_| !ours) {
@@ -1580,6 +1825,7 @@ fn keep_session_log(
         refusal,
         stopped_by_us: ended.stopped_by_us,
         exit_code,
+        by_signal,
         crash_line,
         events: display,
     };
@@ -1622,7 +1868,7 @@ fn keep_session_log(
         say_refused(app, &ended.playing, line, ending::vulkan_failed(said));
     }
 
-    let waits = !ours && exit_code.is_some_and(ending::windows_reports);
+    let waits = !ours && evidence.by_signal != Some(false) && exit_code.is_some_and(ending::windows_reports);
     if let Some(process) = ended.process.as_ref().filter(|_| waits) {
         let (pid, created, started) = (process.pid, process.created, process.started());
         let about_it: Vec<_> = crate::event_log::wait_for_events(started, ended_at, |xml| {
@@ -1734,6 +1980,7 @@ fn list_session(
 
 /// Fills the content area, or the whole screen when the user asked for that
 /// or Big Picture is on.
+#[cfg(windows)]
 pub fn place(window: &WebviewWindow, session: &Session) {
     let Some(game) = session.window() else {
         return;
@@ -1757,13 +2004,43 @@ pub fn place(window: &WebviewWindow, session: &Session) {
     overlay::place(game, x, y, width, height);
 }
 
+#[cfg(target_os = "linux")]
+pub fn place(window: &WebviewWindow, session: &Session) {
+    let Ok(host) = window.hwnd() else { return };
+    let host = host.id();
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let mut inner = session.inner.lock().unwrap();
+    let Some(running) = inner.as_mut() else { return };
+    let Some(game) = running.window else { return };
+    let fullscreen = running.fullscreen || crate::big_picture::is_on();
+    let below_bar = if fullscreen {
+        None
+    } else {
+        let Some(at) = crate::x11::geometry(host) else { return };
+        let below = under_the_bar((at.left, at.top), (at.right - at.left, at.bottom - at.top), scale);
+        Some(clear_of_the_edges(below, scale, crate::x11::has_state(host, "_NET_WM_STATE_MAXIMIZED_HORZ")))
+    };
+    running.placement.place(game, host, below_bar, crate::big_picture::is_on());
+}
+
 /// How tall the game's window is to cover a screen this tall. One line more
 /// while a friend is shown the game: a graphics card may hand the screen
 /// itself to a window that fits it exactly, and Windows then has no picture
 /// of the window to send. Seen with Cemu's Vulkan on an NVIDIA card, 24
 /// December 2026.
+#[cfg(any(windows, test))]
 fn covering(screen: i32, friend: bool) -> i32 {
     screen + i32::from(friend)
+}
+
+/// Leaves the edges of Omoio's window free for a drag to resize it by, five
+/// units of the interface wide (tauri-runtime-wry's `BORDERLESS_RESIZE_INSET`).
+/// Under the game's window they were out of the mouse's reach, so only the top
+/// edge resized. A maximised window has no edges to drag.
+#[cfg(any(target_os = "linux", test))]
+fn clear_of_the_edges((x, y, width, height): (i32, i32, i32, i32), scale: f64, maximised: bool) -> (i32, i32, i32, i32) {
+    let edge = if maximised { 0 } else { (5.0 * scale).ceil() as i32 };
+    (x + edge, y, width - 2 * edge, height - edge)
 }
 
 /// The part of Omoio's window below the bar, in the screen's pixels: its
@@ -1779,6 +2056,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_game_leaves_the_windows_edges_to_the_mouse() {
+        assert_eq!(clear_of_the_edges((320, 161, 1280, 805), 1.0, false), (325, 161, 1270, 800));
+        assert_eq!(clear_of_the_edges((0, 52, 1920, 1028), 1.0, true), (0, 52, 1920, 1028));
+        assert_eq!(clear_of_the_edges((0, 0, 100, 100), 1.5, false), (8, 0, 84, 92));
+    }
+
+    #[test]
     fn a_friend_is_told_the_nearest_reason_the_game_is_deaf() {
         assert_eq!(phase_of(false, false, false), Phase::Playing);
         assert_eq!(phase_of(true, true, true), Phase::Menu);
@@ -1786,6 +2070,27 @@ mod tests {
         assert_eq!(phase_of(false, false, true), Phase::Away);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_game_is_ended_with_everything_it_started() {
+        let mut game = std::process::Command::new("/bin/sh").args(["-c", "sleep 60 & wait"]).spawn().unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while with_descendants(game.id()).len() < 2 && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let all = with_descendants(game.id());
+        assert_eq!(all.len(), 2);
+        assert!(still_running(game.id()));
+        kill(game.id());
+        game.wait().unwrap();
+        while still_running(all[1]) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!still_running(all[0]) && !still_running(all[1]));
+        assert!(Awake::now().seconds_since() < 5);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn omoios_own_log_stays_when_the_sessions_go() {
         let logs = std::env::temp_dir().join(format!("omoio-forget-kept-{}", std::process::id()));
@@ -1844,16 +2149,17 @@ mod tests {
         let id = |name: &str| Some(name.to_string());
         let mut sound = SoundOutput::at_first(id("tv"));
         assert_eq!(sound.look(id("tv")), None);
-        assert_eq!(sound.look(None), Some("Windows has no sound device"));
+        assert_eq!(sound.look(None), Some(concat!(sound_of!(), " has no sound device")));
         assert_eq!(sound.look(None), None);
-        assert_eq!(sound.look(id("tv")), Some("Windows has its sound device back"));
-        assert_eq!(sound.look(id("headset")), Some("Windows moved its sound to another device"));
-        assert_eq!(sound.look(None), Some("Windows has no sound device"));
-        assert_eq!(sound.look(id("tv")), Some("Windows moved its sound to another device"));
+        assert_eq!(sound.look(id("tv")), Some(concat!(sound_of!(), " has its sound device back")));
+        assert_eq!(sound.look(id("headset")), Some(concat!(sound_of!(), " moved its sound to another device")));
+        assert_eq!(sound.look(None), Some(concat!(sound_of!(), " has no sound device")));
+        assert_eq!(sound.look(id("tv")), Some(concat!(sound_of!(), " moved its sound to another device")));
         let mut none = SoundOutput::at_first(None);
-        assert_eq!(none.look(id("tv")), Some("Windows has a sound device now"));
+        assert_eq!(none.look(id("tv")), Some(concat!(sound_of!(), " has a sound device now")));
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_session_joins_the_list_without_costing_the_others() {
         let dir = std::env::temp_dir().join(format!("omoio-session-list-{}", std::process::id()));
@@ -1987,6 +2293,13 @@ mod tests {
         assert!((60..62).contains(&session.end(1).unwrap().seconds));
     }
 
+    /// A program that runs `count` seconds, standing in for an emulator.
+    #[cfg(target_os = "linux")]
+    fn ping(count: &str) -> std::process::Child {
+        std::process::Command::new("sleep").arg(count).spawn().unwrap()
+    }
+
+    #[cfg(windows)]
     fn ping(count: &str) -> std::process::Child {
         std::process::Command::new("ping")
             .args(["-n", count, "127.0.0.1"])
@@ -1999,6 +2312,10 @@ mod tests {
         Playing { title_id: "BLES01234".into(), title: "A game".into(), console: crate::core::console::Console::Ps3 }
     }
 
+    /// What a game Omoio ends ends with: taskkill's 1, or SIGKILL's 9 as a
+    /// shell has it.
+    const ENDED_WITH: u32 = if cfg!(windows) { 1 } else { 128 + 9 };
+
     #[test]
     fn a_game_ended_for_the_next_one_is_gone_and_closed_off_once() {
         let session = Session::default();
@@ -2009,7 +2326,7 @@ mod tests {
         session.stop_and_wait(pid, std::time::Duration::MAX);
         let ended = session.end(pid).expect("still there to be closed off");
         assert!(ended.stopped_by_us);
-        assert_eq!(ended.process.and_then(|process| process.exit_code()), Some(1), "gone before the next one starts");
+        assert_eq!(ended.process.and_then(|process| process.exit_code()), Some(ENDED_WITH), "gone before the next one starts");
         assert!(session.end(pid).is_none(), "its watcher finds nothing left to close off");
     }
 
@@ -2091,39 +2408,50 @@ mod tests {
 
     #[test]
     fn the_front_is_never_taken_from_another_program() {
-        assert_eq!(first_step(Front::Other), Step::Stop);
+        assert_eq!(next_step(Front::Other), Step::Stop);
+        #[cfg(windows)]
         for covers in [false, true] {
             for nobody_before in [false, true] {
-                assert_eq!(next_step(Front::Other, covers, nobody_before), Step::Stop);
+                assert_eq!(retry_step(Front::Other, covers, nobody_before), Step::Stop);
             }
         }
     }
 
     #[test]
-    fn a_hand_over_takes_the_front_from_omoio_the_emulator_and_nobody() {
-        assert_eq!(first_step(Front::OmoioMain), Step::Take);
-        assert_eq!(first_step(Front::OmoioOther), Step::Take);
-        assert_eq!(first_step(Front::Emulator), Step::Take);
-        assert_eq!(first_step(Front::Nobody), Step::Take);
-        assert_eq!(first_step(Front::Game), Step::Wait);
+    fn a_hand_over_takes_the_front_from_omoio_and_the_emulator() {
+        assert_eq!(next_step(Front::OmoioMain), Step::Take);
+        assert_eq!(next_step(Front::OmoioOther), Step::Take);
+        assert_eq!(next_step(Front::Emulator), Step::Take);
+        assert_eq!(next_step(Front::Game), Step::Wait);
         // A dialog or message of the emulator's is left to be read.
-        assert_eq!(first_step(Front::EmulatorDialog), Step::Stop);
+        assert_eq!(next_step(Front::EmulatorDialog), Step::Stop);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_hand_over_leaves_the_linux_overview_or_a_wayland_app_in_front() {
+        let front = front_at(0, 123, 456, 789);
+        assert_eq!(front, Front::Nobody);
+        assert_eq!(next_step(front), Step::Stop);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn omoios_window_is_taken_back_only_over_a_game_that_fills_the_screen() {
-        assert_eq!(next_step(Front::OmoioMain, true, false), Step::Take);
-        assert_eq!(next_step(Front::OmoioMain, false, false), Step::Stop);
+        assert_eq!(retry_step(Front::OmoioMain, true, false), Step::Take);
+        assert_eq!(retry_step(Front::OmoioMain, false, false), Step::Stop);
         // The portal menu, opened again, keeps the front.
-        assert_eq!(next_step(Front::OmoioOther, true, false), Step::Stop);
+        assert_eq!(retry_step(Front::OmoioOther, true, false), Step::Stop);
     }
 
+    #[cfg(windows)]
     #[test]
     fn nobody_in_front_waits_one_look_before_it_counts() {
-        assert_eq!(next_step(Front::Nobody, true, false), Step::Wait);
-        assert_eq!(next_step(Front::Nobody, true, true), Step::Take);
-        assert_eq!(next_step(Front::Game, true, true), Step::Wait);
-        assert_eq!(next_step(Front::Emulator, false, false), Step::Take);
-        assert_eq!(next_step(Front::EmulatorDialog, true, true), Step::Stop);
+        assert_eq!(next_step(Front::Nobody), Step::Take);
+        assert_eq!(retry_step(Front::Nobody, true, false), Step::Wait);
+        assert_eq!(retry_step(Front::Nobody, true, true), Step::Take);
+        assert_eq!(retry_step(Front::Game, true, true), Step::Wait);
+        assert_eq!(retry_step(Front::Emulator, false, false), Step::Take);
+        assert_eq!(retry_step(Front::EmulatorDialog, true, true), Step::Stop);
     }
 }

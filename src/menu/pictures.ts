@@ -1,5 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { figurePictures } from "../api";
+import { linux } from "../system";
 import { image, node } from "./dom";
 import { t } from "../language";
 
@@ -34,7 +35,8 @@ export function getPicturesLine(toGet = pictures?.toGet): HTMLElement | "" {
 /// A piece's own picture by its number, or `null` when Omoio has none.
 export function pictureOf(number: number | null | undefined): string | null {
   if (number == null || !pictures?.names.has(String(number))) return null;
-  const source = convertFileSrc(`${pictures.folder}\\${number}.png`);
+  const sep = linux ? "/" : "\\";
+  const source = convertFileSrc(`${pictures.folder}${sep}${number}.png`);
   return broken.has(source) ? null : source;
 }
 

@@ -23,6 +23,7 @@ import {
 import { lines } from "./components/icons";
 import { asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
 import { node, svg } from "./menu/dom";
+import { GAME, gameHint, openGame } from "./menu/game";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtons, skipHeld, VIEW, type Hint, type Move } from "./menu/input";
 import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/invite";
 import { notice, notify, problem, type Notice } from "./menu/notices";
@@ -32,6 +33,7 @@ import { columns, mostColumns } from "./menu/text";
 import { act, acting, inTurn } from "./menu/turns";
 import { openView, VIEW_WORDS } from "./menu/view";
 import { t } from "./language";
+import { linux } from "./system";
 
 /// The Disney Infinity base menu, drawn by Omoio over the running game in
 /// the window the portal menu uses, and used with the pad alone. The base is
@@ -485,7 +487,7 @@ function renderFoot(): HTMLElement {
   if (places[place]) hints.push(["West", t("Take off")]);
   if (deletable(entry)) hints.push(["Start", t("Rename")], [HOLD, t("Hold to delete")]);
   hints.push(...inviteHint(), [VIEW, VIEW_WORDS, () => press(VIEW)]);
-  hints.push(["East", t("Close")]);
+  hints.push(...gameHint(() => shown), ["East", t("Close")]);
   foot.append(hintRow(hints, true));
   return foot;
 }
@@ -498,9 +500,10 @@ function renderUnavailable(note: string) {
   const head = node("div", "portal-head");
   head.appendChild(node("div", "portal-title", "Infinity Base"));
   const foot = node("div", "portal-foot");
-  foot.appendChild(hintRow([["East", t("Close")]], true));
+  foot.appendChild(hintRow([...gameHint(() => shown), ["East", t("Close")]], true));
   panel.append(head, node("p", "portal-unavailable-note", note), foot);
   root.replaceChildren(panel);
+  attachAsk(root);
 }
 
 /// Draws the whole menu again, keeping where the list was scrolled so
@@ -524,6 +527,7 @@ function render() {
   drawHold();
   attachAsk(root);
   attachRename(root);
+  attachAsk(root);
 }
 
 // ---- moving ----
@@ -721,7 +725,9 @@ async function refresh() {
 // ---- the pad ----
 
 function press(input: string) {
-  // Over a game the menu isn't offered in, only closing does anything.
+  if (questionUp()) return pressAsk(input);
+  if (linux && input === GAME && !renaming()) return void openGame(() => shown);
+  // Over a game the menu isn't offered in, only that and closing do anything.
   if (unavailable) {
     if (input === "East") void closePortalMenu();
     return;
@@ -823,7 +829,13 @@ async function finishHold() {
       await deleteToyFigure(path);
       files = await toyFiles().catch(() => files);
       render();
-      notify({ kind: "done", title: t("{name} is in the Recycle Bin", { name }), detail: t("Restore it from there to get it back. If yours is off, there is a copy in your figures folder, under Infinity, Backups.") });
+      notify({
+        kind: "done",
+        title: linux ? t("{name} is in the Trash", { name: name }) : t("{name} is in the Recycle Bin", { name: name }),
+        detail: linux
+          ? t("Restore it from there to get it back. There is a copy in your figures folder too, under {folder}.", { folder: "Infinity, Backups" })
+          : t("Restore it from there to get it back. If yours is off, there is a copy in your figures folder, under Infinity, Backups."),
+      });
     } catch (err) {
       render();
       notify(problem(err, t("Couldn't delete that figure.")));

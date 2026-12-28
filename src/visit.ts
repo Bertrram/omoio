@@ -14,6 +14,7 @@ import type { Duel, FromHost, ToPage } from "./coop/types";
 import { after, barWords, cardLines, delayWords, leaveWords, over, SLOW, start, turnNote, turnWords, type Pick, type Visit } from "./coop/visitWords";
 import { node } from "./menu/dom";
 import { t } from "./language";
+import { linux } from "./system";
 
 /// The game on a friend's PC, in a window of its own: the picture under a bar
 /// that says whose PC it is and is always there, and a card with what the
@@ -77,7 +78,8 @@ const line = link(video, last, audio, hand, {
       change({ picture: true });
       note(turnNote(visit));
     }
-    if (now < height) note(t("Lower picture quality, to keep up"));
+    // Linux draws the picture itself and says nothing of its quality.
+    if (!linux && now < height) note(t("Lower picture quality, to keep up"));
     height = now;
   },
 });
@@ -91,6 +93,9 @@ function told(message: ToPage) {
         .open(message)
         .then((own) => (own ? visitAnswer(message.epoch, own.ufrag, own.pass) : undefined))
         .catch(() => end("broken"));
+      break;
+    case "ended":
+      end({ text: message.text });
       break;
     case "say":
       line.say(message.text);
@@ -152,6 +157,7 @@ function toldDuel(now: Duel | null) {
 }
 
 function heard(word: FromHost, text: string) {
+  if (visit.ended) return;
   visitHeard(text).catch(() => {});
   const before = visit;
   visit = after(visit, word);
@@ -182,6 +188,7 @@ function isBack() {
 function end(why: NonNullable<Visit["ended"]>) {
   if (endedAt) return;
   endedAt = performance.now();
+  noteBox.classList.remove("shown");
   closeCard();
   held = hand.held(endedAt);
   line.close();
@@ -530,7 +537,7 @@ window.setInterval(() => {
   bar.delay.classList.toggle("slow", delay !== null && delay > SLOW);
   if (delay === null) return;
   slowFor = delay > SLOW ? slowFor + 1 : 0;
-  if (slowFor === SLOW_FOR) note(t("The connection is slow, {delay} ms.", { delay }));
+  if (!linux && slowFor === SLOW_FOR) note(t("The connection is slow, {delay} ms.", { delay }));
   visitLine(delay).catch(() => {});
 }, 1000);
 

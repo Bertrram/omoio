@@ -15,18 +15,108 @@ use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 use tauri::{AppHandle, Manager};
 
+#[cfg(windows)]
 const EXE: &str = "Cemu.exe";
+/// The process of an AppImage or a build of one's own.
+#[cfg(target_os = "linux")]
+const EXE: &str = "Cemu";
 
+#[cfg(windows)]
 pub fn appdata(app: &AppHandle) -> Option<PathBuf> {
     app.path().config_dir().ok().map(|dir| dir.join("Cemu"))
 }
 
+#[cfg(windows)]
 pub fn copies(app: &AppHandle) -> Vec<OldCopy> {
     let appdata = appdata(app);
     // EmuDeck's place for it is in functions/EmuScripts/emuDeckCemu.ps1.
     let programs = old_places::programs(app, EXE, "cemu", "cemu");
     let folders = programs.iter().filter_map(|program| program.parent()).chain(appdata.as_deref());
     folders.filter_map(|folder| picked(folder, appdata.as_deref())?.ok()).collect()
+}
+
+#[cfg(target_os = "linux")]
+pub fn copies(_app: &AppHandle) -> Vec<OldCopy> {
+    standard_places().iter().filter(|(config, data)| split_holds(config, data)).map(|(_, data)| data_copy(data)).collect()
+}
+
+/// The config and data folders a Cemu that isn't portable keeps its own in on
+/// Linux: settings.xml in the first, keys.txt and mlc01 in the second
+/// (`CemuApp::DeterminePaths`, gui/CemuApp.cpp, Cemu v2.6). The player's own
+/// and the flatpak's.
+#[cfg(target_os = "linux")]
+fn standard_places() -> Vec<(PathBuf, PathBuf)> {
+    let set = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
+    let Some(home) = set("HOME") else { return Vec::new() };
+    let config = set("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+    let data = set("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+    let flatpak = home.join(".var/app/info.cemu.Cemu");
+    vec![
+        (config.join("Cemu"), data.join("Cemu")),
+        (flatpak.join("config/Cemu"), flatpak.join("data/Cemu")),
+    ]
+}
+
+#[cfg(target_os = "linux")]
+fn split_holds(config: &Path, data: &Path) -> bool {
+    config.join("settings.xml").is_file() || data.join("keys.txt").is_file() || data.join("mlc01").is_dir()
+}
+
+#[cfg(target_os = "linux")]
+fn data_copy(data: &Path) -> OldCopy {
+    OldCopy { console: Console::WiiU, name: "Cemu", data: data.to_path_buf(), program: None, exes: &[EXE], user: None }
+}
+
+/// Where the settings.xml of the Cemu with its data in `data` is.
+#[cfg(windows)]
+pub fn settings_dir(data: &Path) -> PathBuf {
+    data.to_path_buf()
+}
+
+#[cfg(target_os = "linux")]
+pub fn settings_dir(data: &Path) -> PathBuf {
+    settings_among(data, &standard_places())
+}
+
+#[cfg(target_os = "linux")]
+fn settings_among(data: &Path, standard: &[(PathBuf, PathBuf)]) -> PathBuf {
+    let beside = standard.iter().find(|(config, held)| held == data && config.join("settings.xml").is_file());
+    beside.map_or_else(|| data.to_path_buf(), |(config, _)| config.clone())
+}
+
+/// `picked`, for a Linux folder: a config or data folder of a Cemu that isn't
+/// portable, a flatpak's folder, or the one an AppImage lies in. A portable
+/// one and a folder that holds its data are read as on Windows.
+#[cfg(target_os = "linux")]
+pub fn picked_here(folder: &Path) -> Option<Result<OldCopy, String>> {
+    picked_among(folder, &standard_places())
+}
+
+#[cfg(target_os = "linux")]
+fn picked_among(folder: &Path, standard: &[(PathBuf, PathBuf)]) -> Option<Result<OldCopy, String>> {
+    let nothing = || Err("This Cemu hasn't saved anything yet, so there is nothing to bring over.".to_string());
+    let found = |config: &Path, data: &Path| if split_holds(config, data) { Ok(data_copy(data)) } else { nothing() };
+    if folder.join("portable").is_dir() {
+        return Some(Ok(data_copy(&folder.join("portable"))));
+    }
+    if let Some((config, data)) = standard.iter().find(|(config, data)| folder == config || folder == data) {
+        return Some(found(config, data));
+    }
+    let (config, data) = (folder.join("config/Cemu"), folder.join("data/Cemu"));
+    if config.is_dir() || data.is_dir() {
+        return Some(found(&config, &data));
+    }
+    if let Some(copy) = picked(folder, None) {
+        return Some(copy);
+    }
+    // The folder the program is in, an AppImage or a build of its own.
+    let has_program = std::fs::read_dir(folder).into_iter().flatten().flatten().any(|entry| {
+        entry.path().is_file() && entry.file_name().to_string_lossy().to_ascii_lowercase().starts_with("cemu")
+    });
+    has_program.then(|| {
+        let held = standard.iter().find(|(config, data)| split_holds(config, data));
+        held.map_or_else(nothing, |(_, data)| Ok(data_copy(data)))
+    })
 }
 
 fn holds_data(dir: &Path) -> bool {
@@ -39,7 +129,12 @@ fn holds_data(dir: &Path) -> bool {
 /// there, and otherwise in %APPDATA%\Cemu, while Cemu 1 kept everything
 /// beside Cemu.exe (`ActiveSettings.cpp`).
 pub fn picked(folder: &Path, appdata: Option<&Path>) -> Option<Result<OldCopy, String>> {
-    let program = folder.join(EXE);
+    // Linux also meets a Windows Cemu's folder, on a drive both systems use.
+    let named = |dir: &Path| {
+        let found = [EXE, "Cemu.exe"].into_iter().map(|name| dir.join(name)).find(|file| file.is_file());
+        found.unwrap_or_else(|| dir.join(EXE))
+    };
+    let program = named(folder);
     let copy = |data: PathBuf, program: PathBuf| {
         let program = Some(program).filter(|file| file.is_file());
         Ok(OldCopy { console: Console::WiiU, name: "Cemu", data, program, exes: &[EXE], user: None })
@@ -49,7 +144,7 @@ pub fn picked(folder: &Path, appdata: Option<&Path>) -> Option<Result<OldCopy, S
         return Some(copy(portable, program));
     }
     if holds_data(folder) {
-        let program = if program.is_file() { program } else { folder.parent().unwrap_or(folder).join(EXE) };
+        let program = if program.is_file() { program } else { named(folder.parent().unwrap_or(folder)) };
         return Some(copy(folder.to_path_buf(), program));
     }
     program.is_file().then(|| match appdata.filter(|dir| holds_data(dir)) {
@@ -60,14 +155,21 @@ pub fn picked(folder: &Path, appdata: Option<&Path>) -> Option<Result<OldCopy, S
 
 /// The Wii U's storage of the Cemu with its data in `root`.
 fn mlc(root: &Path) -> PathBuf {
+    let config = settings_dir(root);
+    let named = super::mlc_folder(&config);
+    // None named: beside the other data, which on Linux isn't where the
+    // settings are.
+    if named == config.join("mlc01") {
+        return root.join("mlc01");
+    }
     // `join` leaves one that is whole as it is.
-    root.join(super::mlc_folder(root))
+    root.join(named)
 }
 
 /// The account games are played as, by its folder's name (`m_persistent_id`,
 /// config/CemuConfig.h line 489 and CemuConfig.cpp line 314).
 fn account(root: &Path) -> String {
-    let text = std::fs::read_to_string(root.join("settings.xml")).unwrap_or_default();
+    let text = std::fs::read_to_string(settings_dir(root).join("settings.xml")).unwrap_or_default();
     let set = super::setting(&text, &["Account"], "PersistentId").and_then(|id| id.trim().parse::<u32>().ok());
     format!("{:08x}", set.unwrap_or(0x8000_0001))
 }
@@ -76,7 +178,7 @@ fn account(root: &Path) -> String {
 /// 139), and the games installed in its storage (Cafe/TitleList/
 /// TitleList.cpp lines 278 to 289).
 fn games(root: &Path, mlc: &Path, holds: &mut Holds, cancel: &AtomicBool) {
-    let text = std::fs::read_to_string(root.join("settings.xml")).unwrap_or_default();
+    let text = std::fs::read_to_string(settings_dir(root).join("settings.xml")).unwrap_or_default();
     let listed = super::setting(&text, &[], "GamePaths").unwrap_or_default();
     let entries = listed.split("<Entry>").skip(1).filter_map(|rest| rest.split("</Entry>").next());
     let folders = entries.map(|raw| PathBuf::from(quick_xml::escape::unescape(raw).map_or(raw.into(), |text| text.into_owned())));
@@ -125,7 +227,7 @@ fn titles(mlc: &Path) -> Vec<String> {
 
 /// The game's name from the copy of its meta.xml kept beside the save.
 fn save_name(folder: &Path) -> Option<String> {
-    let xml = std::fs::read_to_string(folder.join("meta").join("meta.xml")).ok()?;
+    let xml = std::fs::read_to_string(crate::core::files::any_case(folder, "meta/meta.xml")).ok()?;
     let name = super::element(&xml, "longname_en")?;
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     (!name.is_empty()).then_some(name)
@@ -209,8 +311,12 @@ Close any program that has it open, then look again.";
 
 /// A keys.txt `keys::keys_text` refuses that still holds keys, saved as
 /// UTF-16 with no mark, reads once it is saved again as UTF-8.
+#[cfg(windows)]
 const THEIR_KEYS_NOT_TEXT: &str = "Your keys.txt isn't plain text, so your keys were left out. \
 Save it as UTF-8 in Notepad, then look again.";
+#[cfg(target_os = "linux")]
+const THEIR_KEYS_NOT_TEXT: &str = "Your keys.txt isn't plain text, so your keys were left out. \
+Save it as UTF-8 in a text editor, then look again.";
 
 /// The text of their keys.txt, read the way a keys file they add is
 /// (`keys::keys_text`). None when their Cemu has no keys.txt.
@@ -284,7 +390,7 @@ Once the game is in Omoio, press Import game, then Choose a folder, and pick the
 
 /// `omoio` is the data folder of Omoio's own Cemu.
 pub fn look(old: &OldCopy, omoio: &Path, cancel: &AtomicBool) -> Result<Holds, String> {
-    old_places::settings("Cemu", &old.data.join("settings.xml"))?;
+    old_places::settings("Cemu", &settings_dir(&old.data).join("settings.xml"))?;
     let (root, mlc) = (&old.data, mlc(&old.data));
     let mut holds = Holds { keys: keys(&root.join("keys.txt"), omoio.join("keys.txt")), ..Holds::default() };
     games(root, &mlc, &mut holds, cancel);
@@ -333,6 +439,29 @@ pub(crate) mod tests {
 
     fn looked(at: &Folder, old: &OldCopy) -> Holds {
         look(old, &at.0.join("omoio"), &AtomicBool::new(false)).unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_cemus_data_is_found_split_between_its_two_folders() {
+        let at = Folder::new("cemu-split");
+        at.file("config/Cemu/settings.xml", b"<content></content>");
+        at.file("data/Cemu/keys.txt", KEY.as_bytes());
+        at.file("data/Cemu/mlc01/usr/save/00050000/10172700/user/80000001/a", b"a");
+        at.file("apps/Cemu-2.6-x86_64.AppImage", b"x");
+        at.file("flatpak/data/Cemu/keys.txt", b"");
+        at.file("portable-one/portable/keys.txt", b"");
+        let (config, data) = (at.0.join("config/Cemu"), at.0.join("data/Cemu"));
+        let standard = [(config.clone(), data.clone())];
+        let held = |folder: &Path| picked_among(folder, &standard).unwrap().unwrap().data;
+        for picked in [&config, &data, &at.0.join("apps")] {
+            assert_eq!(held(picked), data);
+        }
+        assert_eq!(settings_among(&data, &standard), config);
+        assert_eq!(held(&at.0.join("flatpak")), at.0.join("flatpak/data/Cemu"));
+        assert_eq!(held(&at.0.join("portable-one")), at.0.join("portable-one/portable"));
+        assert!(picked_among(&at.0.join("apps"), &[]).unwrap().is_err(), "nothing saved anywhere");
+        assert!(picked_among(&at.0.join("nothing"), &standard).is_none(), "not a Cemu folder");
     }
 
     #[test]
@@ -462,6 +591,7 @@ pub(crate) mod tests {
         assert_eq!(found.iter().map(|part| (part.kept_as.as_str(), part.saves.len())).collect::<Vec<_>>(), [(ACCOUNTS, 2), (BESIDE, 1)]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn settings_that_cant_be_read_stop_the_look() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -489,6 +619,7 @@ pub(crate) mod tests {
         assert!(looked(&at, &old).keys.is_none());
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_keys_txt_that_cant_be_used_says_why_and_the_saves_still_come() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -510,6 +641,7 @@ pub(crate) mod tests {
         drop(held);
     }
 
+    #[cfg(windows)]
     #[test]
     fn omoios_keys_txt_that_cant_be_read_is_kept() {
         use std::os::windows::fs::OpenOptionsExt;

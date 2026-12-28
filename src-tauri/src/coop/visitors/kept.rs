@@ -19,6 +19,7 @@ use crate::core::roster;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io;
+#[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -73,7 +74,17 @@ pub fn has(file: &Path, version: &Bytes1024) -> io::Result<()> {
     replace(&note_of(file), serde_json::to_vec(&note)?)
 }
 
+/// The same on Linux.
+#[cfg(target_os = "linux")]
+pub fn alone(file: &Path) -> Option<Bytes1024> {
+    if crate::core::files::open_elsewhere(file).ok()? {
+        return None;
+    }
+    read(std::fs::File::open(file).ok()?)
+}
+
 /// The figure, when no program has it open for anything.
+#[cfg(windows)]
 pub fn alone(file: &Path) -> Option<Bytes1024> {
     let opened = std::fs::OpenOptions::new().read(true).share_mode(0).open(file).ok()?;
     read(opened)

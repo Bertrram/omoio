@@ -3,6 +3,7 @@ node_modules/
 
 # build output
 dist/
+/out/
 src-tauri/target/
 
 # generated icon set - regenerate with `npm run tauri icon`
@@ -24,3 +25,7 @@ Thumbs.db
 
 # working notes, kept on this machine and not published
 docs/
+
+# Omoio's Cemu for Linux, built with packaging/cemu/build.sh
+src-tauri/resources/emulators/*.zst
+src-tauri/resources/emulators/*.sha256

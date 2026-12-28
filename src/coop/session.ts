@@ -23,6 +23,7 @@ import {
   coopTurn,
   driverCancel,
   driverInstall,
+  coopSystem,
   driverState,
   onCoop,
   onCoopWaits,
@@ -31,8 +32,9 @@ import {
   type Game,
 } from "../api";
 import { store } from "../state";
+import { linux } from "../system";
 import type { CoopState, Driver, Place, Seat, Turn, Way } from "./types";
-import { goneLine, visitedLine } from "./words";
+import { goneLine, visitedLine, useSystem } from "./words";
 import { saidAs, t } from "../language";
 
 /// Playing with a friend as the desktop and Big Picture both show it: what
@@ -183,6 +185,9 @@ function tell(): void {
 
 function take(next: CoopState): void {
   const was = now;
+  // Linux: a code works once, and one left in the field after a visit that
+  // ended is what gets pressed again, or typed after.
+  if (linux && was.side === "friend" && was.step !== "idle" && next.step === "idle") typed.code = "";
   now = next;
   until = next.secondsLeft === undefined ? undefined : Date.now() + next.secondsLeft * 1000;
   if (next.problem?.text !== putAway) putAway = "";
@@ -471,7 +476,7 @@ export function remove(): Promise<boolean> {
 // ---- the driver ----
 
 /// Where it can come from without Omoio's help, so it is looked for.
-const WATCHED = ["missing", "declined", "installing", "silent", "no-connection"];
+const WATCHED = ["missing", "no-permission", "no-module", "declined", "installing", "silent", "no-connection"];
 
 function driverSaid(driver: Driver): void {
   const plan = hosting;
@@ -486,6 +491,10 @@ function driverSaid(driver: Driver): void {
 }
 
 void onDriver(driverSaid);
+// The driver's words are the system's.
+void coopSystem()
+  .then(useSystem)
+  .catch(() => {});
 
 window.setInterval(async () => {
   if (open.size === 0 || !hosting?.driver || !WATCHED.includes(hosting.driver.state)) return;
@@ -494,11 +503,11 @@ window.setInterval(async () => {
 }, 3000);
 
 export function getDriver(): Promise<boolean> {
-  return run(driverInstall, t("Couldn't start the download. Try again."));
+  return run(driverInstall, linux ? t("Couldn't start setting it up. Try again.") : t("Couldn't start the download. Try again."));
 }
 
 export function stopDriver(): Promise<boolean> {
-  return run(driverCancel, t("Couldn't stop the download."));
+  return run(driverCancel, linux ? t("Couldn't cancel setting it up.") : t("Couldn't stop the download."));
 }
 
 // ---- the friend ----

@@ -378,7 +378,13 @@ fn home(player: &Player) -> String {
 }
 
 /// Dolphin's device for the keyboard and mouse together.
+#[cfg(windows)]
 const KEYBOARD_MOUSE: &str = "DInput/0/Keyboard Mouse";
+/// On Linux the two are read by XInput2, under the master pointer's name
+/// (`KeyboardMouse::GetName` and `SOURCE_NAME`,
+/// InputCommon/ControllerInterface/Xlib/XInput2.cpp, Dolphin 2612).
+#[cfg(target_os = "linux")]
+const KEYBOARD_MOUSE: &str = "XInput2/0/Virtual core pointer";
 
 /// Dolphin's names for the keys a player can be given, by DirectInput key
 /// code (`named_keys`, InputCommon/ControllerInterface/DInput/NamedKeys.h,
@@ -388,6 +394,7 @@ const KEYBOARD_MOUSE: &str = "DInput/0/Keyboard Mouse";
 /// DInputKeyboardMouse.cpp line 81), whose codes are the keys' scan codes,
 /// so a key is named by where it sits whatever the keyboard layout, as
 /// Omoio's keys are, and no layout is looked up.
+#[cfg(any(windows, test))]
 const NAMED_KEYS: [(u8, &str); 80] = [
     (0x1E, "A"),
     (0x30, "B"),
@@ -475,6 +482,7 @@ const NAMED_KEYS: [(u8, &str); 80] = [
 /// extended key, 0xE0 in the high byte, is its low byte with the top bit
 /// set in DirectInput's codes (`DIK_NUMPADENTER` 0x9C for 0xE0 0x1C, in
 /// dinput.h).
+#[cfg(windows)]
 fn key_name(scan: u16) -> Option<&'static str> {
     let code = match scan >> 8 {
         0 if scan < 0x80 => scan as u8,
@@ -482,6 +490,31 @@ fn key_name(scan: u16) -> Option<&'static str> {
         _ => return None,
     };
     NAMED_KEYS.iter().find(|(named, _)| *named == code).map(|(_, name)| *name)
+}
+
+/// XInput2 names a key by what it types in the layout in use: the X name of
+/// its first keyval, a small letter as the capital
+/// (`KeyboardMouse::Key::GetNameForKeyCode`, XInput2.cpp lines 442 to 461,
+/// Dolphin 2612).
+#[cfg(target_os = "linux")]
+fn key_name(scan: u16) -> Option<String> {
+    x_name(crate::pads::keysym_at(scan))
+}
+
+/// `XKeysymToString`'s name for a keyval. GDK's names are the same but for
+/// four keys, which X calls by their older ones.
+#[cfg(target_os = "linux")]
+fn x_name(keysym: u32) -> Option<String> {
+    let keysym = if (0x61..=0x7A).contains(&keysym) { keysym - 32 } else { keysym };
+    let older = match keysym {
+        0 => return None,
+        0xFF55 => Some("Prior"),
+        0xFF56 => Some("Next"),
+        0xFF9A => Some("KP_Prior"),
+        0xFF9B => Some("KP_Next"),
+        _ => None,
+    };
+    older.map(str::to_string).or_else(|| gtk::gdk::keys::Key::from(keysym).name().map(|name| name.to_string()))
 }
 
 /// How many counts the mouse moves for a stick to go all the way over at
@@ -526,14 +559,19 @@ fn keyboard_input(input: &str, mouse: u32) -> Option<String> {
         let scale = f64::from(mouse) / (100.0 * COUNTS_FOR_FULL_STICK);
         format!("smooth(min(`RelativeMouse {axis}` * {scale}, 1), 0.01, 0.05)")
     };
+    // XInput2 counts X's buttons from 1: left, middle, right, then the side
+    // buttons, 8 and 9. Its wheel counts down as positive (XInput2.cpp,
+    // `UpdateInput`, Dolphin 2612), where DirectInput counts up.
+    let [left, right, middle, back, forward] = if cfg!(windows) { [0, 1, 2, 3, 4] } else { [1, 3, 2, 8, 9] };
+    let (up, down) = if cfg!(windows) { ('+', '-') } else { ('-', '+') };
     Some(match input {
-        "MouseLeft" => "`Click 0`".to_string(),
-        "MouseRight" => "`Click 1`".to_string(),
-        "MouseMiddle" => "`Click 2`".to_string(),
-        "MouseBack" => "`Click 3`".to_string(),
-        "MouseForward" => "`Click 4`".to_string(),
-        "WheelUp" => "pulse(`RelativeMouse Z+`, 0.1)".to_string(),
-        "WheelDown" => "pulse(`RelativeMouse Z-`, 0.1)".to_string(),
+        "MouseLeft" => format!("`Click {left}`"),
+        "MouseRight" => format!("`Click {right}`"),
+        "MouseMiddle" => format!("`Click {middle}`"),
+        "MouseBack" => format!("`Click {back}`"),
+        "MouseForward" => format!("`Click {forward}`"),
+        "WheelUp" => format!("pulse(`RelativeMouse Z{up}`, 0.1)"),
+        "WheelDown" => format!("pulse(`RelativeMouse Z{down}`, 0.1)"),
         "MouseMoveLeft" => moved("X-"),
         "MouseMoveRight" => moved("X+"),
         "MouseMoveUp" => moved("Y-"),
@@ -614,11 +652,34 @@ fn device(pad: &Pad, ids: UsbIds) -> Option<String> {
     if let Some(slot) = pad.omoio_slot() {
         return Some(format!("DSUClient/{slot}/{SERVER_NAME}"));
     }
-    if let Some(slot) = xinput_slot(pad) {
-        return Some(format!("XInput/{slot}/Gamepad"));
+    #[cfg(target_os = "linux")]
+    return linux_device(pad, ids, &crate::pads::hidraw_open);
+    #[cfg(windows)]
+    {
+        if let Some(slot) = xinput_slot(pad) {
+            return Some(format!("XInput/{slot}/Gamepad"));
+        }
+        let (vendor, product, before) = ids(&pad.device)?;
+        Some(format!("SDL/{before}/{}", sdl_name(vendor, product)?))
     }
-    let (vendor, product, before) = ids(&pad.device)?;
-    Some(format!("SDL/{before}/{}", sdl_name(vendor, product)?))
+}
+
+/// On Linux every pad is one of SDL's, and an XInput slot holds none. SDL
+/// names one its own driver reads, which needs the pad's hidraw device, and
+/// any other by its controller list or the kernel's name, which is what
+/// gilrs calls it, numbered from 0 among those of that name as pads.rs does.
+#[cfg(target_os = "linux")]
+fn linux_device(pad: &Pad, ids: UsbIds, hidraw: &dyn Fn(u16, u16) -> bool) -> Option<String> {
+    if pad.handler != "SDL" {
+        return None;
+    }
+    if let Some((vendor, product, before)) = ids(&pad.device) {
+        if let Some(name) = sdl_name(vendor, product).filter(|_| hidraw(vendor, product)) {
+            return Some(format!("SDL/{before}/{name}"));
+        }
+    }
+    let number: u32 = pad.device.strip_prefix(pad.name.as_str())?.strip_prefix(' ')?.parse().ok()?;
+    Some(format!("SDL/{number}/{}", pad.name))
 }
 
 /// One player's settings for Dolphin, the lines of their section.
@@ -1153,12 +1214,18 @@ pub fn missing_first_player(players: &[Player], connected: &[Pad]) -> Option<Str
 
 fn missing(players: &[Player], connected: &[Pad], usable: &dyn Fn(&Player) -> bool) -> Option<String> {
     let first = players.first()?;
-    if stand_in(players, connected, usable).first().is_some_and(usable) {
+    if first.pad.is_automatic() || stand_in(players, connected, usable).first().is_some_and(usable) {
         return None;
     }
     if first.pad.is_none() {
         return Some(
             "Player 1 has no controller, so the game won't answer anyone as player 1. Choose one for player 1 in Settings, under Controllers."
+                .to_string(),
+        );
+    }
+    if cfg!(target_os = "linux") && first.pad.handler == "XInput" {
+        return Some(
+            "Player 1 has no controller plugged in, so the game won't answer one plugged in after it starts. Plug in your controller first, or choose Keyboard and mouse for player 1 in Settings, under Controllers."
                 .to_string(),
         );
     }
@@ -1331,6 +1398,7 @@ mod tests {
         None
     }
 
+    #[cfg(windows)]
     #[test]
     fn an_xbox_pad_on_the_wii_is_a_remote_with_a_nunchuk() {
         let player = Player::on(crate::pads::xinput_slot(0));
@@ -1374,6 +1442,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn an_xbox_pad_on_the_gamecube_follows_dolphins_own_gamepad_profile() {
         let player = Player::on(crate::pads::xinput_slot(1));
@@ -1411,6 +1480,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_real_remote_and_the_balance_board_are_left_as_the_user_set_them() {
         let before = "[Wiimote1]\r\nSource = 1\r\nDevice = Keyboard\r\n\
@@ -1446,6 +1516,7 @@ mod tests {
         (players, devices)
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_games_own_layout_fills_the_file_for_every_game_when_there_is_none() {
         let (players, devices) = on_a_dualsense();
@@ -1457,6 +1528,7 @@ mod tests {
         assert!(!text.contains("Click"), "{text}");
     }
 
+    #[cfg(windows)]
     #[test]
     fn dolphins_own_keyboard_layout_gives_way_and_the_balance_board_stays() {
         // As Dolphin saves the file on its first start, with the keyboard
@@ -1536,6 +1608,7 @@ mod tests {
         assert!(said.starts_with("Dolphin couldn't find player 1's controller, DualSense,"), "{said}");
     }
 
+    #[cfg(windows)]
     #[test]
     fn every_key_a_player_can_be_given_has_a_name_in_dolphin() {
         for (key, scan) in crate::core::keys::KEYS {
@@ -1548,6 +1621,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn keys_are_named_by_where_they_sit() {
         let name = |key: &str| key_name(crate::core::keys::scan_code(key).unwrap());
@@ -1566,6 +1640,7 @@ mod tests {
         assert_eq!(key_name(0xE11D), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_keyboard_on_the_wii_is_a_remote_with_a_nunchuk_and_the_mouse_points() {
         let player = Player::on(Pad::keyboard());
@@ -1609,6 +1684,7 @@ mod tests {
         assert!(!text.contains(&mouse("X+")), "the right stick's places are the pointer's");
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_mouse_turns_the_gamecube_c_stick_at_the_players_speed() {
         let player = Player::on(Pad::keyboard());
@@ -1629,6 +1705,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_keyboard_players_own_inputs_are_followed() {
         let buttons = BTreeMap::from([
@@ -1643,6 +1720,7 @@ mod tests {
         assert!(lines.contains(&"Main Stick/Up = `W` | `UP`".to_string()), "{lines:?}");
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_pad_player_next_to_a_keyboard_player_is_written_as_before() {
         let pad_alone = vec![Player::on(crate::pads::xinput_slot(0))];
@@ -1673,6 +1751,7 @@ mod tests {
         assert!(lines.contains(&"Buttons/A = `Button B`".to_string()));
     }
 
+    #[cfg(windows)]
     #[test]
     fn playstation_and_switch_pads_are_named_as_sdl_names_them() {
         let ids = |device: &str| match device {
@@ -1848,6 +1927,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_friend_holds_the_remote_as_the_host_has_it_for_the_game() {
         for remote in [Remote::NunchukShake, Remote::Alone, Remote::Sideways] {
@@ -2027,5 +2107,32 @@ mod tests {
             assert_eq!(named, bound, "{choice}");
         }
         assert_eq!(Remote::chosen(None), Remote::Nunchuk);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_pad_is_named_by_its_driver_or_else_as_gilrs_names_it() {
+        let ids = |_: &str| Some((0x054C, 0x0CE6, 0));
+        let pad = Pad {
+            device: "PS5 Controller 1".to_string(),
+            name: "PS5 Controller".to_string(),
+            handler: "SDL".to_string(),
+            family: "playstation".to_string(),
+        };
+        assert_eq!(linux_device(&pad, &ids, &|_, _| true).as_deref(), Some("SDL/0/DualSense Wireless Controller"));
+        assert_eq!(linux_device(&pad, &ids, &|_, _| false).as_deref(), Some("SDL/1/PS5 Controller"));
+        assert_eq!(linux_device(&crate::pads::xinput_slot(0), &ids, &|_, _| true), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_keyboard_player_is_xinput2s() {
+        assert_eq!(x_name(0x61).as_deref(), Some("A"));
+        assert_eq!(x_name(0x20).as_deref(), Some("space"));
+        assert_eq!(x_name(0xFF55).as_deref(), Some("Prior"));
+        assert_eq!(x_name(0xFFE1).as_deref(), Some("Shift_L"));
+        assert_eq!(x_name(0), None);
+        assert_eq!(keyboard_input("MouseRight", 100).as_deref(), Some("`Click 3`"));
+        assert_eq!(keyboard_input("WheelUp", 100).as_deref(), Some("pulse(`RelativeMouse Z-`, 0.1)"));
     }
 }

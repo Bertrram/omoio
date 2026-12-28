@@ -945,7 +945,7 @@ pub async fn run_delete(app: AppHandle, run: String) -> Result<(), String> {
     aside(move || {
         let _held = hold(&FILES);
         let folder = run_dir(&dir(&app)?, &run)?;
-        portal_menu::to_recycle_bin(&folder).map_err(|_| "Couldn't move that to the Recycle Bin.".to_string())
+        portal_menu::to_recycle_bin(&folder).map_err(|_| format!("Couldn't move that to the {}.", crate::system::TRASH))
     })
     .await
 }
@@ -1407,6 +1407,7 @@ mod tests {
         assert!(all(&folder.0).iter().all(|run| run.on_in.is_none()));
     }
 
+    #[cfg(windows)]
     /// As Dolphin has it on the portal, which must not read as a figure nobody
     /// played with.
     #[test]
@@ -1584,7 +1585,7 @@ mod tests {
         std::fs::write(folder.0.join("OLD").join("112-0000.png"), b"not one").unwrap();
         let members = [(9, None), (2004, Some(1015)), (112, None)].map(|(id, bottom)| Member { id, bottom, seat: None });
         let found = largest(&folder.0, "OWN", &members);
-        assert!(found[0][0].file.ends_with("OWN\\9-0000.png"));
+        assert!(Path::new(&found[0][0].file).ends_with(Path::new("OWN").join("9-0000.png")));
         assert_eq!(found[1].iter().map(|one| one.width).collect::<Vec<_>>(), [128, 128]);
         assert!(found[2].is_empty());
         assert!(largest(&folder.0.join("none"), "OWN", &members).iter().all(Vec::is_empty));

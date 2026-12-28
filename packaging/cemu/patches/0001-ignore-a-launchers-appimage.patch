@@ -1,0 +1,17 @@
+diff --git a/src/gui/CemuApp.cpp b/src/gui/CemuApp.cpp
+index c360629..29e2ac9 100644
+--- a/src/gui/CemuApp.cpp
++++ b/src/gui/CemuApp.cpp
+@@ -124,6 +124,12 @@ void CemuApp::DeterminePaths(std::set<fs::path>& failedWriteAccess) // for Linux
+ 	auto standardPaths = wxStandardPaths::Get();
+ 	fs::path exePath(wxHelper::MakeFSPath(standardPaths.GetExecutablePath()));
+ 	fs::path portablePath = exePath.parent_path() / "portable";
++	// APPIMAGE and APPDIR are inherited by every program an AppImage starts. Unless this Cemu runs from inside that
++	// APPDIR they describe the launcher: its folder must not be taken for Cemu's, nor its file offered as a Cemu to update
++	const char* appDir = getenv("APPDIR");
++	const std::string appDirPrefix = appDir && *appDir ? std::string(appDir) + "/" : std::string();
++	if (appDirPrefix.empty() || !_pathToUtf8(exePath).starts_with(appDirPrefix))
++		unsetenv("APPIMAGE");
+ 	// GetExecutablePath returns the AppImage's temporary mount location
+ 	wxString appImagePath;
+ 	if (wxGetEnv("APPIMAGE", &appImagePath))

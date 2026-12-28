@@ -83,6 +83,9 @@ pub(super) struct Linked {
     pub code: Option<String>,
     /// What is said if the two never reach each other.
     pub no_way: Problem,
+    /// How long the two get to (`address::GIVE_UP`, or less behind one
+    /// router).
+    pub patience: Duration,
 }
 
 /// What the session does outside itself.
@@ -456,7 +459,7 @@ impl<P: Parts> Friend<P> {
                     (Some(format!("{name} didn't connect in time. Ask for a new code.")), Vec::new())
                 }
                 // A little longer than the host waits, who then says bye.
-                (_, None, None) if waited >= GIVE_UP + Duration::from_secs(5) => {
+                (_, None, None) if waited >= linked.patience + Duration::from_secs(5) => {
                     (Some(linked.no_way.text.clone()), linked.no_way.can.clone())
                 }
                 _ => (None, Vec::new()),
@@ -563,6 +566,11 @@ impl<P: Parts> Friend<P> {
             return;
         }
         self.over = true;
+        // Linux's visit window hears from here why the visit ended.
+        #[cfg(target_os = "linux")]
+        if let (true, Some(problem)) = (self.watching, &problem) {
+            self.parts.page(ToPage::Ended { text: problem.text.clone() });
+        }
         let say = mine && self.welcome;
         if say {
             self.say(&FromFriend::Bye {});

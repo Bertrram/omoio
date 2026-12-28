@@ -67,14 +67,18 @@ pub fn opened() {
     }
 }
 
+#[cfg(windows)]
+const NO_WINDOW_SAID: &str = "Omoio couldn't open its window. Omoio draws it with Microsoft Edge WebView2, which may be missing \
+     or damaged: reinstalling Omoio sets it up again.";
+#[cfg(target_os = "linux")]
+const NO_WINDOW_SAID: &str = "Omoio couldn't open its window. Omoio draws it with WebKitGTK, which may be missing \
+     or damaged: installing your system's WebKitGTK 4.1 package again sets it up.";
+
 /// What the box says of a start that failed there. Nothing once the page is
 /// in the window.
 fn failed_at(came_to: u8) -> Option<&'static str> {
     match came_to {
-        NO_WINDOW => Some(
-            "Omoio couldn't open its window. Omoio draws it with Microsoft Edge WebView2, which may be missing \
-             or damaged: reinstalling Omoio sets it up again.",
-        ),
+        NO_WINDOW => Some(NO_WINDOW_SAID),
         WINDOW => Some("Omoio couldn't start. Start it again. If that doesn't help, restart the computer."),
         _ => None,
     }
@@ -84,6 +88,7 @@ const IN_THE_LOG: &str = "What went wrong is in Omoio's log, in the logs folder 
 
 /// Says that Omoio couldn't start, in a box Windows draws itself, as Omoio's
 /// own window is what failed.
+#[cfg(windows)]
 pub fn couldnt_open() {
     let Some(what) = failed_at(CAME_TO.load(Ordering::Relaxed)) else {
         return;
@@ -97,9 +102,57 @@ pub fn couldnt_open() {
     unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };
 }
 
+/// The same as a GTK dialog. GTK draws on one thread only, so a failure on
+/// another one asks the desktop's own tool for the box.
+#[cfg(target_os = "linux")]
+pub fn couldnt_open() {
+    use gtk::prelude::*;
+    let Some(what) = failed_at(CAME_TO.load(Ordering::Relaxed)) else {
+        return;
+    };
+    let language = folder().map_or("en", |logs| own_language::current(&logs.with_file_name("settings.json")));
+    let text = format!("{}\n\n{}", own_language::say(language, what, &[]), own_language::say(language, IN_THE_LOG, &[]));
+    eprintln!("{text}");
+    let here = gtk::is_initialized_main_thread() || (!gtk::is_initialized() && gtk::init().is_ok());
+    if here {
+        let none: Option<&gtk::Window> = None;
+        let dialog = gtk::MessageDialog::new(
+            none,
+            gtk::DialogFlags::MODAL,
+            gtk::MessageType::Error,
+            gtk::ButtonsType::Ok,
+            &text,
+        );
+        dialog.set_title("Omoio");
+        dialog.run();
+        // SAFETY: nothing else holds the dialog.
+        unsafe { dialog.destroy() };
+        return;
+    }
+    let shown = crate::spawn::command("zenity").args(["--error", "--title=Omoio", "--text", &text]).status();
+    if shown.is_err() {
+        let _ = crate::spawn::command("kdialog").args(["--title", "Omoio", "--error", &text]).status();
+    }
+}
+
+/// `%APPDATA%\Omoio\logs` on Windows, `$XDG_DATA_HOME/Omoio/logs` on Linux,
+/// where Tauri's `$DATA` is.
 #[cfg(not(test))]
 fn folder() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("Omoio").join("logs"))
+    Some(data_home()?.join("Omoio").join("logs"))
+}
+
+#[cfg(windows)]
+#[cfg_attr(test, allow(dead_code))]
+fn data_home() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("APPDATA")?))
+}
+
+#[cfg(target_os = "linux")]
+#[cfg_attr(test, allow(dead_code))]
+fn data_home() -> Option<PathBuf> {
+    let set = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
+    set.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
 }
 
 /// A test's lines go to the temporary folder: the code under test logs as it
@@ -179,7 +232,7 @@ mod tests {
     #[test]
     fn a_test_never_writes_to_the_players_own_log() {
         let written = path().unwrap();
-        assert!(!written.starts_with(std::env::var_os("APPDATA").unwrap()));
+        assert!(!written.starts_with(super::data_home().unwrap()));
         line("written by a test");
         assert!(std::fs::read_to_string(&written).unwrap().contains("written by a test"));
     }
@@ -207,10 +260,11 @@ mod tests {
 
     #[test]
     fn a_start_that_fails_says_so_until_the_page_is_there() {
-        assert!(failed_at(NO_WINDOW).unwrap().contains("WebView2"));
+        let drawn_with = if cfg!(windows) { "WebView2" } else { "WebKitGTK" };
+        assert!(failed_at(NO_WINDOW).unwrap().contains(drawn_with));
         // A white window that would close without a word.
         let half_way = failed_at(WINDOW).unwrap();
-        assert!(half_way.starts_with("Omoio couldn't start.") && !half_way.contains("WebView2"));
+        assert!(half_way.starts_with("Omoio couldn't start.") && !half_way.contains(drawn_with));
         assert_eq!(failed_at(PAGE), None);
     }
 

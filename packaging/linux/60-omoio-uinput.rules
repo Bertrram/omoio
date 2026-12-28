@@ -1,0 +1,20 @@
+# Lets whoever sits at this PC use what Omoio and its emulators need. Installed
+# as /etc/udev/rules.d/60-omoio-uinput.rules or
+# /usr/lib/udev/rules.d/60-omoio-uinput.rules, beside a modules-load.d file
+# holding the word uinput. The name must sort before 73-seat-late.rules, or
+# uaccess does nothing.
+
+# A virtual controller, which Omoio makes for a friend in a PS3 game.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+
+# PlayStation (054c) and Nintendo (057e) controllers, by USB and by Bluetooth,
+# so the emulators can drive them themselves.
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="054c", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="*:054C:*", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="057e", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="*:057E:*", TAG+="uaccess"
+
+# A real Skylanders portal, for "My own portal" in a game's settings. Not the
+# Xbox 360 one, which doesn't work.
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1430", ATTRS{idProduct}=="0150", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1430", ATTRS{idProduct}=="0150", TAG+="uaccess"

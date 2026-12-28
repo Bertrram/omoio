@@ -1,0 +1,75 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["deb", "rpm", "appimage"],
+    "createUpdaterArtifacts": false,
+    "category": "Game",
+    "license": "MIT",
+    "licenseFile": "../LICENSE",
+    "homepage": "https://github.com/Bertrram/omoio",
+    "shortDescription": "A game library that sets up and runs console emulators",
+    "longDescription": "Keeps your own game dumps in one library and runs them through RPCS3, Cemu, Dolphin and Azahar. A community port to Linux, not an official Omoio release.",
+    "resources": {
+      "licences/*": "licences/",
+      "resources/emulators": "emulators"
+    },
+    "linux": {
+      "deb": {
+        "section": "games",
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libegl1",
+          "libglx0",
+          "libvulkan1",
+          "libpulse0",
+          "libudev1",
+          "at-spi2-core",
+          "xdg-utils",
+          "bash"
+        ],
+        "recommends": ["pkexec | policykit-1", "mesa-vulkan-drivers"],
+        "files": {
+          "/usr/lib/udev/rules.d/60-omoio-uinput.rules": "../packaging/linux/60-omoio-uinput.rules",
+          "/usr/lib/modules-load.d/omoio-uinput.conf": "../packaging/linux/omoio-uinput.conf",
+          "/usr/share/metainfo/com.omoio.desktop.metainfo.xml": "../packaging/linux/com.omoio.desktop.metainfo.xml",
+          "/usr/share/doc/omoio/copyright": "../LICENSE"
+        },
+        "postInstallScript": "../packaging/linux/postinstall.sh",
+        "postRemoveScript": "../packaging/linux/postremove.sh"
+      },
+      "rpm": {
+        "release": "2",
+        "depends": [
+          "webkit2gtk4.1",
+          "gtk3",
+          "libglvnd-egl",
+          "libglvnd-glx",
+          "vulkan-loader",
+          "pulseaudio-libs",
+          "systemd-libs",
+          "at-spi2-core",
+          "xdg-utils",
+          "bash"
+        ],
+        "recommends": ["polkit", "mesa-vulkan-drivers"],
+        "files": {
+          "/usr/lib/udev/rules.d/60-omoio-uinput.rules": "../packaging/linux/60-omoio-uinput.rules",
+          "/usr/lib/modules-load.d/omoio-uinput.conf": "../packaging/linux/omoio-uinput.conf",
+          "/usr/share/metainfo/com.omoio.desktop.metainfo.xml": "../packaging/linux/com.omoio.desktop.metainfo.xml",
+          "/usr/share/doc/omoio/LICENSE": "../LICENSE"
+        },
+        "postInstallScript": "../packaging/linux/postinstall.sh",
+        "postRemoveScript": "../packaging/linux/postremove.sh"
+      },
+      "appimage": {
+        "bundleMediaFramework": false,
+        "files": {
+          "/usr/lib/udev/rules.d/60-omoio-uinput.rules": "../packaging/linux/60-omoio-uinput.rules",
+          "/usr/share/metainfo/com.omoio.desktop.appdata.xml": "../packaging/linux/com.omoio.desktop.metainfo.xml",
+          "/usr/share/doc/omoio/copyright": "../LICENSE"
+        }
+      }
+    }
+  }
+}

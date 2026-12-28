@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Omoio
+Comment=A game library that sets up and runs console emulators
+Exec=omoio
+Icon=omoio
+Terminal=false
+Categories=Game;
+StartupWMClass=omoio

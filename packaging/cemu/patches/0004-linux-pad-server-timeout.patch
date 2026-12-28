@@ -1,0 +1,26 @@
+diff --git a/src/input/api/DSU/DSUControllerProvider.cpp b/src/input/api/DSU/DSUControllerProvider.cpp
+index dadf558..5a1cba2 100644
+--- a/src/input/api/DSU/DSUControllerProvider.cpp
++++ b/src/input/api/DSU/DSUControllerProvider.cpp
+@@ -7,6 +7,7 @@
+ #elif BOOST_OS_LINUX || BOOST_OS_MACOS
+ #include <sys/time.h>
+ #include <sys/socket.h>
++#include <poll.h>
+ #endif
+ 
+ DSUControllerProvider::DSUControllerProvider()
+@@ -299,6 +300,13 @@ void DSUControllerProvider::reader_thread()
+ 		std::array<char, 100> recv_buf; // NOLINT(cppcoreguidelines-pro-type-member-init, hicpp-member-init)
+ 		boost::asio::ip::udp::endpoint sender_endpoint;
+ 		boost::system::error_code ec{};
++#if BOOST_OS_LINUX || BOOST_OS_MACOS
++		// Boost waits for data with no limit of its own here, whatever SO_RCVTIMEO says, so a silent server would keep
++		// this loop from asking it again and from ending
++		pollfd readable{m_socket.native_handle(), POLLIN, 0};
++		if (poll(&readable, 1, 200) <= 0)
++			continue;
++#endif
+ 		const size_t len = m_socket.receive_from(boost::asio::buffer(recv_buf), sender_endpoint, 0, ec);
+ 		if (ec)
+ 		{

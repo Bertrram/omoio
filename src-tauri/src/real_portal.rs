@@ -26,28 +26,48 @@
 //! Tried on 25 December 2026 with a stand-in for the portal on Windows Server
 //! 2025 and 2022, both ways, and not yet with a real one.
 
+#[cfg(target_os = "linux")]
+#[path = "real_portal_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
+#[cfg(target_os = "linux")]
+use linux::{look, told};
+
+#[cfg(windows)]
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::mpsc::{channel, Receiver, Sender};
+#[cfg(windows)]
 use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+#[cfg(windows)]
 use windows::core::{w, Owned, BOOL, HSTRING};
+#[cfg(windows)]
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
+#[cfg(windows)]
 use windows::Win32::Devices::Properties::{
     DEVPKEY_Device_DriverInfPath, DEVPKEY_Device_InstallState, DEVPKEY_Device_Service, DEVPROPTYPE,
 };
+#[cfg(windows)]
 use windows::Win32::Devices::Usb::GUID_DEVINTERFACE_USB_DEVICE;
+#[cfg(windows)]
 use windows::Win32::Foundation::{DEVPROPKEY, ERROR_DEVICE_INSTALL_BLOCKED, HWND};
 
+#[cfg(windows)]
 use crate::omoio_log;
+#[cfg(windows)]
 use crate::signed::{self, NotStarted};
 
+#[cfg(windows)]
 /// How Windows' name for the portal starts: the PlayStation, Wii and Wii U
 /// kind, wired, and the wireless one's dongle. The end of the ids is part of
 /// it, so no other device and no part of one starts the same.
 const PORTAL: &str = r"USB\VID_1430&PID_0150\";
+#[cfg(windows)]
 /// Portals no emulator knows: the Xbox 360's, which is also the one sold for
 /// PC and Mac with the first game ("The Skylanders Portal Demystified",
 /// gist.github.com/skylandersNFC/5c9fb3debc11c1ea194ed6ddc9fb8faf), and an
@@ -55,17 +75,22 @@ const PORTAL: &str = r"USB\VID_1430&PID_0150\";
 /// (github.com/tsapZ/SkylandersCoreOfLight/issues/84).
 const OTHERS: [&str; 2] = [r"USB\VID_1430&PID_1F17\", r"USB\VID_1430&PID_09AB\"];
 
+#[cfg(windows)]
 /// The drivers libusb works through, by the name of their service
 /// (`get_api_type`, libusb/os/windows_winusb.c). A portal on libusbK or
 /// libusb0 has it from the player, and is left as it is.
 const FOR_LIBUSB: [&str; 3] = ["WinUSB", "libusbK", "libusb0"];
+#[cfg(windows)]
 const WINUSB_INF: &str = "winusb.inf";
+#[cfg(windows)]
 /// Where Windows has the driver of any HID device over USB.
 const USUAL_INF: &str = "input.inf";
+#[cfg(windows)]
 /// What winusb.inf calls the one of its drivers for any device. Its name on
 /// the screen is translated, so this is what it is found by.
 const ANY_DEVICE: &str = r"USB\MS_COMP_WINUSB";
 
+#[cfg(windows)]
 /// The two things the copy with permission can be asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum To {
@@ -73,6 +98,7 @@ enum To {
     Usual,
 }
 
+#[cfg(windows)]
 impl To {
     const ALL: [To; 2] = [To::WinUsb, To::Usual];
 
@@ -90,6 +116,7 @@ impl To {
     }
 }
 
+#[cfg(windows)]
 /// How far a change came before it stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -100,6 +127,7 @@ enum Step {
     Checking,
 }
 
+#[cfg(windows)]
 /// How the copy with permission ended. It writes nothing itself, not even in
 /// the log, and says it all in its exit code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,11 +142,13 @@ enum Ending {
     Unknown(u32),
 }
 
+#[cfg(windows)]
 /// Set in an exit code for one of Windows' setup errors, which are 0xE000xxxx
 /// (`APPLICATION_ERROR_MASK | ERROR_SEVERITY_ERROR`, SetupAPI.h). Any other
 /// fits in 16 bits.
 const SETUP_ERROR: u32 = 1 << 16;
 
+#[cfg(windows)]
 impl Ending {
     fn code(self) -> u32 {
         match self {
@@ -148,6 +178,7 @@ impl Ending {
     }
 }
 
+#[cfg(windows)]
 /// Does what one of the two words asks and gives the code to end with, or
 /// `None` in an Omoio started any other way. First of all in `main`, so the
 /// copy with permission opens no window and reads no file of the player's.
@@ -158,6 +189,7 @@ pub fn asked_to_change() -> Option<i32> {
 
 // ---- what Windows says ----
 
+#[cfg(windows)]
 /// The driver one portal has now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Driver {
@@ -168,6 +200,7 @@ struct Driver {
     runs: bool,
 }
 
+#[cfg(windows)]
 impl Driver {
     fn for_libusb(&self) -> bool {
         FOR_LIBUSB.iter().any(|service| self.service.eq_ignore_ascii_case(service))
@@ -180,6 +213,7 @@ impl Driver {
     }
 }
 
+#[cfg(windows)]
 /// Which of the USB devices Windows knows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Which {
@@ -188,6 +222,7 @@ enum Which {
     Ever,
 }
 
+#[cfg(windows)]
 /// Windows' names for the USB devices. It only reads a list Windows keeps,
 /// and opens no device.
 fn usb_devices(which: Which) -> Vec<String> {
@@ -210,15 +245,18 @@ fn usb_devices(which: Which) -> Vec<String> {
     list.split(|&unit| unit == 0).filter(|id| !id.is_empty()).map(String::from_utf16_lossy).collect()
 }
 
+#[cfg(windows)]
 fn starts_with(id: &str, start: &str) -> bool {
     id.get(..start.len()).is_some_and(|own| own.eq_ignore_ascii_case(start))
 }
 
+#[cfg(windows)]
 /// The portals among the devices, by the ids alone.
 fn portals(devices: &[String]) -> Vec<&String> {
     devices.iter().filter(|id| starts_with(id, PORTAL)).collect()
 }
 
+#[cfg(windows)]
 fn driver_of(id: &str) -> Driver {
     let mut node = 0;
     let (mut status, mut problem) = (CM_DEVNODE_STATUS_FLAGS(0), CM_PROB(0));
@@ -239,6 +277,7 @@ fn driver_of(id: &str) -> Driver {
     }
 }
 
+#[cfg(windows)]
 /// Empty when the device hasn't got it.
 pub(crate) fn property(node: u32, key: &DEVPROPKEY) -> Vec<u8> {
     // Longer than a service's name or an inf's can be.
@@ -250,29 +289,34 @@ pub(crate) fn property(node: u32, key: &DEVPROPKEY) -> Vec<u8> {
     room
 }
 
+#[cfg(windows)]
 pub(crate) fn text(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
     until_zero(&units)
 }
 
+#[cfg(windows)]
 /// Each of a property's texts, when it is a list of them.
 pub(crate) fn texts(bytes: &[u8]) -> Vec<String> {
     let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
     units.split(|&unit| unit == 0).filter(|text| !text.is_empty()).map(String::from_utf16_lossy).collect()
 }
 
+#[cfg(windows)]
 fn until_zero(units: &[u16]) -> String {
     String::from_utf16_lossy(units.split(|&unit| unit == 0).next().unwrap_or_default())
 }
 
 // ---- plugging in and pulling out ----
 
+#[cfg(windows)]
 /// What Windows said about a portal.
 struct Heard {
     id: String,
     plugged_in: bool,
 }
 
+#[cfg(windows)]
 /// Windows' word on the portals, for as long as this is kept.
 struct Listening {
     // Let go of first, which waits for a call under way to end.
@@ -280,6 +324,7 @@ struct Listening {
     _tells: Box<Sender<Heard>>,
 }
 
+#[cfg(windows)]
 /// Has Windows say when a portal is plugged in or pulled out. It calls `heard`
 /// for every USB device, on a thread of its own.
 fn listen() -> Result<(Listening, Receiver<Heard>), CONFIGRET> {
@@ -304,6 +349,7 @@ fn listen() -> Result<(Listening, Receiver<Heard>), CONFIGRET> {
     Ok((listening, hears))
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn heard(
     _: HCMNOTIFICATION,
     tells: *const core::ffi::c_void,
@@ -329,6 +375,7 @@ unsafe extern "system" fn heard(
     0
 }
 
+#[cfg(windows)]
 /// The portal a link such as `\\?\USB#VID_1430&PID_0150#5&2d5a6e&0&3#{guid}`
 /// leads to, whatever kind it is.
 fn portal_in(link: &str) -> Option<String> {
@@ -337,6 +384,7 @@ fn portal_in(link: &str) -> Option<String> {
     (starts_with(&id, PORTAL) || OTHERS.iter().any(|start| starts_with(&id, start))).then_some(id)
 }
 
+#[cfg(windows)]
 /// Tells the page of every portal plugged in (true) or pulled out (false), for
 /// as long as Omoio runs. It sleeps until Windows says something.
 pub fn watch(app: &AppHandle) {
@@ -350,11 +398,14 @@ pub fn watch(app: &AppHandle) {
     });
 }
 
+#[cfg(windows)]
 /// How long a portal is waited for: Windows takes a while over one it hasn't
 /// met before.
 const SETTLES_EVERY: Duration = Duration::from_millis(250);
+#[cfg(windows)]
 const SETTLES_IN: u32 = 60;
 
+#[cfg(windows)]
 /// Tells of what was heard once Windows is done with it, and of all that came
 /// meanwhile as one.
 fn pass_on(hears: &Receiver<Heard>, settled: impl Fn(&Heard) -> bool, tell: impl Fn(bool)) {
@@ -374,6 +425,7 @@ fn pass_on(hears: &Receiver<Heard>, settled: impl Fn(&Heard) -> bool, tell: impl
     }
 }
 
+#[cfg(windows)]
 /// Whether a portal that came runs on its driver, or one that went is gone.
 fn has_settled(heard: &Heard) -> bool {
     let here = usb_devices(Which::PluggedIn).iter().any(|id| id.eq_ignore_ascii_case(&heard.id));
@@ -386,6 +438,7 @@ fn has_settled(heard: &Heard) -> bool {
 
 // ---- the change, in the copy with permission ----
 
+#[cfg(windows)]
 fn stopped(step: Step) -> impl Fn(windows::core::Error) -> Ending {
     move |error| {
         // Windows' plain errors come wrapped as 0x8007xxxx, its setup errors
@@ -395,6 +448,7 @@ fn stopped(step: Step) -> impl Fn(windows::core::Error) -> Ending {
     }
 }
 
+#[cfg(windows)]
 fn change_driver(to: To) -> Ending {
     let devices = usb_devices(Which::PluggedIn);
     let found = portals(&devices);
@@ -422,6 +476,7 @@ fn change_driver(to: To) -> Ending {
     ending
 }
 
+#[cfg(windows)]
 /// To Windows a portal in another USB port is another device, which keeps the
 /// driver Omoio put there. Those not plugged in now are forgotten, so the
 /// portal starts out there on its usual driver. One that can't be is left,
@@ -444,6 +499,7 @@ fn forget_other_ports(here: &[String]) {
     }
 }
 
+#[cfg(windows)]
 /// Puts Windows' own WinUSB on this portal. Until the install nothing of the
 /// portal's is changed, and one that goes wrong is taken back.
 fn use_winusb(id: &str) -> Result<(), Ending> {
@@ -469,6 +525,7 @@ fn use_winusb(id: &str) -> Result<(), Ending> {
     Err(ending)
 }
 
+#[cfg(windows)]
 /// Puts Windows' driver for any HID device on this portal. Windows isn't left
 /// to choose: it would take one a program such as Zadig once left on the PC,
 /// which names the portal and so fits better.
@@ -492,11 +549,13 @@ fn use_usual(id: &str) -> Result<(), Ending> {
     }
 }
 
+#[cfg(windows)]
 fn empty_set() -> Result<Owned<HDEVINFO>, Ending> {
     // A set of our own, let go of when `Owned` goes.
     unsafe { SetupDiCreateDeviceInfoList(None, None).map(|set| Owned::new(set)) }.map_err(stopped(Step::FindingThePortal))
 }
 
+#[cfg(windows)]
 unsafe fn open(set: HDEVINFO, id: &str, how: u32) -> Result<SP_DEVINFO_DATA, Ending> {
     let mut portal = SP_DEVINFO_DATA { cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
     SetupDiOpenDeviceInfoW(set, &HSTRING::from(id), None, how, Some(&mut portal))
@@ -504,6 +563,7 @@ unsafe fn open(set: HDEVINFO, id: &str, how: u32) -> Result<SP_DEVINFO_DATA, End
     Ok(portal)
 }
 
+#[cfg(windows)]
 unsafe fn install_params(set: HDEVINFO, of: Option<*const SP_DEVINFO_DATA>) -> windows::core::Result<SP_DEVINSTALL_PARAMS_W> {
     let mut how =
         SP_DEVINSTALL_PARAMS_W { cbSize: std::mem::size_of::<SP_DEVINSTALL_PARAMS_W>() as u32, ..Default::default() };
@@ -511,6 +571,7 @@ unsafe fn install_params(set: HDEVINFO, of: Option<*const SP_DEVINFO_DATA>) -> w
     Ok(how)
 }
 
+#[cfg(windows)]
 /// Lists the drivers of one of Windows' own infs, for the whole set or for one
 /// portal in it.
 unsafe fn list_drivers(
@@ -532,11 +593,13 @@ unsafe fn list_drivers(
     SetupDiBuildDriverInfoList(set, of, kind).map_err(&list)
 }
 
+#[cfg(windows)]
 /// For Windows to fill in, which it is told the size of.
 fn no_driver() -> SP_DRVINFO_DATA_V2_W {
     SP_DRVINFO_DATA_V2_W { cbSize: std::mem::size_of::<SP_DRVINFO_DATA_V2_W>() as u32, ..Default::default() }
 }
 
+#[cfg(windows)]
 /// Windows' own copy. Asked of Windows, since any program of the player's can
 /// change what this copy's surroundings call the folder.
 fn windows_inf(name: &str) -> Vec<u16> {
@@ -548,6 +611,7 @@ fn windows_inf(name: &str) -> Vec<u16> {
     format!("{folder}\\INF\\{name}").encode_utf16().collect()
 }
 
+#[cfg(windows)]
 /// The driver in the portal's list for any device, by its hardware id.
 unsafe fn for_any_device(set: HDEVINFO, portal: &SP_DEVINFO_DATA) -> Result<SP_DRVINFO_DATA_V2_W, Ending> {
     /// Windows writes the ids on from the last field, past the struct's end.
@@ -577,6 +641,7 @@ unsafe fn for_any_device(set: HDEVINFO, portal: &SP_DEVINFO_DATA) -> Result<SP_D
     unreachable!("the list ends in an error")
 }
 
+#[cfg(windows)]
 /// Installs this driver on the portal.
 fn install(set: HDEVINFO, portal: &SP_DEVINFO_DATA, driver: &SP_DRVINFO_DATA_V2_W) -> Result<(), Ending> {
     let mut restart = BOOL(0);
@@ -602,6 +667,7 @@ fn install(set: HDEVINFO, portal: &SP_DEVINFO_DATA, driver: &SP_DRVINFO_DATA_V2_
     }
 }
 
+#[cfg(windows)]
 /// Whether the portal comes to run on the right driver. Windows starts it
 /// anew, which can take a few seconds.
 fn settles(id: &str, right: impl Fn(&Driver) -> bool) -> bool {
@@ -653,6 +719,7 @@ pub struct RealPortal {
     pub can: Option<Can>,
 }
 
+#[cfg(windows)]
 /// A game gets every portal plugged in, so all of them have to be ready.
 fn state(devices: &[String], driver_of: impl Fn(&str) -> Driver) -> (State, Option<Can>) {
     let drivers: Vec<Driver> = portals(devices).into_iter().map(|id| driver_of(id)).collect();
@@ -671,6 +738,7 @@ fn state(devices: &[String], driver_of: impl Fn(&str) -> Driver) -> (State, Opti
     }
 }
 
+#[cfg(windows)]
 fn told((state, can): (State, Option<Can>)) -> RealPortal {
     let (short, text) = match state {
         State::NotPluggedIn => (
@@ -721,6 +789,7 @@ fn told((state, can): (State, Option<Can>)) -> RealPortal {
     RealPortal { state, short, text, more: more.to_string(), can }
 }
 
+#[cfg(windows)]
 fn look() -> (State, Option<Can>) {
     state(&usb_devices(Which::PluggedIn), driver_of)
 }
@@ -733,6 +802,7 @@ pub fn real_portal(app: AppHandle) -> RealPortal {
     told(if game { (State::GameRuns, None) } else { look() })
 }
 
+#[cfg(windows)]
 /// Whether a portal is plugged in that an emulator would take, on whatever
 /// driver.
 pub fn is_plugged_in() -> bool {
@@ -828,16 +898,19 @@ pub fn is_changing() -> bool {
     CHANGING.load(Ordering::SeqCst)
 }
 
+#[cfg(windows)]
 #[tauri::command]
 pub async fn get_portal_ready(app: AppHandle) -> Result<RealPortal, String> {
     change(app, To::WinUsb).await
 }
 
+#[cfg(windows)]
 #[tauri::command]
 pub async fn put_portal_back(app: AppHandle) -> Result<RealPortal, String> {
     change(app, To::Usual).await
 }
 
+#[cfg(windows)]
 async fn change(app: AppHandle, to: To) -> Result<RealPortal, String> {
     if CHANGING.swap(true, Ordering::SeqCst) {
         return Err("Omoio is already changing the portal's driver.".to_string());
@@ -869,11 +942,13 @@ async fn change(app: AppHandle, to: To) -> Result<RealPortal, String> {
     .map_err(|e| e.to_string())?
 }
 
+#[cfg(windows)]
 fn not_started(why: &str) -> String {
     omoio_log::line(&format!("Portal: Omoio couldn't be started with permission: {why}"));
     "Windows couldn't start Omoio with permission, so nothing was changed. Try again.".to_string()
 }
 
+#[cfg(windows)]
 /// Starts Omoio once more as administrator and waits for it to end. `on_yes`
 /// runs in between, when Windows got its yes.
 fn with_permission(omoio: &Path, to: To, window: Option<isize>, on_yes: impl FnOnce()) -> Result<Ending, String> {
@@ -895,6 +970,7 @@ fn with_permission(omoio: &Path, to: To, window: Option<isize>, on_yes: impl FnO
     })
 }
 
+#[cfg(windows)]
 /// What the portal is now decides, and how it ended only says why it isn't
 /// what was asked for.
 fn outcome(to: To, ending: Ending, now: (State, Option<Can>)) -> Result<RealPortal, String> {
@@ -932,7 +1008,7 @@ pub fn ask_about_portal(app: AppHandle, ask: bool) -> Result<(), String> {
     crate::core::settings::Settings::edit(&crate::commands::settings_path(&app)?, |settings| settings.ask_about_portal = ask)
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

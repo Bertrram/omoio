@@ -7,20 +7,25 @@
 //! and nothing in the log said more. A player who sends a log of the same
 //! says with these lines whose thread it was.
 
+#[cfg(windows)]
 use crate::backends::rpcs3::overlay;
 use crate::session::Session;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Once};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
+#[cfg(windows)]
 use windows::core::BOOL;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::System::Diagnostics::Debug::{
     CloseThreadWaitChainSession, GetThreadWaitChain, OpenThreadWaitChainSession, WctAlpcType, WctComActivationType,
     WctComType, WctCriticalSectionType, WctMutexType, WctProcessWaitType, WctSendMessageType, WctStatusBlocked,
     WctThreadType, WctThreadWaitType, OPEN_THREAD_WAIT_CHAIN_SESSION_FLAGS, WAITCHAIN_NODE_INFO, WAIT_CHAIN_THREAD_OPTIONS,
     WCT_OUT_OF_PROC_COM_FLAG, WCT_OUT_OF_PROC_CS_FLAG, WCT_OUT_OF_PROC_FLAG,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GetWindowThreadProcessId, SendMessageTimeoutW, SMTO_NORMAL, WM_NULL,
 };
@@ -42,6 +47,7 @@ pub fn start(app: &AppHandle) {
 
 fn watch(app: &AppHandle) {
     // Asked for now: later it would wait on the very thread it is about.
+    #[cfg(windows)]
     let Some(main) = app.get_webview_window("main").and_then(|main| main.hwnd().ok()).map(|hwnd| hwnd.0 as isize) else {
         return;
     };
@@ -54,7 +60,10 @@ fn watch(app: &AppHandle) {
             return;
         }
         if !within(LIMIT, || page.load(Ordering::Relaxed)) {
+            #[cfg(windows)]
             crate::omoio_log::line(&stuck(app, main, thread.load(Ordering::Relaxed)));
+            #[cfg(target_os = "linux")]
+            crate::omoio_log::line(&stuck(app, thread.load(Ordering::Relaxed)));
             // The same question is waited on, so none pile up.
             while !page.load(Ordering::Relaxed) {
                 if app.get_webview_window("main").is_none() {
@@ -76,6 +85,19 @@ fn within(limit: Duration, done: impl Fn() -> bool) -> bool {
     })
 }
 
+/// What to write down. Linux follows no chain of waits, so only whose end
+/// is silent.
+#[cfg(target_os = "linux")]
+fn stuck(app: &AppHandle, heard: bool) -> String {
+    format!(
+        "Omoio's page hasn't answered for {} seconds. Omoio's window {} asked. A game runs: {}",
+        LIMIT.as_secs(),
+        if heard { "does what it is" } else { "doesn't do what it is" },
+        if app.state::<Session>().pid().is_some() { "yes" } else { "no" },
+    )
+}
+
+#[cfg(windows)]
 /// What to write down. Every program but Omoio, WebView2 and the emulator is
 /// the player's own business and isn't named.
 fn stuck(app: &AppHandle, main: isize, heard: bool) -> String {
@@ -106,12 +128,14 @@ fn stuck(app: &AppHandle, main: isize, heard: bool) -> String {
     )
 }
 
+#[cfg(windows)]
 fn thread_of(window: HWND) -> (u32, u32) {
     let mut process = 0;
     let thread = unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
     (thread, process)
 }
 
+#[cfg(windows)]
 /// The window WebView2's own process draws the page in: the first inside
 /// Omoio's that isn't Omoio's (Chrome_WidgetWin_1, looked at on 27 December
 /// 2026). The graphics process has its window inside that one.
@@ -128,6 +152,7 @@ fn view_in(main: HWND) -> Option<HWND> {
     found
 }
 
+#[cfg(windows)]
 /// Whether the window's thread takes a message that asks nothing of it. One
 /// that waits on another window's answer still does; one that waits on
 /// anything else doesn't.
@@ -135,6 +160,7 @@ fn takes_messages(window: HWND) -> bool {
     unsafe { SendMessageTimeoutW(window, WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, 2000, None) }.0 != 0
 }
 
+#[cfg(windows)]
 /// What a thread waits for, as Windows follows it from thread to thread
 /// ("Wait Chain Traversal", Microsoft Learn), such as "WebView2 waits > a
 /// window's answer > Omoio waits". Windows knows only some kinds of waits: a
@@ -180,12 +206,6 @@ fn chain(thread: u32, who: impl Fn(u32) -> &'static str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::channel;
-    use windows::core::w;
-    use windows::Win32::System::Threading::GetCurrentThreadId;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, SendMessageW, WINDOW_EX_STYLE, WS_POPUP,
-    };
 
     #[test]
     fn an_answer_is_waited_for_no_longer_than_the_limit() {
@@ -193,8 +213,15 @@ mod tests {
         assert!(!within(Duration::from_millis(200), || false));
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_thread_stuck_on_anothers_window_says_whose() {
+        use std::sync::mpsc::channel;
+        use windows::core::w;
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SendMessageW, WINDOW_EX_STYLE, WS_POPUP,
+        };
         let (made, window) = channel();
         let (let_go, held) = channel::<()>();
         // Its thread never looks for messages until it is let go.

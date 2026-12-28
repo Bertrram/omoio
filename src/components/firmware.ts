@@ -9,6 +9,7 @@ import {
   type InstallProgress,
 } from "../api";
 import { store } from "../state";
+import { dialogExtensions } from "../system";
 import { percentOf } from "./emulatorInstall";
 import { t } from "../language";
 
@@ -118,7 +119,7 @@ async function chooseFirmware(): Promise<void> {
     multiple: false,
     directory: false,
     title: t("Choose the PS3 firmware file"),
-    filters: [{ name: t("PS3 firmware"), extensions: ["pup"] }],
+    filters: [{ name: t("PS3 firmware"), extensions: dialogExtensions(["pup"]) }],
   });
   if (typeof picked !== "string" || installing) return;
   looking = null;

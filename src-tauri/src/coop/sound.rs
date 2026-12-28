@@ -5,19 +5,33 @@
 //! programs that process started along with it, such as a browser opened from
 //! the emulator's own menu, and there is no way to ask for less. So while one
 //! of those runs, silence is sent instead.
+//!
+//! Linux records each stream of the emulator's apart (sound_linux.rs). The
+//! Opus encoder and the packets are the same on both.
 
+#[cfg(windows)]
 use super::peer::Out;
+#[cfg(windows)]
 use super::{Running, Trouble};
-use opus::{Application, Bitrate, Channels, Encoder};
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use std::mem::ManuallyDrop;
+#[cfg(windows)]
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::{mpsc, Arc};
+#[cfg(windows)]
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+#[cfg(windows)]
 use windows::core::{w, IUnknown, IUnknown_Vtbl, Interface, GUID, HRESULT};
+#[cfg(windows)]
 use windows::Win32::Foundation::{E_FAIL, E_NOINTERFACE, HANDLE, S_OK, WAIT_TIMEOUT};
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{
     ActivateAudioInterfaceAsync, IActivateAudioInterfaceCompletionHandler,
     IActivateAudioInterfaceCompletionHandler_Vtbl, IAudioCaptureClient, IAudioClient, AUDCLNT_BUFFERFLAGS_SILENT,
@@ -27,15 +41,28 @@ use windows::Win32::Media::Audio::{
     AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
     VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX,
 };
+#[cfg(windows)]
 use windows::Win32::Media::Multimedia::WAVE_FORMAT_IEEE_FLOAT;
+#[cfg(windows)]
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0};
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoInitializeEx, IAgileObject, BLOB, COINIT_MULTITHREADED};
+#[cfg(windows)]
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+#[cfg(windows)]
 use windows::Win32::System::ProcessStatus::K32EnumProcesses;
+#[cfg(windows)]
 use windows::Win32::System::Threading::{
     AvSetMmThreadCharacteristicsW, CreateEventW, OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
 };
+#[cfg(windows)]
 use windows::Win32::System::Variant::VT_BLOB;
+use opus::{Application, Bitrate, Channels, Encoder};
+#[cfg(target_os = "linux")]
+#[path = "sound_linux.rs"]
+mod system;
+#[cfg(target_os = "linux")]
+pub use system::{sound, Outputs};
 
 const RATE: u32 = 48_000;
 /// 10 ms in stereo.
@@ -43,22 +70,31 @@ const PACKET: usize = 960;
 const PACKET_US: u64 = 10_000;
 const BITS: i32 = 128_000;
 
+#[cfg(windows)]
 /// How long Windows may take to begin a recording. Ending the session waits
 /// for this thread, and has three seconds in all.
 const OPENING: Duration = Duration::from_secs(1);
+#[cfg(windows)]
 /// Between two tries, at first and once this many have failed in a row.
 const AGAIN: Duration = Duration::from_millis(500);
+#[cfg(windows)]
 const AT_FIRST: u32 = 6;
+#[cfg(windows)]
 const LATER: Duration = Duration::from_secs(5);
+#[cfg(windows)]
 /// Between two looks for programs the emulator started.
 const LOOK: Duration = Duration::from_millis(20);
+#[cfg(any(windows, test))]
 /// The time given to a piece may be this far off before it is moved.
 const SLACK_US: u64 = 5_000;
+#[cfg(any(windows, test))]
 /// Without sound for this long, silence is sent in its place.
 const LATE_US: u64 = 40_000;
+#[cfg(any(windows, test))]
 /// A hole larger than this, as after the PC slept, isn't filled.
 const HOLE_US: u64 = 1_000_000;
 
+#[cfg(windows)]
 /// Sends the sound process `pid` makes to `out`, in Opus: 48 kHz stereo, a
 /// packet every 10 ms, silence too. Each packet's time is exactly 10 ms after
 /// the one before, but for a leap forward when the PC slept.
@@ -81,6 +117,7 @@ pub fn sound(pid: u32, out: Arc<dyn Out>, silent: impl Fn() + Send + 'static) ->
     }))
 }
 
+#[cfg(windows)]
 /// When to try to begin the recording, after those that failed.
 struct Tries {
     next: Instant,
@@ -89,6 +126,7 @@ struct Tries {
     why: Option<HRESULT>,
 }
 
+#[cfg(windows)]
 impl Tries {
     fn new(next: Instant) -> Tries {
         Tries { next, failed: 0, why: None }
@@ -113,6 +151,7 @@ fn encoder() -> opus::Result<Encoder> {
     Ok(encoder)
 }
 
+#[cfg(windows)]
 /// Records the emulator and sends what is heard until `stop`, or until the
 /// emulator has ended, and begins again when the recording breaks off.
 fn listen(
@@ -156,6 +195,7 @@ fn listen(
     }
 }
 
+#[cfg(windows)]
 /// Now, on the clock Windows stamps sound and pictures with.
 fn now_us() -> u64 {
     let (mut count, mut a_second) = (0, 0);
@@ -167,6 +207,7 @@ fn now_us() -> u64 {
     (count as u128 * 1_000_000 / a_second.max(1) as u128) as u64
 }
 
+#[cfg(windows)]
 /// The emulator's process. Its number stays its own while this is held, even
 /// once it has ended, so a later program can't be recorded in its place.
 struct Emulator {
@@ -174,6 +215,7 @@ struct Emulator {
     process: OwnedHandle,
 }
 
+#[cfg(windows)]
 impl Emulator {
     fn find(pid: u32) -> Option<Emulator> {
         let process = unsafe { OwnedHandle::from_raw_handle(OpenProcess(PROCESS_SYNCHRONIZE, false, pid).ok()?.0) };
@@ -186,6 +228,7 @@ impl Emulator {
     }
 }
 
+#[cfg(windows)]
 /// The programs the emulator started, whose sound Windows would record too.
 struct Others {
     emulator: u32,
@@ -196,6 +239,7 @@ struct Others {
     any: bool,
 }
 
+#[cfg(windows)]
 impl Others {
     fn new(emulator: u32) -> Others {
         let (system, looked, seen) = (System::new(), Instant::now(), Vec::new());
@@ -236,6 +280,7 @@ impl Others {
     }
 }
 
+#[cfg(windows)]
 /// The number of every process, or none when Windows won't say.
 fn processes() -> Vec<u32> {
     let mut all = vec![0; 8_192];
@@ -245,6 +290,7 @@ fn processes() -> Vec<u32> {
     all
 }
 
+#[cfg(windows)]
 /// Whether `emulator` started a process of `running` (number, parent, second
 /// it began, name).
 /// What that one started needs no look of its own: once their link to the
@@ -262,6 +308,7 @@ fn started_by(emulator: u32, running: &[(u32, u32, u64, impl AsRef<str>)]) -> bo
     })
 }
 
+#[cfg(windows)]
 /// A recording of one process. It belongs to no sound device, so it goes on
 /// when the emulator moves to another.
 struct Recording {
@@ -270,6 +317,7 @@ struct Recording {
     heard: OwnedHandle,
 }
 
+#[cfg(windows)]
 impl Recording {
     fn start(pid: u32) -> windows::core::Result<Recording> {
         let bytes = 2 * size_of::<f32>() as u16;
@@ -326,6 +374,7 @@ impl Recording {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Recording {
     fn drop(&mut self) {
         unsafe {
@@ -334,6 +383,7 @@ impl Drop for Recording {
     }
 }
 
+#[cfg(windows)]
 /// Asks Windows for the sound of `pid` and waits for its answer.
 unsafe fn open(pid: u32) -> windows::core::Result<IAudioClient> {
     let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
@@ -372,6 +422,7 @@ unsafe fn open(pid: u32) -> windows::core::Result<IAudioClient> {
     client.ok_or(E_FAIL)?.cast()
 }
 
+#[cfg(windows)]
 /// What Windows calls, on a thread of its own, once it has an answer. The
 /// `implement` macro would make this, but only with windows-core as a
 /// dependency of Omoio's own. It is an `Arc` whose count is COM's.
@@ -381,6 +432,7 @@ struct Answered {
     say: mpsc::Sender<()>,
 }
 
+#[cfg(windows)]
 impl Answered {
     const CALLS: IActivateAudioInterfaceCompletionHandler_Vtbl = IActivateAudioInterfaceCompletionHandler_Vtbl {
         base__: IUnknown_Vtbl { QueryInterface: Self::query, AddRef: Self::add, Release: Self::release },
@@ -420,6 +472,7 @@ impl Answered {
     }
 }
 
+#[cfg(any(windows, test))]
 /// Cuts the sound into packets with no hole between them, whatever comes in.
 struct Cut {
     held: Vec<f32>,
@@ -429,6 +482,7 @@ struct Cut {
     early_us: u64,
 }
 
+#[cfg(any(windows, test))]
 impl Cut {
     fn new(from_us: u64) -> Cut {
         Cut { held: Vec::new(), from_us, early_us: 0 }
@@ -492,10 +546,12 @@ impl Cut {
     }
 }
 
+#[cfg(any(windows, test))]
 fn frames_us(frames: usize) -> u64 {
     frames as u64 * 1_000_000 / RATE as u64
 }
 
+#[cfg(any(windows, test))]
 fn us_frames(us: u64) -> usize {
     (us * RATE as u64 / 1_000_000) as usize
 }
@@ -505,20 +561,12 @@ fn us_frames(us: u64) -> usize {
 mod tests {
     use super::*;
     use opus::Decoder;
-    use std::process::{Child, Command, Stdio};
-    use std::sync::Mutex;
-    use windows::Win32::Media::Audio::{
-        eConsole, eRender, IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator,
-        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE,
-    };
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
-
-    fn tone(hertz: f32, at: usize) -> f32 {
+    pub(super) fn tone(hertz: f32, at: usize) -> f32 {
         (at as f32 * hertz / RATE as f32).fract() * std::f32::consts::TAU
     }
 
     /// How loud `hertz` is in `sound`, one channel (Goertzel's way).
-    fn loud(sound: &[f32], hertz: f32) -> f32 {
+    pub(super) fn loud(sound: &[f32], hertz: f32) -> f32 {
         let (mut real, mut other) = (0.0, 0.0);
         for (at, value) in sound.iter().enumerate() {
             real += value * tone(hertz, at).cos();
@@ -617,6 +665,21 @@ mod tests {
         cut.hear(&[2.0; PACKET], Some(0));
         assert_eq!(packets(&mut cut), [(1.0, 5_000_000), (2.0, 5_010_000)]);
     }
+}
+
+#[cfg(all(test, windows))]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod windows_tests {
+    use super::tests::{loud, tone};
+    use super::*;
+    use opus::Decoder;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::Mutex;
+    use windows::Win32::Media::Audio::{
+        eConsole, eRender, IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator,
+        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE,
+    };
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 
     #[test]
     fn a_program_the_emulator_started_counts_and_its_console_does_not() {

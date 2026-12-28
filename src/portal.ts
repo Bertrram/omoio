@@ -61,6 +61,7 @@ import { couldChange, couldMakeWay, pairHalves, type Half } from "./halves";
 import { ask, asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
 import { chooseCopy } from "./menu/earlier";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "./menu/elements";
+import { GAME, gameHint, openGame } from "./menu/game";
 import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/invite";
 import { KIND_MARKS } from "./menu/kinds";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, VIEW, type Hint, type Move } from "./menu/input";
@@ -77,6 +78,7 @@ import * as modes from "./modes/modes";
 import { GAME_NAMES } from "./modes/names";
 import { byGame, FIRST_GAME, gameOfAll, isBefore, isOf } from "./ofGame";
 import { list, parts, plural, searchWords, t } from "./language";
+import { linux } from "./system";
 
 /// The Skylanders menu, drawn by Omoio over the running game and used with
 /// the pad alone. The shoulder buttons go through the tabs, in the order the
@@ -493,7 +495,8 @@ function firstPictures(names: string[]): Map<number, string> {
 /// One of the pictures Omoio read out of the game, by name, when it has it,
 /// or out of another of the user's games. `null` for one that wouldn't load.
 function fileOf(name: string): string | null {
-  const file = pictures?.names.has(name) ? `${pictures.folder}\\${name}.png` : pictures?.elsewhere[name];
+  const sep = linux ? "/" : "\\";
+  const file = pictures?.names.has(name) ? `${pictures.folder}${sep}${name}.png` : pictures?.elsewhere[name];
   const source = file && convertFileSrc(file);
   return source && !broken.has(source) ? source : null;
 }
@@ -2705,6 +2708,7 @@ function renderFoot(): HTMLElement {
   if (!gettingPacks && !pickedTop && !searching) hints.push(...inviteHint());
   hints.push([VIEW, VIEW_WORDS, () => press(VIEW)]);
   const closing = !gettingPacks && !pickedTop && !searching;
+  hints.push(...gameHint(() => shown));
   hints.push(["East", gettingPacks ? t("Stop") : pickedTop ? t("Back") : searching ? t("Close search") : t("Close")]);
   foot.append(hintRow(hints, closing));
   return foot;
@@ -2718,9 +2722,10 @@ function renderUnavailable(note: string) {
   const head = node("div", "portal-head");
   head.appendChild(node("div", "portal-title", t("Portal")));
   const foot = node("div", "portal-foot");
-  foot.appendChild(hintRow([["East", t("Close")]], true));
+  foot.appendChild(hintRow([...gameHint(() => shown), ["East", t("Close")]], true));
   panel.append(head, node("p", "portal-unavailable-note", note), foot);
   root.replaceChildren(panel);
+  attachAsk(root);
 }
 
 /// The least of a picture that is worth showing of the row below.
@@ -3903,12 +3908,13 @@ async function takeLists(before: Set<number> | null) {
 // ---- the pad ----
 
 function press(input: string) {
-  // Over a game the menu isn't offered in, only closing does anything.
+  if (questionUp()) return pressAsk(input);
+  if (linux && input === GAME && !renaming()) return void openGame(() => shown);
+  // Over a game the menu isn't offered in, only that and closing do anything.
   if (unavailable) {
     if (input === "East") void closePortalMenu();
     return;
   }
-  if (questionUp()) return pressAsk(input);
   if (input === "Back" && !gettingPacks && !pickedTop && !searching) return openInvite();
   if (renaming()) return pressRename(input);
   if (input === VIEW) {
@@ -4023,7 +4029,13 @@ async function finishHold() {
       await readSaved();
       // A deleted trap may have held a villain.
       await readVillains();
-      notify({ kind: "done", title: t("{name} is in the Recycle Bin", { name }), detail: t("Restore it from there to get it back. If yours is off, there is a copy in your figures folder, under Backups.") });
+      notify({
+        kind: "done",
+        title: linux ? t("{name} is in the Trash", { name }) : t("{name} is in the Recycle Bin", { name }),
+        detail: linux
+          ? t("Restore it from there to get it back. There is a copy in your figures folder too, under {folder}.", { folder: "Backups" })
+          : t("Restore it from there to get it back. If yours is off, there is a copy in your figures folder, under Backups."),
+      });
     } catch (err) {
       render();
       notify(problem(err, t("Couldn't delete that figure.")));
@@ -4097,9 +4109,9 @@ function thingsToDo(entry: Entry): [string, () => unknown][] {
 /// What goes with a figure that is started over. The other kinds keep
 /// nothing worth starting over for.
 const LOSES: Partial<Record<FigureKind, string>> = {
-  character: t("Its level, gold and upgrades go with the old figure, to the Recycle Bin."),
-  trap: t("A villain in it goes with the old figure, to the Recycle Bin."),
-  vehicle: t("Its mods go with the old figure, to the Recycle Bin."),
+  character: linux ? t("Its level, gold and upgrades go with the old figure, to the Trash.") : t("Its level, gold and upgrades go with the old figure, to the Recycle Bin."),
+  trap: linux ? t("A villain in it goes with the old figure, to the Trash.") : t("A villain in it goes with the old figure, to the Recycle Bin."),
+  vehicle: linux ? t("Its mods go with the old figure, to the Trash.") : t("Its mods go with the old figure, to the Recycle Bin."),
 };
 
 /// Whether a saved figure can be made anew in its place: one Omoio had made,
@@ -4130,9 +4142,16 @@ async function startOver(figure: Figure) {
       return { names: over.names ?? (await portalFigures()), slot, path: over.path };
     },
     (names) => {
-      if (!old.binned) return { kind: "hint", title: t("The new {name} is ready", { name }), detail: t("The old one couldn't go to the Recycle Bin, so it is still in Saved as {file}.", { file: old.name }), picture };
+      if (!old.binned) {
+        const detail = linux
+          ? t("The old one couldn't go to the Trash, so it is still in Saved as {file}.", { file: old.name })
+          : t("The old one couldn't go to the Recycle Bin, so it is still in Saved as {file}.", { file: old.name });
+        return { kind: "hint", title: t("The new {name} is ready", { name }), detail, picture };
+      }
       // Windows deletes for good where the Recycle Bin is off, and doesn't say so.
-      const where = t("The old one is in the Recycle Bin. If yours is off, there is a copy in your figures folder, under Backups, called {file}.", { file: old.name });
+      const where = linux
+        ? t("The old one is in the Trash, and there is a copy in your figures folder, under Backups, called {file}.", { file: old.name })
+        : t("The old one is in the Recycle Bin. If yours is off, there is a copy in your figures folder, under Backups, called {file}.", { file: old.name });
       if (!names[slot]) return { kind: "hint", title: t("{name} starts over, but isn't on the portal", { name }), detail: `${t("Put it on from Saved.")} ${where}`, picture };
       return { kind: "hint", title: t("{name} starts over", { name }), detail: where, picture };
     }

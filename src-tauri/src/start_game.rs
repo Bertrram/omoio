@@ -145,14 +145,48 @@ fn known<'a>(library: &'a Library, asked: &str, from: &Path) -> Option<&'a Game>
     })
 }
 
-/// A path as Windows would tell two apart: whole, and in one case. Nothing is
-/// looked up, so a drive that is away or asleep holds nothing up.
+/// A path as two are told apart: whole, and on Windows in one case. Nothing
+/// is looked up, so a drive that is away or asleep holds nothing up.
 fn place(path: &Path) -> Option<PathBuf> {
-    std::path::absolute(path).ok().map(|whole| whole.to_string_lossy().to_lowercase().into())
+    let whole = std::path::absolute(path).ok()?;
+    #[cfg(windows)]
+    let whole: PathBuf = whole.to_string_lossy().to_lowercase().into();
+    // Linux's `absolute` leaves ".." where it is; Windows' takes it out.
+    #[cfg(target_os = "linux")]
+    let whole = whole.components().fold(PathBuf::new(), |mut made, part| {
+        match part {
+            std::path::Component::ParentDir => drop(made.pop()),
+            other => made.push(other),
+        }
+        made
+    });
+    Some(whole)
+}
+
+/// Puts a shortcut to a game on the desktop and, on Linux, in the
+/// applications menu, with the game's picture where there is one.
+#[cfg(target_os = "linux")]
+pub fn make_shortcut(desktop: &Path, applications: &Path, game: &Game, icon: Option<&Path>, language: &str) -> Result<(), String> {
+    let this = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = shortcut::program(std::env::var_os("APPIMAGE"), this);
+    let arguments = [PLAY, game.title_id.as_str()];
+    let held = (exe.clone(), arguments.join("\n"));
+    let link = free_link(desktop, game, &|path| shortcut::read(path).is_some_and(|read| read == held));
+    let about = crate::own_language::say(language, "Play {title}", &[("title", &game.title)]);
+    let listed: String = game.title_id.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let written = shortcut::entry(&exe, &arguments, &game.title, &about, icon).and_then(|entry| {
+        shortcut::write(&link, &entry)?;
+        shortcut::write(&applications.join(format!("omoio-play-{listed}.desktop")), &entry)
+    });
+    written.map_err(|e| {
+        crate::omoio_log::line(&format!("couldn't make a desktop shortcut: {e}"));
+        "Couldn't put a shortcut on the desktop.".to_string()
+    })
 }
 
 /// Puts a shortcut to a game on the desktop. Windows shows what it is for in
 /// `language`.
+#[cfg(windows)]
 pub fn make_shortcut(desktop: &Path, game: &Game, language: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let arguments = format!("{PLAY} \"{}\"", game.title_id);
@@ -169,11 +203,12 @@ pub fn make_shortcut(desktop: &Path, game: &Game, language: &str) -> Result<(), 
 /// one, such as the one an emulator of the user's own made.
 fn free_link(desktop: &Path, game: &Game, ours: &dyn Fn(&Path) -> bool) -> PathBuf {
     let name = file_name(&game.title);
-    let named = desktop.join(format!("{name}.lnk"));
+    let kind = if cfg!(windows) { "lnk" } else { "desktop" };
+    let named = desktop.join(format!("{name}.{kind}"));
     if !name.is_empty() && (!named.exists() || ours(&named)) {
         return named;
     }
-    desktop.join(format!("{name} ({}).lnk", game.title_id).trim_start())
+    desktop.join(format!("{name} ({}).{kind}", game.title_id).trim_start())
 }
 
 /// A game's name without what Windows doesn't allow in a file's.
@@ -183,7 +218,12 @@ pub fn file_name(title: &str) -> String {
     allowed.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches('.').to_string()
 }
 
+#[cfg(target_os = "linux")]
+#[path = "start_game_linux.rs"]
+mod shortcut;
+
 /// Windows' own shortcut files, through the shell's IShellLink.
+#[cfg(windows)]
 pub(crate) mod shortcut {
     use std::ffi::OsString;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
@@ -337,6 +377,7 @@ mod tests {
         assert!(!kept_for_later());
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_a_game_in_the_library_is_started_and_only_once() {
         let dir = std::env::temp_dir().join(format!("omoio-start-{}", std::process::id()));
@@ -377,6 +418,76 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_a_path_finds_its_game_case_and_all() {
+        let dir = std::env::temp_dir().join(format!("omoio-start-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("library.json");
+        Library::edit(&file, |library| {
+            library.upsert(Game { path: "/d/game".into(), ..game("BLES01234", "A game") });
+            for (title_id, path) in [("RMCP01", "/e/Wii/Kart.rvz"), ("BLES00002", "/d/game/Inside"), ("BLES00003", "")] {
+                library.upsert(Game { path: path.into(), ..game(title_id, title_id) });
+            }
+            Ok(())
+        })
+        .unwrap();
+        let library = Library::load(&file);
+
+        let ask = |asked: &str| *ASKED.lock().unwrap() = Some((asked.into(), "/e/Wii".into()));
+        ask("BLES01234");
+        assert_eq!(asked(&library), Ok(Some("BLES01234".into())));
+        assert_eq!(asked(&library), Ok(None));
+        for (path, title_id) in [
+            ("/d/game", "BLES01234"),
+            ("/d/game/", "BLES01234"),
+            ("/d/game/PS3_GAME/USRDIR/EBOOT.BIN", "BLES01234"),
+            ("/d/game/Inside/PS3_GAME", "BLES00002"),
+            ("/e/Wii/Kart.rvz", "RMCP01"),
+            ("Kart.rvz", "RMCP01"),
+            ("../Wii/Kart.rvz", "RMCP01"),
+        ] {
+            ask(path);
+            assert_eq!(asked(&library), Ok(Some(title_id.into())), "{path}");
+        }
+        for unknown in
+            ["BLES99999", "../../evil.exe", "bles01234", "BLES01234 --no-gui", "/d", "/d/games", "/d/GAME", "/e/Wii", "/e/Wii/Kart.rvz2"]
+        {
+            ask(unknown);
+            assert!(asked(&library).is_err(), "{unknown}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_shortcut_is_written_to_the_desktop_and_the_menu_and_never_replaces_another() {
+        let dir = std::env::temp_dir().join(format!("omoio-shortcuts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (desktop, menu) = (dir.join("Desktop"), dir.join("applications"));
+        std::fs::create_dir_all(&desktop).unwrap();
+        let one = game("BLES01234", "Spyro: The Game?");
+        let cover = dir.join("cover.jpg");
+
+        make_shortcut(&desktop, &menu, &one, Some(&cover), "en").unwrap();
+        make_shortcut(&desktop, &menu, &one, Some(&cover), "en").unwrap();
+        let made = desktop.join("Spyro The Game.desktop");
+        assert_eq!(shortcut::read(&made).unwrap().1, "--play\nBLES01234");
+        let text = std::fs::read_to_string(&made).unwrap();
+        assert!(text.contains(&format!("Icon={}\n", cover.display())), "{text}");
+        assert_eq!(std::fs::read_dir(&desktop).unwrap().count(), 1, "made again, it is the same one");
+        assert_eq!(std::fs::read_to_string(menu.join("omoio-play-BLES01234.desktop")).unwrap(), text);
+
+        // The same name on another console.
+        make_shortcut(&desktop, &menu, &game("a game.wux", "Spyro: The Game?"), None, "en").unwrap();
+        let other = desktop.join("Spyro The Game (a game.wux).desktop");
+        assert_eq!(shortcut::read(&other).unwrap().1, "--play\na game.wux");
+        assert_eq!(shortcut::read(&made).unwrap().1, "--play\nBLES01234");
+        assert!(menu.join("omoio-play-a-game-wux.desktop").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
     #[test]
     fn a_shortcut_is_written_and_never_replaces_another() {
         let desktop = std::env::temp_dir().join(format!("omoio-desktop-{}", std::process::id()));

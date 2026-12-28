@@ -88,7 +88,10 @@ impl HostStopped {
             HostStopped::RanOut => "The code ran out.".into(),
             HostStopped::TimeRanOut(name) => format!("{} waited, but the time ran out.", who(name)),
             HostStopped::Left(name) => format!("{} left before you were connected.", who(name)),
-            HostStopped::CodeStopped => "The code stopped working before you were connected.".into(),
+            // Linux's words allow for a meeting server that says this of a
+            // code that ran out between two looks.
+            HostStopped::CodeStopped if cfg!(windows) => "The code stopped working before you were connected.".into(),
+            HostStopped::CodeStopped => "The code stopped working. Make a new one.".into(),
             HostStopped::Lost => "Lost the connection. Try a new code, or use a long code.".into(),
             HostStopped::Server(why) => why.words("Use a long code instead."),
         }
@@ -115,7 +118,8 @@ impl FriendStopped {
                 "That code doesn't work. A code works once, for a few minutes. Ask your friend for a new one."
             }
             FriendStopped::NotLetIn => "Your friend didn't let you in.",
-            FriendStopped::NoAnswer => "Your friend didn't answer in time. Ask for a new code.",
+            FriendStopped::NoAnswer if cfg!(windows) => "Your friend didn't answer in time. Ask for a new code.",
+            FriendStopped::NoAnswer => "The code expired. Ask your friend for a new one.",
             FriendStopped::StoppedAnswering => "Your friend's Omoio stopped answering. Ask for a new code.",
             FriendStopped::CodeStopped => "That code stopped working. Ask your friend for a new one.",
             FriendStopped::Lost => "Lost the connection. Ask your friend for a new code, or for a long code.",

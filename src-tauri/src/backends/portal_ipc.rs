@@ -134,6 +134,9 @@ impl Server {
     /// Microsoft's "Using SO_REUSEADDR and SO_EXCLUSIVEADDRUSE" says and
     /// answers this way; RPCS3 binds again each time a game boots.
     pub fn ask(&self, command: &str) -> Result<Vec<String>, Failed> {
+        if command.contains(['\r', '\n']) {
+            return Err(Failed::Refused("invalid command".to_string()));
+        }
         let address = SocketAddr::from(([127, 0, 0, 1], self.port));
         let mut stream = TcpStream::connect_timeout(&address, CONNECT_WAIT).map_err(|_| Failed::Unreached)?;
         let _ = stream.set_write_timeout(Some(ANSWER_WAIT));
@@ -372,5 +375,12 @@ mod tests {
         assert!(TcpListener::bind(("127.0.0.1", port)).is_ok());
         drop(holder);
         assert_eq!(free_port(held), held);
+    }
+
+    #[test]
+    fn newlines_in_commands_are_refused() {
+        let server = Server::new(1, 16);
+        assert!(matches!(server.load(0, "/tmp/bad\nremove 0.sky"), Err(Failed::Refused(_))));
+        assert!(matches!(server.ask("status\r\nremove 0"), Err(Failed::Refused(_))));
     }
 }

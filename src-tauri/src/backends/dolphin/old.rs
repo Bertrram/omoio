@@ -16,6 +16,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use tauri::{AppHandle, Manager};
+#[cfg(windows)]
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 
 const EXE: &str = "Dolphin.exe";
@@ -33,6 +34,12 @@ pub struct Pc {
 }
 
 impl Pc {
+    #[cfg(target_os = "linux")]
+    pub fn this(app: &AppHandle) -> Self {
+        Self { documents: app.path().document_dir().ok(), appdata: app.path().data_dir().ok(), ..Self::default() }
+    }
+
+    #[cfg(windows)]
     pub fn this(app: &AppHandle) -> Self {
         const KEY: &str = r"Software\Dolphin Emulator";
         Self {
@@ -497,6 +504,7 @@ pub(crate) mod tests {
         assert_eq!(found, [("GZLE", "USA", Some("The Wind")), ("GZLJ", "JAP", None), ("SSPE", "00010000", Some("Spyro"))]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_whole_saves_of_disc_games_are_taken() {
         let at = Folder::new("dolphin-whole");
@@ -569,6 +577,7 @@ pub(crate) mod tests {
         assert_eq!(found(""), 0);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_damaged_card_and_one_that_cant_be_read_are_said() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -585,6 +594,7 @@ pub(crate) mod tests {
         assert!(holds.problems[1].starts_with("Omoio couldn't read the memory card for American games in slot B"));
     }
 
+    #[cfg(windows)]
     #[test]
     fn what_cant_be_read_is_said_and_not_taken_for_nothing() {
         use std::os::windows::fs::OpenOptionsExt;

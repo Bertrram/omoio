@@ -143,6 +143,7 @@ const OFFERED: [Offered; 9] = [
     // By each backend's `CONFIG_NAME` (VideoBackends/*/VideoBackend.h).
     // Direct3D 11 is Dolphin's default on Windows (`GetDefaultVideoBackend`,
     // VideoCommon/VideoBackendBase.cpp).
+    #[cfg(windows)]
     Offered {
         group: GROUP,
         section: "Core",
@@ -152,6 +153,18 @@ const OFFERED: [Offered; 9] = [
                draw or draws wrong.",
         choices: &["Direct3D 11", "Direct3D 12", "Vulkan", "OpenGL"],
         values: &[&["D3D"], &["D3D12"], &["Vulkan"], &["OGL"]],
+    },
+    // Direct3D is Windows' own. Dolphin 2612 starts on Vulkan on Linux.
+    #[cfg(target_os = "linux")]
+    Offered {
+        group: GROUP,
+        section: "Core",
+        keys: &["GFXBackend"],
+        label: "Graphics backend",
+        hint: "What Dolphin draws with. Vulkan is its default. OpenGL is worth trying when a game won't draw or \
+               draws wrong.",
+        choices: &["Vulkan", "OpenGL"],
+        values: &[&["Vulkan"], &["OGL"]],
     },
     // Dolphin's "Emulated CPU Clock Override", whose slider goes from 1% to
     // 500% (DolphinQt/Settings/AdvancedPane.cpp line 159, its words from line

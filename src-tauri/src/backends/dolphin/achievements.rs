@@ -80,15 +80,22 @@ fn open_in(exe: &Path, user: &Path, figures: &Path) -> Result<std::process::Chil
     // the language of Windows, whose menus Omoio doesn't know.
     settings::prepare(&user.join("Config"), None, figures)
         .map_err(|_| "Couldn't change Dolphin's settings. Try again in a moment.".to_string())?;
-    let child = install::command(exe).arg("--user").arg(user).spawn().map_err(|_| "Couldn't start Dolphin.".to_string())?;
+    let mut child = install::command(exe).arg("--user").arg(user).spawn().map_err(|_| "Couldn't start Dolphin.".to_string())?;
     let pid = child.id();
-    let main = qt::soon(portal::START_WAIT, || portal::main_window(pid).filter(|&window| qt::visible(window)))
-        .ok_or("Dolphin didn't open. Try again.")?;
+    let Some(main) = qt::soon(portal::START_WAIT, || portal::main_window(pid).filter(|&window| qt::visible(window))) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Dolphin didn't open. Try again.".to_string());
+    };
     let opened = Automation::new()
         .is_some_and(|automation| automation.window(main).is_some_and(|menus| qt::choose_from_menus(&automation, pid, &menus, &MENU)));
     if opened {
         Ok(child)
     } else {
+        // Leave Dolphin open for the player, and reap it once it closes.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
         Err("Log in from the Tools menu in Dolphin, under Achievements.".to_string())
     }
 }
@@ -96,6 +103,10 @@ fn open_in(exe: &Path, user: &Path, figures: &Path) -> Result<std::process::Chil
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    use crate::backends::qt::UIA_ButtonControlTypeId;
+    #[cfg(windows)]
+    use windows::Win32::UI::Accessibility::UIA_ButtonControlTypeId;
 
     #[test]
     fn dolphins_file_says_whether_they_are_on_and_logged_in() {
@@ -129,7 +140,7 @@ mod tests {
         let mut child = open_in(&dolphin.join("Dolphin.exe"), &user, &dolphin.join("figures")).unwrap();
         let buttons: Option<Vec<String>> = qt::arrives(child.id(), "Achievements").and_then(|window| {
             let automation = Automation::new()?;
-            let buttons = automation.of_kind(&automation.window(window)?, windows::Win32::UI::Accessibility::UIA_ButtonControlTypeId);
+            let buttons = automation.of_kind(&automation.window(window)?, UIA_ButtonControlTypeId);
             Some(buttons.iter().map(qt::name).collect())
         });
         let _ = child.kill();

@@ -53,6 +53,8 @@ use crate::backends::rpcs3::overlay;
 use crate::coop::Seating;
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::turns::{Turns, Way};
+#[cfg(target_os = "linux")]
+use crate::core::pad_layout::Pad;
 use crate::core::pad_layout::Player;
 use crate::core::pad_state::LetGo;
 use crate::keyboard_pad::{self, Aim, Snapshot};
@@ -63,7 +65,10 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, POINT, RECT, WAIT_OBJECT_0};
+use crate::win_types::{POINT, RECT};
+#[cfg(windows)]
+use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
 const SERVER: &[u8; 4] = b"DSUS";
@@ -86,6 +91,10 @@ pub const SLOT: u8 = 0;
 
 /// The slot of a friend who is a player of their own.
 pub const FRIEND_SLOT: u8 = 1;
+
+/// Player 1 when a Linux game starts without an assigned controller.
+#[cfg(target_os = "linux")]
+pub const LATE_SLOT: u8 = 2;
 
 /// The slots there are: Cemu and Dolphin ask about four.
 const SLOTS: u8 = 4;
@@ -274,6 +283,8 @@ const HEARD_WITHIN: Duration = Duration::from_millis(250);
 /// Who plays a pad.
 pub enum Source {
     Keyboard(keyboard_pad::Pad),
+    #[cfg(target_os = "linux")]
+    Late { player: Player, reserved: Vec<Pad> },
     Friend(Arc<FriendPad>),
     /// The host and a friend, passing one pad between them.
     Turns(Arc<Mutex<Turns>>, HostPad, Arc<FriendPad>),
@@ -400,6 +411,17 @@ impl Feed {
         let state = match &mut self.source {
             // It has a let-go rule of its own, key by key.
             Source::Keyboard(pad) => return pad.step(&(self.senses.keys)(), dt, (self.senses.typing)() && !hushed),
+            #[cfg(target_os = "linux")]
+            Source::Late { player, reserved } => {
+                let found = (!hushed && (self.senses.in_game)()).then(|| crate::pads::late_state(player, reserved));
+                match found.flatten() {
+                    Some(state) => state,
+                    None => {
+                        self.gate.shut();
+                        return PadState::rest();
+                    }
+                }
+            }
             Source::Friend(_) if hushed => return PadState::rest(),
             Source::Turns(_, host, _) if hushed => {
                 // The keys are still read, so what moved behind the menu
@@ -461,6 +483,11 @@ pub fn port(slot: u8) -> Option<u16> {
     let running = RUNNING.lock().unwrap();
     let served = |running: &Running| running.slots.contains(&slot) && !running.thread.is_finished();
     running.as_ref().is_some_and(served).then_some(PORT)
+}
+
+/// The address Dolphin uses for all the slots being served.
+pub fn running_port() -> Option<u16> {
+    (0..SLOTS).find_map(port)
 }
 
 /// Whether any pad is served now.
@@ -624,8 +651,25 @@ pub fn stop() {
 const START_WITHIN: Duration = Duration::from_secs(60);
 
 /// The emulator's process, watched for its end.
+#[cfg(target_os = "linux")]
+struct Game(std::os::fd::OwnedFd);
+
+#[cfg(target_os = "linux")]
+impl Game {
+    fn open(pid: u32) -> Option<Game> {
+        crate::process_watch::pidfd(pid).map(Game)
+    }
+
+    fn ended(&self) -> bool {
+        crate::process_watch::ends_within(&self.0, 0)
+    }
+}
+
+/// The emulator's process, watched for its end.
+#[cfg(windows)]
 struct Game(HANDLE);
 
+#[cfg(windows)]
 impl Game {
     fn open(pid: u32) -> Option<Game> {
         if pid == 0 {
@@ -640,6 +684,7 @@ impl Game {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Game {
     fn drop(&mut self) {
         let _ = unsafe { CloseHandle(self.0) };
@@ -1379,6 +1424,8 @@ mod tests {
                 .map(|(slot, source)| {
                     let what = match source {
                         Source::Keyboard(_) => "keyboard",
+                        #[cfg(target_os = "linux")]
+                        Source::Late { .. } => "a controller plugged in after Play",
                         Source::Friend(_) => "friend",
                         Source::Turns(_, HostPad::Keyboard(_), _) => "turns on the keyboard",
                         Source::Turns(_, HostPad::Local(_), _) => "turns on a pad",

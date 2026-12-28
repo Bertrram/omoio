@@ -140,7 +140,7 @@ export function friendScreen(kit: Kit, around: FriendAround, section: Section): 
       line(w.DRIVER.hands),
       ...said(),
       actions(
-        button("get", now.state === "missing" ? w.DRIVER.get : t("Try again"), s.getDriver, "primary"),
+        button("get", w.driverMissing(now) ? w.DRIVER.get : t("Try again"), s.getDriver, "primary"),
         button("not-now", t("Not now"), s.changeWay),
       ),
     ];

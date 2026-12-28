@@ -3,6 +3,7 @@ import { nameOf, showButtonsAs, shownFamily } from "../components/padNames";
 import { node } from "./dom";
 import { showText } from "./text";
 import { t } from "../language";
+import { linux } from "../system";
 
 /// The keys and the pad in a menu over a game, the same in every menu: what
 /// each key does, how a held direction repeats, and the names the menu gives
@@ -39,7 +40,7 @@ const KEYS: Record<string, string> = {
   LB: "Q",
   RB: "E",
   Start: "F2",
-  Back: "I",
+  Back: linux ? "G" : "I",
   RT: "F3",
   LT: "L",
   [VIEW]: "V",
@@ -53,6 +54,8 @@ const REPEAT_EVERY = 140;
 /// Does the job of the button that opens the menu, where that is Start or
 /// the one for how the menu looks.
 const STAND_IN = "LS";
+/// And View's job (menu/game.ts) on Linux, on a pad whose View opens it.
+const GAME_STAND_IN = "LS";
 const stoodInFor = (place: string) => place === opener && (place === "Start" || place === VIEW);
 
 export type Move = "up" | "down" | "left" | "right";
@@ -103,6 +106,7 @@ export function named(place: string): string {
   if (keysNamed) return KEYS[place] ?? place;
   if (place === "Dpad") return t("D-pad");
   if (stoodInFor(place)) place = STAND_IN;
+  if (linux && place === "Back" && opener === "Back") place = GAME_STAND_IN;
   // The full name is too long for a keycap.
   if (place === VIEW) return shownFamily(family ?? "generic") === "playstation" ? "R3" : "RS";
   return nameOf(family ?? "generic", place === HOLD ? "North" : place);
@@ -230,7 +234,9 @@ export function drive(menu: Page) {
         if (!held.has(input)) {
           downSince.set(input, time);
           if (keysNamed) await pressedPad();
-          page.press(input === STAND_IN && stoodInFor(opener) ? opener : input);
+          if (input === STAND_IN && stoodInFor(opener)) page.press(opener);
+          else if (linux && input === GAME_STAND_IN && opener === "Back") page.press("Back");
+          else page.press(input);
         } else if (
           MOVES[input] &&
           time - (downSince.get(input) ?? time) > REPEAT_AFTER &&
@@ -298,6 +304,9 @@ export function drive(menu: Page) {
       I: () => page.press("Back"),
       f: () => page.press("Favourite"),
       F: () => page.press("Favourite"),
+      // G for game: leave fullscreen or stop it (menu/game.ts).
+      g: () => page.press("Back"),
+      G: () => page.press("Back"),
     };
     const act = keys[event.key];
     if (act) {

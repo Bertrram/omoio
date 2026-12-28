@@ -20,7 +20,7 @@ use super::peer::{Said, Tries};
 use super::xbox_pad::Out;
 use super::{hold, pad_out_says, unreadable, Trouble, INVITE_LASTS, KEPT_WITHOUT_A_LINE, SLOW_MS, WAITS, WAITS_IN_GAME};
 use crate::core::console::Console;
-use crate::core::coop::address::{NoWay, GIVE_UP};
+use crate::core::coop::address::{self, NoWay, GIVE_UP, GIVE_UP_AT_HOME};
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
@@ -178,6 +178,8 @@ struct Linked {
     name: String,
     /// What is said if they never do.
     no_way: Problem,
+    /// How long they get to.
+    patience: Duration,
     since: Instant,
     rate: Rate,
     epoch: u16,
@@ -515,7 +517,19 @@ impl<P: Parts> Host<P> {
 
     fn link(&mut self, invite: &Invite, reply: &Reply, now: Instant) {
         let name = reply.name.as_str().to_string();
-        let rate = Rate::new(invite.place);
+        // Behind one router with both sides' home addresses, the picture goes
+        // over the home network, whatever the code was for.
+        let same = address::same_outside(&invite.at, &reply.at);
+        let home = cfg!(target_os = "linux")
+            && same
+            && [&invite.at, &reply.at].iter().all(|at| at.iter().any(|at| matches!(at.ip(), std::net::IpAddr::V4(ip) if ip.is_private())));
+        let rate = Rate::new(if home { Place::Home } else { invite.place });
+        let patience = if cfg!(target_os = "linux") && same && invite.place == Place::Elsewhere { GIVE_UP_AT_HOME } else { GIVE_UP };
+        crate::omoio_log::line(&format!(
+            "co-op: reaching the friend, {} code, same outside address: {same}, friend gave a home address: {}",
+            if invite.place == Place::Home { "own network" } else { "internet" },
+            reply.at.iter().any(|at| matches!(at.ip(), std::net::IpAddr::V4(ip) if ip.is_private()))
+        ));
         let key = crate::core::coop::packet::key(&invite.secret, &invite.key, &reply.key);
         self.parts.reach(key, reply, rate.total_kbps());
         self.parts.send(rate.setting(), rate.total_kbps());
@@ -527,6 +541,7 @@ impl<P: Parts> Host<P> {
             friend: reply.key,
             me: invite.key,
             no_way: no_way(invite, reply, &name),
+            patience,
             name,
             since: now,
             rate,
@@ -687,6 +702,9 @@ impl<P: Parts> Host<P> {
             Said::View(View::Ended(trouble)) if trouble != Trouble::GameClosed => {
                 self.state.problem = Some(Problem { text: trouble.says().into(), can: Vec::new() });
             }
+            // On Linux 30 pictures a second is the usual way, so nothing is
+            // said of it there.
+            #[cfg(windows)]
             Said::View(View::Slow) => {
                 let text = "Your friend sees 30 pictures a second, since this PC's graphics card isn't making the video.".into();
                 self.state.problem = Some(Problem { text, can: Vec::new() });
@@ -694,7 +712,10 @@ impl<P: Parts> Host<P> {
             Said::View(_) => {}
             Said::CutOff(why) => {
                 crate::omoio_log::line(&format!("a friend was cut off: {why}"));
+                #[cfg(windows)]
                 let text = format!("{}'s PC sent more than Omoio does, so Omoio ended the session.", linked.name);
+                #[cfg(target_os = "linux")]
+                let text = format!("The connection to {} stopped. Try again with a new code.", linked.name);
                 self.over(None, Some(Problem { text, can: vec![Can::Again] }));
             }
             Said::Closed(_) => {
@@ -863,7 +884,8 @@ impl<P: Parts> Host<P> {
     fn look_at_friend(&mut self, now: Instant) {
         let playing = self.playing();
         let Stage::Linked(linked) = &mut self.stage else { return };
-        if !linked.ever && now.saturating_duration_since(linked.since) >= GIVE_UP {
+        if !linked.ever && now.saturating_duration_since(linked.since) >= linked.patience {
+            crate::omoio_log::line("co-op: the friend's PC wasn't reached in time");
             let why = if linked.epoch == 0 {
                 linked.no_way.clone()
             } else {

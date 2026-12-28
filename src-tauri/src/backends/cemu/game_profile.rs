@@ -166,7 +166,7 @@ fn own_path(install: &Path, title_id: &str) -> PathBuf {
 }
 
 fn shipped_path(install: &Path, title_id: &str) -> PathBuf {
-    install.join("gameProfiles").join("default").join(format!("{title_id}.ini"))
+    super::shipped_profiles(install).join("default").join(format!("{title_id}.ini"))
 }
 
 fn read_lines(path: &Path) -> Option<Vec<String>> {
@@ -321,7 +321,7 @@ mod tests {
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("omoio-cemu-profile-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("gameProfiles").join("default")).unwrap();
+        std::fs::create_dir_all(super::super::shipped_profiles(&dir).join("default")).unwrap();
         dir
     }
 

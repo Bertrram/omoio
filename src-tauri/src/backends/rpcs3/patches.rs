@@ -168,7 +168,7 @@ pub fn catalogue_path(app: &AppHandle) -> Result<PathBuf, String> {
 /// RPCS3 asks for its config subdirectory here, which its own File.cpp
 /// resolves to `config/` beside the executable.
 pub fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(super::install_dir(app)?.join("config").join("patch_config.yml"))
+    Ok(super::config_dir(&super::install_dir(app)?).join("patch_config.yml"))
 }
 
 pub fn have_catalogue(app: &AppHandle) -> bool {

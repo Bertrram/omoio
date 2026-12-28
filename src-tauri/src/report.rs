@@ -27,10 +27,9 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
     let mut lines = vec![
         "Omoio report".to_string(),
         format!("Omoio: {}", env!("CARGO_PKG_VERSION")),
-        format!(
-            "Windows: {}, build {}",
+        system_line(
             sysinfo::System::long_os_version().unwrap_or_else(|| "unknown".into()),
-            sysinfo::System::kernel_version().unwrap_or_else(|| "unknown".into())
+            sysinfo::System::kernel_version().unwrap_or_else(|| "unknown".into()),
         ),
         format!("Processor: {}, {} threads", hardware.cpu.brand, hardware.cpu.logical_cores),
         format!("Memory: {} GB", gb(hardware.memory.total_bytes)),
@@ -75,6 +74,14 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
     let ours = crate::omoio_log::read().map(|log| ends(&log, HALF)).unwrap_or_default();
     lines.push(format!("\n==== Omoio's log ====\n{ours}"));
     lines.join("\n")
+}
+
+fn system_line(version: String, build: String) -> String {
+    if cfg!(windows) {
+        format!("Windows: {version}, build {build}")
+    } else {
+        format!("System: {version}, kernel {build}")
+    }
 }
 
 /// What decides how large and how fast a game is drawn, less what the lines
@@ -181,7 +188,9 @@ fn mine(app: &AppHandle) -> Mine {
     folders.extend(std::env::var("SystemRoot").ok().map(|path| (path, "<Windows>")));
 
     let mut names: Vec<String> =
-        ["USERNAME", "COMPUTERNAME", "USERDOMAIN"].iter().filter_map(|name| std::env::var(name).ok()).collect();
+        ["USERNAME", "COMPUTERNAME", "USERDOMAIN", "USER", "LOGNAME"].iter().filter_map(|name| std::env::var(name).ok()).collect();
+    #[cfg(target_os = "linux")]
+    names.extend(std::fs::read_to_string("/etc/hostname").ok().map(|name| name.trim().to_string()));
     names.extend(app.path().home_dir().ok().and_then(|home| Some(home.file_name()?.to_string_lossy().into_owned())));
     names.push(crate::backends::rpcs3::account::read(app).username);
     // Too short to be told from other words, or RPCS3's own name for its
@@ -277,9 +286,32 @@ fn path_root(rest: &str, before: Option<char>) -> Option<usize> {
     if rest.starts_with("\\\\?\\UNC\\") {
         return Some(8);
     }
+    if cfg!(target_os = "linux") && linux_root(rest, before) {
+        return Some(1);
+    }
     let share = is_slash(first) && second == first && third.is_alphanumeric();
     // Not an address on the web, nor a slash doubled inside a path.
     (share && !inside_word && before.is_none_or(|c| c != ':' && !is_slash(c))).then_some(2)
+}
+
+/// Whether a full path of Linux's starts here: a slash, a folder's name and
+/// another slash, not inside a word or a web address. The PS3's and Wii U's
+/// own folders, which their emulators' logs name, are nobody's.
+fn linux_root(rest: &str, before: Option<char>) -> bool {
+    let Some(mut after) = rest.strip_prefix('/') else {
+        return false;
+    };
+    // `file:///home/...` is a path too.
+    if before == Some(':') && rest.starts_with("///") && !rest.get(4..).is_some_and(|drive| drive.starts_with(':')) {
+        after = after.trim_start_matches('/');
+    } else if before.is_some_and(|c| c.is_alphanumeric() || "/.\\_-".contains(c)) {
+        return false;
+    }
+    let Some((top, _)) = after.split_once('/') else {
+        return false;
+    };
+    let named = top.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '.');
+    named && !top.contains([' ', '"', '\'']) && !top.starts_with("dev_") && !["app_home", "vol"].contains(&top)
 }
 
 /// How much of `path` the folder is, whichever way and however many times
@@ -663,6 +695,24 @@ mod tests {
         assert!(kept.starts_with("linje 0000 æ\n") && kept.ends_with("linje 0999 æ\n"));
         assert!(kept.len() < 300 && kept.contains("left out]\nlinje 0"));
         assert_eq!(ends("short\n", 100), "short\n");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_path_is_taken_out_with_the_users_name_and_a_consoles_own_is_kept() {
+        let mine = Mine {
+            folders: vec![("/home/bob/.local/share/Omoio".into(), "<Omoio's data>")],
+            names: vec!["bob".into()],
+            secrets: vec![],
+        };
+        let cleaned = |line: &str| clean(line, &mine).trim_end().to_string();
+        assert_eq!(cleaned("path: /home/bob/.local/share/Omoio/logs/a.log"), "path: <Omoio's data>/logs/a.log");
+        assert_eq!(cleaned("Booting /home/bob/Games/Spyro.iso"), "Booting <path>.iso");
+        assert_eq!(cleaned("\"/media/anna/Stick/Games/x.wua\" and on"), "\"<path>.wua\" and on");
+        assert_eq!(cleaned("open file:///run/media/anna/x.iso"), "open file:<path>.iso");
+        for kept in ["/dev_hdd0/game/BLES01234", "/vol/content/a.bin", "60/30 frames", "https://omoio.app/a/b", "and/or"] {
+            assert_eq!(cleaned(kept), kept);
+        }
     }
 
     /// OMOIO_LOGS=<a folder of kept logs>: no path or name of this user is

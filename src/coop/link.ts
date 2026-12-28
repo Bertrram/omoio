@@ -1,5 +1,6 @@
 import { Delay } from "./delay";
 import type { Hand } from "./hand";
+import { nativeLink } from "./nativeLink";
 import { hostSide, ownSide, type Open } from "./template";
 import type { FromFriend, FromHost } from "./types";
 
@@ -56,6 +57,9 @@ export interface Link {
 }
 
 export function link(video: HTMLVideoElement, last: HTMLCanvasElement, audio: HTMLAudioElement, hand: Hand, hears: Hears): Link {
+  // WebKitGTK as most Linux distributions build it has no WebRTC, so there
+  // Omoio holds the connection itself.
+  if (typeof RTCPeerConnection === "undefined") return nativeLink(video, last, hand, hears);
   // One for as long as the window is open: a connection made anew is still
   // the one the codes are about.
   const certificate = RTCPeerConnection.generateCertificate({ name: "ECDSA", namedCurve: "P-256" } as EcKeyGenParams);

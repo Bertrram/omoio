@@ -173,8 +173,11 @@ const NOT_STARTED: &str = "RPCS3 couldn't start, so the firmware wasn't installe
                            under Emulators, then try again.";
 const STOPPED: &str = "RPCS3 stopped before the firmware was installed. Try again.";
 const NO_ROOM: &str = "There isn't enough room for the firmware on the drive RPCS3 is on. Free some room and try again.";
+#[cfg(windows)]
 const BLOCKED: &str = "RPCS3 couldn't unpack the firmware. Antivirus software may have stopped it: allow RPCS3 \
                        there, then try again.";
+#[cfg(target_os = "linux")]
+const BLOCKED: &str = "RPCS3 couldn't unpack the firmware. Check that the drive it is on can be written to, then try again.";
 const DAMAGED: &str = "Couldn't install that firmware. The file may be damaged. Download it again.";
 
 /// What a headless install came to: the version now there, or what to tell

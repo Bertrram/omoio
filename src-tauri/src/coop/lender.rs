@@ -263,7 +263,7 @@ impl Portal for Real {
 }
 
 /// Without it the lent figures could outlive the duel, so none go on.
-fn not_tied(why: windows::core::Error) -> String {
+fn not_tied(why: crate::tied::Error) -> String {
     crate::omoio_log::line(&format!("duel: the emulator couldn't be tied to Omoio: {why}"));
     NOT_ON.to_string()
 }

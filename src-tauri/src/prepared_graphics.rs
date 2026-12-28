@@ -166,6 +166,7 @@ mod tests {
         assert_eq!(prepared.size(), 0);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_file_something_holds_open_is_said_so() {
         use std::os::windows::fs::OpenOptionsExt;

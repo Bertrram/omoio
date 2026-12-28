@@ -23,6 +23,7 @@ impl Parts for Fake {
         match message {
             ToPage::Open { port, epoch, fingerprint, .. } => world.did.push(format!("open {epoch} on {port} for {}", &fingerprint[..5])),
             ToPage::Say { text } => world.said.push(words::from_friend(&text).unwrap()),
+            ToPage::Ended { text } => world.did.push(text),
             ToPage::Figures { mine, .. } => world.did.push(format!("{} with the host", mine.len())),
             ToPage::Duel { now } => world.did.push(now.map_or("no duel".into(), |now| format!("duel, {:?}", now.table.stage))),
             ToPage::Waits { seconds } => world.did.push(format!("waits {seconds}")),
@@ -75,6 +76,7 @@ impl Try {
             port: 77,
             code: code.map(str::to_string),
             no_way: Problem { text: "No way.".into(), can: Vec::new() },
+            patience: crate::core::coop::address::GIVE_UP,
         })));
         one
     }
@@ -211,6 +213,17 @@ fn a_line_that_is_gone_is_waited_for_a_minute() {
     one.tell(Told::Heard(Heard::Down));
     one.wait(60_000);
     assert!(one.friend.over && one.problem().contains("Lost the connection"));
+    assert_eq!(one.did(), [one.problem(), "end after a word".into()]);
+}
+
+#[test]
+fn a_goodbye_from_the_path_ends_the_visible_visit_without_a_control_word() {
+    let mut one = Try::ready();
+    one.hears(FromHost::Phase { now: Phase::Playing });
+    one.did();
+    one.tell(Told::Heard(Heard::Bye));
+    assert_eq!(one.did(), [one.problem(), "end".into()]);
+    assert!(one.friend.over);
 }
 
 #[test]
@@ -333,7 +346,7 @@ fn leaving_waits_until_everything_is_home() {
     // And one who ends it isn't.
     let (mut one, ends) = brought("ends");
     one.hears(FromHost::Bye { why: Why::GameEnded });
-    assert!(one.friend.over && one.did() == ["0 with the host", "end"]);
+    assert!(one.friend.over && one.did() == ["0 with the host", "Bertram stopped the game.", "end"]);
     for data in [data, silent, ends] {
         let _ = std::fs::remove_dir_all(data);
     }

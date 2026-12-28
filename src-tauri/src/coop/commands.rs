@@ -49,6 +49,12 @@ pub async fn coop_waits(app: AppHandle) -> Result<Option<String>, String> {
     aside(move || Ok(super::waits(&app))).await
 }
 
+/// The system Omoio runs on, for the words the page says about it.
+#[tauri::command]
+pub fn coop_system() -> &'static str {
+    std::env::consts::OS
+}
+
 /// Whether joining a friend is offered in the library and in Big Picture.
 #[tauri::command]
 pub fn coop_joining() -> bool {
@@ -89,6 +95,9 @@ pub async fn coop_make_room(app: AppHandle, title_id: String, way: Way) -> Resul
 #[tauri::command]
 pub async fn coop_open_invite(app: AppHandle) -> Result<(), String> {
     aside(move || {
+        // On Linux Big Picture closes the menu once the game is hidden.
+        // Closing it here gives the game the button still held to invite.
+        #[cfg(windows)]
         crate::portal_menu::close_any(&app);
         app.emit_to("main", "coop-open-invite", ()).map_err(|err| err.to_string())
     })
@@ -385,8 +394,84 @@ pub async fn visit_leave(app: AppHandle) -> Result<(), String> {
     coop_leave(app).await
 }
 
+// The friend's side where the webview has no WebRTC (receiver_linux.rs). The
+// page is src/coop/nativeLink.ts.
+
+/// Starts it for this page, and gives its session and certificate fingerprint.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn visit_native_start(to_page: Channel<super::receiver::Native>) -> Result<super::receiver::Started, String> {
+    super::receiver::start(std::sync::Arc::new(move |said| drop(to_page.send(said))))
+}
+
+/// The same as the browser does with `ToPage::Open`.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn visit_native_open(
+    session: u64,
+    port: u16,
+    ufrag: String,
+    pass: String,
+    fingerprint: String,
+    attempt: u64,
+) -> Result<super::receiver::Own, String> {
+    aside(move || {
+        let opened = super::receiver::with(session, |friend| {
+            friend.open_attempt(attempt, port, &ufrag, &pass, &fingerprint)
+        });
+        opened.ok_or("The window for the picture didn't start.")?
+    })
+    .await
+}
+
+/// Says something to the host, and whether it could.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn visit_native_say(session: u64, text: String) -> bool {
+    super::receiver::with(session, |friend| friend.say(text)).unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn visit_native_pad(session: u64, pad: Vec<u8>) {
+    super::receiver::with(session, |friend| friend.pad(pad));
+}
+
+/// The newest picture after number `after`, or nothing when none comes in a
+/// moment (`receiver::Screen::next`).
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn visit_native_picture(session: u64, after: u32) -> Result<tauri::ipc::Response, String> {
+    let screen = super::receiver::with(session, |friend| friend.screen.clone());
+    aside(move || {
+        let picture = screen.and_then(|screen| screen.next(after, Duration::from_millis(100)));
+        Ok(tauri::ipc::Response::new(picture.map(|picture| picture.to_vec()).unwrap_or_default()))
+    })
+    .await
+}
+
+/// How many packets of sound have come.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn visit_native_sound(session: u64) -> u64 {
+    super::receiver::with(session, |friend| friend.counts.sound.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(0)
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn visit_native_close(session: u64, attempt: u64) {
+    super::receiver::with(session, |friend| friend.close_attempt(attempt));
+}
+
+/// The same on Linux: the X server's CLIPBOARD selection, which a Wayland
+/// session's XWayland keeps in step with its own.
+#[cfg(target_os = "linux")]
+#[path = "clipboard_linux.rs"]
+mod clipboard;
+
 /// The text on Windows' clipboard. Read here and not by the page, which
 /// WebView2 would ask the player about.
+#[cfg(windows)]
 mod clipboard {
     use windows::Win32::Foundation::HGLOBAL;
     use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};

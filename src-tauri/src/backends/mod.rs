@@ -4,6 +4,8 @@
 //! launch and cover art go through here, so adding an emulator means adding an
 //! implementation and a line in `all`, not touching the library or a screen.
 
+#[cfg(target_os = "linux")]
+pub mod appimage;
 pub mod azahar;
 pub mod cemu;
 pub mod dolphin;
@@ -33,9 +35,14 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{IsHungAppWindow, PostMessageW, WM_CLOSE};
+#[cfg(target_os = "linux")]
+use crate::win_types::{IsHungAppWindow, PostMessageW, HWND, LPARAM, WPARAM, WM_CLOSE};
 
 /// A file an install needs only while it runs, deleted however it ends, so a
 /// failed one doesn't go on filling the drive. Made before the file is
@@ -1187,7 +1194,11 @@ pub fn end_left_open(app: &AppHandle, backend: &dyn EmulatorBackend) -> Result<(
         return Ok(());
     }
     let name = backend.name();
-    Err(format!("{name} is still open and couldn't be closed. End it in Windows' Task Manager, then press Play again."))
+    #[cfg(windows)]
+    const END_IT_IN: &str = "Windows' Task Manager";
+    #[cfg(target_os = "linux")]
+    const END_IT_IN: &str = "your system monitor";
+    Err(format!("{name} is still open and couldn't be closed. End it in {END_IT_IN}, then press Play again."))
 }
 
 /// Each copy is asked to close first, where it can be (`ask_to_close`), so it
@@ -1215,20 +1226,44 @@ pub fn game_left_open(app: &AppHandle, starting: &dyn EmulatorBackend, known: Op
     })
 }
 
+#[cfg(target_os = "linux")]
+fn ends_without_a_handle(pid: u32, limit: Duration) -> bool {
+    let until = Instant::now() + limit;
+    loop {
+        // SAFETY: signal 0 only asks whether the id still exists.
+        if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Without a handle there is nothing to wait on.
+#[cfg(windows)]
+fn ends_without_a_handle(_pid: u32, _limit: Duration) -> bool {
+    false
+}
+
 fn close_within(pid: u32, ask: &dyn Fn() -> bool, asks_back: &dyn Fn() -> bool, patience: Patience) -> bool {
     const LOOK: Duration = Duration::from_millis(100);
     // Held from before the ask, so the wait is for this process even if its
     // id passes to another once it has gone.
-    let Some(process) = Process::open(pid) else {
-        return false;
-    };
+    let process = Process::open(pid);
     if !ask() {
         return false;
     }
+    let ended = |limit: Duration| match &process {
+        Some(process) => process.ends_within(limit),
+        // Linux without a pidfd: the id is looked at.
+        None => ends_without_a_handle(pid, limit),
+    };
     let asked = Instant::now();
     let mut ask_again = patience.ask_again;
     loop {
-        if process.ends_within(LOOK) {
+        if ended(LOOK) {
             return true;
         }
         if asked.elapsed() >= patience.give_up || asks_back() {
@@ -1241,9 +1276,26 @@ fn close_within(pid: u32, ask: &dyn Fn() -> bool, asks_back: &dyn Fn() -> bool, 
     }
 }
 
+/// A process held by its pidfd, for waiting on its end.
+#[cfg(target_os = "linux")]
+struct Process(std::os::fd::OwnedFd);
+
+#[cfg(target_os = "linux")]
+impl Process {
+    fn open(pid: u32) -> Option<Self> {
+        crate::process_watch::pidfd(pid).map(Self)
+    }
+
+    fn ends_within(&self, limit: Duration) -> bool {
+        crate::process_watch::ends_within(&self.0, i32::try_from(limit.as_millis()).unwrap_or(i32::MAX))
+    }
+}
+
 /// A process held by its handle, for waiting on its end.
+#[cfg(windows)]
 struct Process(HANDLE);
 
+#[cfg(windows)]
 impl Process {
     fn open(pid: u32) -> Option<Self> {
         unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok().map(Self)
@@ -1256,6 +1308,7 @@ impl Process {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Process {
     fn drop(&mut self) {
         let _ = unsafe { CloseHandle(self.0) };
@@ -1614,8 +1667,10 @@ mod tests {
     #[test]
     fn a_full_drive_and_a_blocked_file_are_not_the_connections_fault() {
         let windows = std::io::Error::from_raw_os_error;
-        assert!(not_written("Cemu", &windows(112)).contains("is full"));
-        assert!(not_unpacked_7z("RPCS3", sevenz_rust2::Error::Io(windows(112), "".into())).contains("is full"));
+        // ERROR_DISK_FULL, and ENOSPC on Linux.
+        let full = if cfg!(windows) { 112 } else { 28 };
+        assert!(not_written("Cemu", &windows(full)).contains("is full"));
+        assert!(not_unpacked_7z("RPCS3", sevenz_rust2::Error::Io(windows(full), "".into())).contains("is full"));
         assert!(not_unpacked_7z("RPCS3", sevenz_rust2::Error::FileOpen(windows(32), String::new())).contains("virus scanner"));
         let short = std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
         assert_eq!(not_unpacked("Azahar", &short), "The Azahar download is damaged. Try again.");
@@ -1723,6 +1778,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_dolphin_image_that_was_cut_short_is_said_so() {
         let root = std::env::temp_dir().join(format!("omoio-cut-short-{}", std::process::id()));
@@ -1938,6 +1994,12 @@ mod tests {
 
     /// A process that would run for half a minute, standing in for an
     /// emulator.
+    #[cfg(target_os = "linux")]
+    fn long_process() -> std::process::Child {
+        std::process::Command::new("sleep").arg("30").spawn().unwrap()
+    }
+
+    #[cfg(windows)]
     fn long_process() -> std::process::Child {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -1993,7 +2055,34 @@ mod tests {
         child.wait().unwrap();
     }
 
+    /// `sleep` under a name of its own, as the Cemu of an Omoio that crashed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_cemu_left_running_is_ended_on_linux() {
+        let dir = std::env::temp_dir().join(format!("omoio-left-running-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("Cemu");
+        std::fs::copy("/usr/bin/sleep", &exe).unwrap();
+        // A program just copied can be busy while a process another test
+        // forked meanwhile still holds it open.
+        let mut left = loop {
+            match std::process::Command::new(&exe).arg("30").spawn() {
+                Err(why) if why.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(Duration::from_millis(20))
+                }
+                started => break started.unwrap(),
+            }
+        };
+        assert!(processes::running(&exe));
+        let ended = end_copies(&cemu::Cemu, &exe) && !processes::running(&exe);
+        let _ = left.kill();
+        left.wait().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(ended);
+    }
+
     /// Ping under a name of its own, as the Cemu of an Omoio that crashed.
+    #[cfg(windows)]
     #[test]
     fn a_cemu_left_running_is_ended() {
         let dir = std::env::temp_dir().join(format!("omoio-left-running-{}", std::process::id()));
@@ -2032,6 +2121,7 @@ mod tests {
     }
 
     /// A window with a message over it, as an emulator's is, takes no close.
+    #[cfg(windows)]
     #[test]
     fn a_window_is_asked_only_while_it_can_be_used() {
         use windows::core::w;

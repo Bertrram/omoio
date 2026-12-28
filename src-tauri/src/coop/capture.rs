@@ -7,6 +7,9 @@
 //!
 //! One picture waits at most, the newest. A queue would show the friend
 //! everything, only later and later.
+//!
+//! The rules of when a picture goes and when an encoder is replaced are the
+//! same on Linux, which reads the window its own way (capture_linux.rs).
 
 use super::encode::{makers, Encoded, Encoder, Maker, Nv12, Shape, Told};
 use super::peer::Out;
@@ -16,32 +19,62 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::core::{factory, Error, Interface};
+#[cfg(windows)]
 use windows::Foundation::{TimeSpan, TypedEventHandler};
+#[cfg(windows)]
 use windows::Graphics::Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
+#[cfg(windows)]
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+#[cfg(windows)]
 use windows::Graphics::DirectX::DirectXPixelFormat;
+#[cfg(windows)]
 use windows::Graphics::SizeInt32;
+#[cfg(windows)]
 use windows::Win32::Foundation::{E_FAIL, HWND, POINT, RECT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D11::*;
+#[cfg(windows)]
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC};
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::ClientToScreen;
+#[cfg(windows)]
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+#[cfg(windows)]
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
+#[cfg(windows)]
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+#[cfg(windows)]
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowLongPtrW, GWL_EXSTYLE,
     WS_EX_APPWINDOW,
 };
+#[cfg(target_os = "linux")]
+use crate::win_types::RECT;
 
-/// Pictures a second. Windows' own encoder works on the processor, which the
-/// game needs more.
+#[cfg(target_os = "linux")]
+#[path = "capture_linux.rs"]
+mod system;
+#[cfg(target_os = "linux")]
+pub(super) use system::go_first;
+#[cfg(target_os = "linux")]
+use system::{away, belongs, failed, Grab, Shot};
+
+/// Pictures a second. Windows' own encoder, and openh264 on Linux, work on
+/// the processor, which the game needs more.
 const FPS: u32 = 60;
 const FPS_WITHOUT_CARD: u32 = 30;
 
@@ -65,6 +98,7 @@ const STARTS: Duration = Duration::from_secs(5);
 const WORKED: Duration = Duration::from_secs(30);
 
 /// How long the end of a capture is waited for. It takes a few milliseconds.
+#[cfg(windows)]
 const CLOSES: Duration = Duration::from_millis(500);
 
 /// How the picture is doing, for both players to be told.
@@ -136,11 +170,15 @@ pub fn picture_by(
     // What belongs to the graphics card and the encoder stays on this one
     // thread, so it is all made there too.
     let running = Running::start(move |stop| {
+        #[cfg(windows)]
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         go_first();
         // Windows otherwise wakes a waiting thread only every 16 ms, which is
         // as long as a picture lasts.
-        unsafe { timeBeginPeriod(1) };
+        #[cfg(windows)]
+        unsafe {
+            timeBeginPeriod(1)
+        };
         // Windows captures no hidden window, and a friend can be let in from
         // Big Picture while the game is behind it.
         if away(window) {
@@ -164,11 +202,15 @@ pub fn picture_by(
                 }
             }
         }
-        unsafe { timeEndPeriod(1) };
+        #[cfg(windows)]
+        unsafe {
+            timeEndPeriod(1)
+        };
     });
     started.recv().unwrap_or(Err(Trouble::NoCapture)).map(|()| running)
 }
 
+#[cfg(windows)]
 /// Lets this thread go before the game's when all of the processor is in use,
 /// or the friend's picture stops for as long as it waits. It needs only a few
 /// milliseconds of each picture.
@@ -176,6 +218,7 @@ pub(super) fn go_first() {
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
 }
 
+#[cfg(windows)]
 /// Whether `window` is one of process `pid`'s. A window that has closed is
 /// nobody's, and its number may be another's later.
 fn belongs(window: isize, pid: u32) -> bool {
@@ -184,6 +227,7 @@ fn belongs(window: isize, pid: u32) -> bool {
     owner != 0 && owner == pid
 }
 
+#[cfg(windows)]
 /// Whether `window` is minimised, or hidden as the game's is behind Big
 /// Picture.
 fn away(window: isize) -> bool {
@@ -513,7 +557,8 @@ impl Work {
 
 /// What the log calls an encoder. A PC with two graphics cards has one of each.
 fn encoder_name(maker: &Maker) -> String {
-    format!("{} encoder ({})", if maker.card { "a graphics card's" } else { "Windows' own" }, maker.name)
+    let own = if cfg!(windows) { "Windows' own" } else { "a processor's" };
+    format!("{} encoder ({})", if maker.card { "a graphics card's" } else { own }, maker.name)
 }
 
 fn shape(height: u16, card: bool) -> Shape {
@@ -521,6 +566,7 @@ fn shape(height: u16, card: bool) -> Shape {
     Shape { width, height, fps: if card { FPS } else { FPS_WITHOUT_CARD } }
 }
 
+#[cfg(windows)]
 /// A picture of the window, still on the graphics card.
 struct Shot {
     frame: Direct3D11CaptureFrame,
@@ -531,6 +577,7 @@ struct Shot {
     at_us: u64,
 }
 
+#[cfg(windows)]
 impl Drop for Shot {
     /// Windows has only a few to draw on, and waits for them to come back.
     fn drop(&mut self) {
@@ -538,6 +585,7 @@ impl Drop for Shot {
     }
 }
 
+#[cfg(windows)]
 /// The capture of one window.
 struct Grab {
     window: isize,
@@ -552,13 +600,17 @@ struct Grab {
     turner: Option<Turner>,
 }
 
+#[cfg(windows)]
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 
+#[cfg(windows)]
 /// One is being drawn, one waits, one was sent last, and one is to spare.
 const POOL: i32 = 4;
 
+#[cfg(windows)]
 type Made<T> = windows::core::Result<T>;
 
+#[cfg(windows)]
 /// Writes down which step of a capture Windows turned down, and with what.
 fn failed(step: &'static str) -> impl FnOnce(Error) -> Error {
     move |why| {
@@ -567,6 +619,7 @@ fn failed(step: &'static str) -> impl FnOnce(Error) -> Error {
     }
 }
 
+#[cfg(windows)]
 /// `window` as something to capture.
 ///
 /// Windows Server 2022, close to Windows 10, and Server 2025 turn down a window
@@ -586,6 +639,7 @@ fn capturable(window: isize) -> Made<GraphicsCaptureItem> {
     })
 }
 
+#[cfg(windows)]
 impl Grab {
     fn start(window: isize, wake: Sender<Wake>) -> Made<Grab> {
         if !GraphicsCaptureSession::IsSupported().map_err(failed("asking for capture"))? {
@@ -700,6 +754,7 @@ impl Grab {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Grab {
     /// Closes it on a thread of its own. When the window's program has only
     /// just ended Windows sometimes never comes back from this, and this thread
@@ -718,6 +773,7 @@ impl Drop for Grab {
     }
 }
 
+#[cfg(windows)]
 /// The part of a window's picture, `drawn` large, that is inside its frame:
 /// not its title bar or menu.
 fn inside(window: isize, drawn: (i32, i32)) -> RECT {
@@ -738,6 +794,7 @@ fn inside(window: isize, drawn: (i32, i32)) -> RECT {
     cut(known.then_some(RECT { left, top, right: left + client.right, bottom: top + client.bottom }), drawn)
 }
 
+#[cfg(any(windows, test))]
 /// `part` of a picture `drawn` large, as far as it is in it. All of it when
 /// `part` isn't, as for a window that has only just closed.
 fn cut(part: Option<RECT>, drawn: (i32, i32)) -> RECT {
@@ -773,6 +830,7 @@ fn fit(from: RECT, shape: Shape) -> RECT {
     RECT { left: left as i32, top: top as i32, right: (left + width) as i32, bottom: (top + height) as i32 }
 }
 
+#[cfg(windows)]
 /// Shrinks a picture and turns its colours on the graphics card, with the
 /// part of it that is made for video.
 struct Turner {
@@ -788,6 +846,7 @@ struct Turner {
     readable: ID3D11Texture2D,
 }
 
+#[cfg(windows)]
 impl Turner {
     fn new(device: &ID3D11Device, context: &ID3D11DeviceContext, from: (u32, u32), shape: Shape) -> Made<Turner> {
         let rate = DXGI_RATIONAL { Numerator: shape.fps, Denominator: 1 };
@@ -896,17 +955,6 @@ impl Turner {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use scene::{Look, Scene, PATCH, PATCHES, PATCHES_AT};
-    use std::sync::atomic::AtomicUsize;
-    use windows::core::w;
-    use windows::Win32::Foundation::{COLORREF, LPARAM, WPARAM};
-    use windows::Win32::Graphics::Gdi::CreateSolidBrush;
-    use windows::Win32::UI::WindowsAndMessaging::*;
-
-    #[path = "../../../../examples/coop_try/scene.rs"]
-    mod scene;
-
-    const LOOK: Look = Look { at: (40, 40), size: (1280, 720), framed: true, sharp: true, fps: 60 };
     const SHAPE: Shape = Shape { width: 1280, height: 720, fps: 60 };
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
@@ -961,6 +1009,25 @@ mod tests {
         let new = began + (STARTS - HUNG);
         assert!(!has_hung(at(5_000), None, true, new) && has_hung(at(5_001), None, true, new), "a new one may take longer");
     }
+}
+
+#[cfg(all(test, windows))]
+#[path = "../../examples/coop_try/scene.rs"]
+mod scene;
+
+#[cfg(all(test, windows))]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod windows_tests {
+    use super::scene::{Look, Scene, PATCH, PATCHES, PATCHES_AT};
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use windows::core::w;
+    use windows::Win32::Foundation::{COLORREF, LPARAM, WPARAM};
+    use windows::Win32::Graphics::Gdi::CreateSolidBrush;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+
+    const LOOK: Look = Look { at: (40, 40), size: (1280, 720), framed: true, sharp: true, fps: 60 };
+    const SHAPE: Shape = Shape { width: 1280, height: 720, fps: 60 };
 
     /// Keeps what a capture sends.
     #[derive(Default)]
@@ -1358,7 +1425,7 @@ mod tests {
         let (mut hung, mut longest) = (0, Duration::ZERO);
         for _ in 0..60 {
             let mut game = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["coop::capture::tests::a_window_to_be_ended", "--exact", "--ignored", "--nocapture"])
+                .args(["coop::capture::windows_tests::a_window_to_be_ended", "--exact", "--ignored", "--nocapture"])
                 .stdout(std::process::Stdio::piped())
                 .spawn()
                 .unwrap();

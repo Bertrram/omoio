@@ -498,6 +498,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn one_moved_aside_when_omoio_ended_is_put_back() {
         let dir = scratch("put-back");
@@ -523,6 +524,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_copy_another_program_still_reads_is_waited_for() {
         let dir = scratch("held");

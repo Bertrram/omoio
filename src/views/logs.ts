@@ -10,6 +10,7 @@ import {
 } from "../api";
 import { button, row, section } from "../components/settingRow";
 import { momentText, playTimeText } from "../playTime";
+import { dialogExtensions, linux } from "../system";
 import { logSettings } from "./settings";
 import { emptyState, type View } from "./view";
 import { plural, said, t } from "../language";
@@ -41,7 +42,7 @@ async function report(session: PlaySession | undefined, button: HTMLButtonElemen
   const to = await save({
     title: t("Save a report"),
     defaultPath: t("Omoio report.txt"),
-    filters: [{ name: t("Text file"), extensions: ["txt"] }],
+    filters: [{ name: t("Text file"), extensions: dialogExtensions(["txt"]) }],
   });
   if (!to) return;
   button.disabled = true;
@@ -98,7 +99,12 @@ function sessionCard(session: PlaySession): HTMLElement {
   // looked for its own marks), so for another emulator a problem is Omoio's
   // own words for why the game didn't start (keep_session_log in
   // session.rs), and is said in full.
-  const told = session.summary || null;
+  // A game that was stopped or closed ran fine as far as Omoio knows, and
+  // its emulator logs errors all along, so on Linux a count kept by an earlier
+  // Omoio isn't shown for one (summary in core/ending.rs).
+  const fine = linux && (session.ending === "stopped" || session.ending === "closed");
+  const counted = /^\d+ (error|problem)s? logged\.$/;
+  const told = (fine && counted.test(session.summary ?? "") ? t("{emulator} didn't crash.", { emulator }) : session.summary) || null;
   const ourWords = !told && session.console !== undefined && session.console !== "ps3";
   summary.textContent =
     (told && said(told)) ??
@@ -106,7 +112,9 @@ function sessionCard(session: PlaySession): HTMLElement {
       ? t("{emulator} logged no errors.", { emulator })
       : ourWords
         ? session.problems.map(said).join(" ")
-        : session.problems.length === 1 ? t("1 error logged.") : t("{n} errors logged.", { n: session.problems.length }));
+        : fine
+          ? t("{emulator} didn't crash.", { emulator })
+          : session.problems.length === 1 ? t("1 error logged.") : t("{n} errors logged.", { n: session.problems.length }));
   problems.appendChild(summary);
 
   // The summary is said once, above the list, even when a note says the same.
@@ -124,17 +132,18 @@ function sessionCard(session: PlaySession): HTMLElement {
   problems.appendChild(list);
 
   const show = card.querySelector<HTMLButtonElement>('[data-act="show"]')!;
-  // Errors are the emulator's own lines. When there are none, only Omoio's
-  // notes, the button names notes, so nobody looks for errors that aren't there.
+  // Errors are the emulator's own lines, not called errors for a game that
+  // ran fine. When there are none, only Omoio's notes, the button names
+  // notes, so nobody looks for errors that aren't there.
   const onlyNotes = lines.length === 0 && notes.length > 0;
-  const showing = onlyNotes ? t("Show notes") : t("Show errors");
+  const showing = onlyNotes ? t("Show notes") : fine ? t("Show log lines") : t("Show errors");
   show.textContent = showing;
   show.disabled = lines.length === 0 && notes.length === 0;
   // Nothing more to show than the summary says.
   if (ourWords) show.classList.add("gone");
   show.onclick = () => {
     list.hidden = !list.hidden;
-    show.textContent = list.hidden ? showing : onlyNotes ? t("Hide notes") : t("Hide errors");
+    show.textContent = list.hidden ? showing : onlyNotes ? t("Hide notes") : fine ? t("Hide log lines") : t("Hide errors");
   };
 
   const promptButton = card.querySelector<HTMLButtonElement>('[data-act="prompt"]')!;

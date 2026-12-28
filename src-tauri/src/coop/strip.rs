@@ -23,7 +23,7 @@ pub(super) fn open(app: &AppHandle) {
 }
 
 fn make(app: &AppHandle) -> tauri::Result<()> {
-    let strip = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from("strip.html")))
+    let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from("strip.html")))
         .title("Omoio")
         .decorations(false)
         .transparent(true)
@@ -33,9 +33,25 @@ fn make(app: &AppHandle) -> tauri::Result<()> {
         .resizable(false)
         .focused(false)
         .focusable(false)
-        .visible(false)
-        .build()?;
+        .visible(false);
+    // X11 draws nothing see-through without a compositing manager.
+    #[cfg(target_os = "linux")]
+    let builder = if crate::x11::composited() {
+        builder
+    } else {
+        let (red, green, blue) = crate::x11::OPAQUE;
+        builder.transparent(false).background_color(tauri::window::Color(red, green, blue, 255))
+    };
+    let strip = builder.build()?;
+    #[cfg(windows)]
     strip.set_ignore_cursor_events(true)?;
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::WidgetExt;
+        // GTK applies the input shape when the hidden widget gets a window.
+        // Tao's Linux request assumes the window already exists.
+        strip.gtk_window()?.input_shape_combine_region(Some(&gtk::cairo::Region::create()));
+    }
     let screen = app.get_webview_window("main").map(|main| main.current_monitor()).transpose()?.flatten();
     if let Some(screen) = screen {
         // Moved first: arriving on a screen of another scale changes its size.

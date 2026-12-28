@@ -11,11 +11,15 @@ pub mod coop;
 mod cursor;
 mod dsu;
 mod duel_loans;
+#[cfg(all(test, target_os = "linux"))]
+mod emulator_tryout;
 pub mod core;
+#[cfg_attr(target_os = "linux", path = "event_log_linux.rs")]
 mod event_log;
 mod figure_notes;
 mod hardware;
 mod keyboard_pad;
+mod keys;
 mod leftovers;
 mod omoio_log;
 mod own_folders;
@@ -26,7 +30,9 @@ pub mod import;
 mod import_room;
 mod game_extras;
 mod net;
+mod system;
 mod pad_battery;
+#[cfg_attr(target_os = "linux", path = "pad_driver_linux.rs")]
 mod pad_driver;
 mod pads;
 mod page_watch;
@@ -34,7 +40,9 @@ mod figure_pictures;
 mod fps_counter;
 mod portal_lock;
 mod portal_menu;
+#[cfg_attr(target_os = "linux", path = "process_watch_linux.rs")]
 mod process_watch;
+#[cfg_attr(target_os = "linux", path = "raw_input_linux.rs")]
 mod raw_input;
 mod real_portal;
 mod report;
@@ -45,17 +53,61 @@ pub mod session;
 mod signed;
 mod slow;
 mod sony_pad;
+mod spawn;
 mod start_game;
 mod switch_pro;
+#[cfg_attr(target_os = "linux", path = "tied_linux.rs")]
 mod tied;
 mod toy_menu;
 mod upgrades;
 mod vc_runtime;
 mod whats_new;
+mod win_types;
 mod window_place;
+#[cfg(target_os = "linux")]
+pub mod x11;
 #[cfg(test)]
 mod window_commands;
 
+/// What has to be so before GTK starts, on the thread that starts it. Games
+/// run inside Omoio's window, which Wayland doesn't allow between programs, so
+/// Omoio draws with X11, under XWayland in a Wayland session.
+#[cfg(target_os = "linux")]
+pub fn before_start() {
+    std::env::set_var("GDK_BACKEND", "x11");
+    // The portals and base windows of the emulators are worked through the
+    // accessibility bus (backends/qt.rs), which every program Omoio starts
+    // then answers, with Qt's own file windows rather than the desktop's.
+    std::env::set_var("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1");
+    std::env::remove_var("NO_AT_BRIDGE");
+    std::env::remove_var("QT_QPA_PLATFORMTHEME");
+    std::thread::spawn(backends::qt::turn_on_accessibility);
+    if !x11::available() {
+        let why = "Omoio needs an X11 display, and there is none. In a Wayland session, turn XWayland on and start Omoio again.";
+        omoio_log::line(why);
+        eprintln!("{why}");
+        std::process::exit(1);
+    }
+    // WebKitGTK's DMABUF renderer draws nothing with NVIDIA's own driver on
+    // X11, and can't work without a graphics device, as in some virtual
+    // machines. Elsewhere it stays, being the quicker one.
+    let nvidia = std::path::Path::new("/proc/driver/nvidia/version").exists();
+    let no_device = !std::path::Path::new("/dev/dri").exists();
+    if (nvidia || no_device) && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
+/// Opens the browser for the page. On Linux Omoio's own, which leaves the
+/// AppImage's environment behind (spawn.rs).
+fn opener<R: tauri::Runtime>() -> impl tauri::plugin::Plugin<R> {
+    #[cfg(target_os = "linux")]
+    return spawn::opener();
+    #[cfg(windows)]
+    return tauri_plugin_opener::init();
+}
+
+#[cfg(windows)]
 pub use real_portal::asked_to_change;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -168,7 +220,8 @@ pub fn run() {
             });
         })
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(system::plugin())
+        .plugin(opener())
         .on_page_load(|webview, load| {
             use tauri::Manager;
             if webview.label() == "main" && load.event() == tauri::webview::PageLoadEvent::Finished {
@@ -182,7 +235,8 @@ pub fn run() {
             omoio_log::window_made();
             // First, so Big Picture fills the screen Omoio was on.
             window_place::restore(app.handle());
-            #[cfg(desktop)]
+            // Upstream's feed has Windows only, and this port has none.
+            #[cfg(windows)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().installer_arg(start_game::UPDATED).build())?;
             // In the log, the last of these says how far a start came that
             // ended without a word.
@@ -249,6 +303,7 @@ pub fn run() {
             coop::commands::coop_start_game,
             coop::commands::coop_join,
             coop::commands::coop_joining,
+            coop::commands::coop_system,
             coop::commands::coop_restarts,
             coop::commands::coop_for_friends,
             coop::commands::coop_make_room,
@@ -272,6 +327,20 @@ pub fn run() {
             coop::commands::visit_figures,
             coop::commands::visit_put,
             coop::commands::visit_off,
+            #[cfg(target_os = "linux")]
+            coop::commands::visit_native_start,
+            #[cfg(target_os = "linux")]
+            coop::commands::visit_native_open,
+            #[cfg(target_os = "linux")]
+            coop::commands::visit_native_say,
+            #[cfg(target_os = "linux")]
+            coop::commands::visit_native_pad,
+            #[cfg(target_os = "linux")]
+            coop::commands::visit_native_picture,
+            #[cfg(target_os = "linux")]
+            coop::commands::visit_native_sound,
+            #[cfg(target_os = "linux")]
+            coop::commands::visit_native_close,
             pad_driver::driver_state,
             pad_driver::driver_install,
             pad_driver::driver_cancel,
@@ -284,6 +353,7 @@ pub fn run() {
             commands::stop_game,
             commands::playing_game,
             commands::first_start,
+            commands::game_fills_screen,
             commands::set_game_fullscreen,
             commands::list_sessions,
             commands::read_session_log,

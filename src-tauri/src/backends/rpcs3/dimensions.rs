@@ -35,9 +35,18 @@ use crate::core::dimensions::{Piece, PLACES};
 use crate::core::toys::ToyFigure;
 use std::path::Path;
 use std::time::Duration;
+#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
+#[cfg(target_os = "linux")]
+use crate::win_types::{HWND};
+#[cfg(target_os = "linux")]
+use crate::backends::qt::{IUIAutomationElement};
+#[cfg(target_os = "linux")]
+use crate::keys::{VK_ESCAPE, VK_RETURN};
 
 /// RPCS3's windows for the Toy Pad, as `rpcs3qt/dimensions_dialog.cpp`
 /// titles them (lines 573, 383, 503, 708 and 464). The figure maker and its

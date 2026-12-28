@@ -1,3 +1,4 @@
+import { linux } from "../system";
 import type { PadFamily } from "../api";
 import { t } from "../language";
 
@@ -89,7 +90,9 @@ export const BUTTONS_AS: { value: string; label: string }[] = [
   { value: "nintendo", label: t("Nintendo") },
 ];
 
-export const BUTTONS_AS_HELP = t("Automatic goes by the controller Windows reports. DS4Windows and Steam report an Xbox one.");
+export const BUTTONS_AS_HELP = linux
+  ? t("Automatic goes by the controller the system reports. Steam reports an Xbox one.")
+  : t("Automatic goes by the controller Windows reports. DS4Windows and Steam report an Xbox one.");
 
 let buttonsAs: PadFamily | null = null;
 

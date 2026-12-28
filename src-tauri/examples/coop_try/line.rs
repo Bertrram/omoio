@@ -2,7 +2,7 @@
 //! one side sends and what it hears are both late and lost as a line far away
 //! would have them. The other side needs none.
 
-use crate::net::{Chance, Lane, Way};
+use super::net::{Chance, Lane, Way};
 use omoio_lib::coop::path::Wire;
 use omoio_lib::core::coop::address::Net;
 use omoio_lib::core::coop::packet::DATA;

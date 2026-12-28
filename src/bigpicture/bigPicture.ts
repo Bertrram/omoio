@@ -60,6 +60,7 @@ import { PAUSES_THE_OTHER } from "../components/modesSheet";
 import { MODE_KEEPS, MODES } from "../modes/names";
 import { store } from "../state";
 import { focusables, nearest, remember, revealInColumn, revealInRow } from "./focus";
+import { linux } from "../system";
 import { listen, untilLetGo, type Action, type Source } from "./input";
 import { keycap } from "./keys";
 import { capFace } from "../components/padArt";
@@ -1054,9 +1055,11 @@ function drawStarting(): void {
 }
 
 /// "View + Menu while you play…", with the buttons of the pad in hand.
-function chordNote(): HTMLElement {
+function chordNote(more = ""): HTMLElement {
   const [view, menu] = [keycap("Back", family, "pad"), keycap("Start", family, "pad")];
-  return view && menu ? capsNote(parts("{view} + {menu} while you play brings you back here.", { view: capped(view), menu: capped(menu) })) : h("div", "bp-chord");
+  if (!view || !menu) return h("div", "bp-chord");
+  const pieces = parts("{view} + {menu} while you play brings you back here.", { view: capped(view), menu: capped(menu) });
+  return capsNote(more ? [...pieces, more] : pieces);
 }
 
 /// The same two buttons, for the game waiting behind Big Picture.
@@ -1678,7 +1681,12 @@ function gamePage(titleId: string, section: Section): Screen {
         notes.append(played);
       }
       if (game.console === "wii") notes.append(wiiMovesNote());
-      if (playable(game) && family) notes.append(chordNote());
+      if (playable(game) && family) {
+        // On Linux the game hears the two buttons as they are pressed, and
+        // the menu over a game with a toy has a way here that it doesn't.
+        const unheard = linux && game.toy_menu ? " " + t("The game sees that press; Game in its portal menu does this without.") : "";
+        notes.append(chordNote(unheard));
+      }
 
       info.append(meta, h("h1", "bp-page-title", game.title), actions);
       if (!running && !playable(game)) landing = extras.querySelector<HTMLElement>(".nav:not(.gone)")?.dataset.key ?? landing;

@@ -56,6 +56,12 @@ use std::path::Path;
 ///   December 2026). Dolphin ships with it off (`MAIN_LOCK_CURSOR`,
 ///   Core/Config/MainSettings.cpp line 440, Dolphin 2609a), and Omoio keeps
 ///   the cursor inside the game itself (cursor.rs).
+/// Dolphin's menus are read in English (portal.rs). Its Linux AppImage has no
+/// English translation to load and says so in a box when asked for one, so
+/// there it follows the system's language, which `install::command` gives it
+/// as English.
+const LANGUAGE: &str = if cfg!(windows) { "en" } else { "" };
+
 pub const EVERY_GAME: [(&str, &str, &str); 11] = [
     ("Analytics", "PermissionAsked", "True"),
     ("AutoUpdate", "UpdateTrack", ""),
@@ -64,7 +70,7 @@ pub const EVERY_GAME: [(&str, &str, &str); 11] = [
     ("Display", "RenderToMain", "False"),
     ("Display", "Fullscreen", "False"),
     ("Interface", "OnScreenDisplayMessages", "False"),
-    ("Interface", "LanguageCode", "en"),
+    ("Interface", "LanguageCode", LANGUAGE),
     ("Interface", "SkipNKitWarning", "True"),
     ("Interface", "UsePanicHandlers", "False"),
     ("Interface", "LockCursor", "False"),

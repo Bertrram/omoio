@@ -48,6 +48,7 @@ import { asksAboutPortal, onPortalChange, portalNow, realPortalRows } from "../c
 import { section } from "../components/settingRow";
 import { store } from "../state";
 import type { View } from "./view";
+import { linux } from "../system";
 import { orList, parts, plural, said, t } from "../language";
 
 /// The player whose buttons are on screen, and whether the directions are
@@ -170,7 +171,9 @@ function swallowRestOfWheel(): void {
 function subtitleOf(view: ControllerView): string {
   return view.connected.length === 0
     ? view.unread > 0
-      ? t("Windows has a controller Omoio can't read. Omoio's log on the Logs page says which")
+      ? linux
+        ? t("There is a controller Omoio can't read. Omoio's log on the Logs page says which")
+        : t("Windows has a controller Omoio can't read. Omoio's log on the Logs page says which")
       : t("Nothing plugged in right now")
     : plural(view.connected.length, "1 controller plugged in", "{n} controllers plugged in");
 }
@@ -453,7 +456,11 @@ function keyboardBoard(
     }
     const refused = view.keyboard.refused.find(([code]) => code === event.code);
     if (refused || !view.keyboard.keys.includes(event.code)) {
-      live.textContent = refused ? refused[1] : t("That key belongs to Windows or the emulators, so it can't be a button.");
+      live.textContent = refused
+        ? refused[1]
+        : linux
+          ? t("That key belongs to the system or the emulators, so it can't be a button.")
+          : t("That key belongs to Windows or the emulators, so it can't be a button.");
       window.clearTimeout(listening.timer);
       listening.timer = giveUpLater();
       return;
@@ -576,8 +583,12 @@ function keyboardBoard(
 /// their own way, a switch or buttons held as it turns on.
 function doubtText(pad: { name: string; eight_bit_do: boolean }): string {
   return pad.eight_bit_do
-    ? t("Your 8BitDo controller isn't in XInput mode. Its buttons can come out wrong here, and Wii U, Wii and GameCube games can't use it. For an Ultimate 2C Wireless, 8BitDo's manual says to set the switch on the back to 2.4G and use the USB adapter, or to use a cable. For another model, look for X-input in its manual.")
-    : t("Omoio doesn't know {name}, so its buttons can come out wrong or not at all. If it has an XInput or Xbox mode, switch it to that and connect it again.", { name: pad.name });
+    ? linux
+      ? t("Your 8BitDo controller isn't in Xbox (X-input) mode. Its buttons can come out wrong here, and Wii U, Wii and GameCube games can't use it. For an Ultimate 2C Wireless, 8BitDo's manual says to set the switch on the back to 2.4G and use the USB adapter, or to use a cable. For another model, look for X-input in its manual.")
+      : t("Your 8BitDo controller isn't in XInput mode. Its buttons can come out wrong here, and Wii U, Wii and GameCube games can't use it. For an Ultimate 2C Wireless, 8BitDo's manual says to set the switch on the back to 2.4G and use the USB adapter, or to use a cable. For another model, look for X-input in its manual.")
+    : linux
+      ? t("Omoio doesn't know {name}, so its buttons can come out wrong or not at all. If it has an Xbox mode, switch it to that and connect it again.", { name: pad.name })
+      : t("Omoio doesn't know {name}, so its buttons can come out wrong or not at all. If it has an XInput or Xbox mode, switch it to that and connect it again.", { name: pad.name });
 }
 
 /// Whether the button that opens a toy's menu reaches Omoio, asked for by
@@ -610,9 +621,9 @@ function menuButtonCheck(said: HTMLElement, switch2: boolean): HTMLButtonElement
         const steam = !switch2 && (await steamRunning().catch(() => false));
         said.textContent = [
           t("Omoio saw nothing."),
-          steam ? STEAM : t("If Windows' Game Bar opened, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar."),
+          steam ? STEAM : linux ? "" : t("If Windows' Game Bar opened, switch off its controller button in Windows Settings, under Gaming, Xbox Game Bar."),
           t("Insert or Tab on the keyboard opens the menu too."),
-        ].join(" ");
+        ].filter(Boolean).join(" ");
       }
     } catch {
       said.textContent = t("Couldn't check the button. Try again.");

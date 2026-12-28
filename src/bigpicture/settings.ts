@@ -75,6 +75,7 @@ import {
   gamesForPortal,
   lookForPortal,
   onPortalChange,
+  permissionFirst,
   playOnOwnPortal,
   PORTAL_NAME,
   portalButtonLabel,
@@ -589,7 +590,7 @@ function portalRow(kit: Kit, screen: Screen): HTMLElement {
       ? () =>
           kit.ask({
             title: portalNow()?.can === "get-ready" ? t("Get your portal ready?") : `${label}?`,
-            text: t("Windows asks for permission first, and says the publisher is unknown. You need a mouse or keyboard for that."),
+            text: permissionFirst(true),
             confirm: label,
             run: () => void changePortal(),
           })

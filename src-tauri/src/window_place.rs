@@ -7,8 +7,11 @@
 
 use crate::core::settings::{Settings, WindowPlace as Place};
 use tauri::{AppHandle, Manager, WebviewWindow};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, RECT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED,
     WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
@@ -49,6 +52,7 @@ fn placed(saved: Place, screens: &[Area]) -> Option<Place> {
     })
 }
 
+#[cfg(windows)]
 /// Windows gives that place counted from the corner of the part without the
 /// taskbar, which a taskbar at the top or left moves.
 fn from_corner(rect: RECT) -> (i32, i32) {
@@ -61,12 +65,14 @@ fn from_corner(rect: RECT) -> (i32, i32) {
     (info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top)
 }
 
+#[cfg(windows)]
 /// Tauri brings its own version of the `windows` crate, so its handle is
 /// taken over by value.
 fn handle(window: &WebviewWindow) -> Option<HWND> {
     window.hwnd().ok().map(|hwnd| HWND(hwnd.0))
 }
 
+#[cfg(windows)]
 fn now(hwnd: HWND) -> Option<Place> {
     let mut found = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
     // SAFETY: the handle is Omoio's own window's, and the struct has the size
@@ -135,6 +141,7 @@ pub fn restore(app: &AppHandle) {
     }
 }
 
+#[cfg(windows)]
 /// Moved first and sized after, since a window that comes to a screen with
 /// another scale is sized anew by Windows on the way.
 fn put(hwnd: HWND, place: Place) {
@@ -143,6 +150,41 @@ fn put(hwnd: HWND, place: Place) {
         let _ = SetWindowPos(hwnd, None, place.x, place.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         let _ = SetWindowPos(hwnd, None, place.x, place.y, place.width, place.height, SWP_NOZORDER | SWP_NOACTIVATE);
     }
+}
+
+/// On Linux the window itself is what a place is read from and put on: Tauri
+/// gives the outer corner and the inner size, and takes them back the same.
+#[cfg(target_os = "linux")]
+fn handle(window: &WebviewWindow) -> Option<WebviewWindow> {
+    Some(window.clone())
+}
+
+#[cfg(target_os = "linux")]
+fn now(window: WebviewWindow) -> Option<Place> {
+    let at = window.outer_position().ok()?;
+    let size = window.inner_size().ok()?;
+    let current = Place { x: at.x, y: at.y, width: size.width as i32, height: size.height as i32, maximized: false };
+    let before = crate::commands::settings_path(window.app_handle()).ok().and_then(|file| Settings::load(&file).window);
+    kept(window.is_minimized().unwrap_or(false), window.is_maximized().unwrap_or(false), current, before)
+}
+
+/// What is kept of a window. X11 doesn't say where a maximised or minimised
+/// window would be otherwise, so the place from before stays.
+#[cfg(target_os = "linux")]
+fn kept(minimised: bool, maximised: bool, current: Place, before: Option<Place>) -> Option<Place> {
+    if minimised {
+        return before;
+    }
+    if maximised {
+        return Some(Place { maximized: true, ..before.unwrap_or(current) });
+    }
+    Some(current)
+}
+
+#[cfg(target_os = "linux")]
+fn put(window: WebviewWindow, place: Place) {
+    let _ = window.set_position(tauri::PhysicalPosition::new(place.x, place.y));
+    let _ = window.set_size(tauri::PhysicalSize::new(place.width.max(0) as u32, place.height.max(0) as u32));
 }
 
 #[cfg(test)]
@@ -169,6 +211,7 @@ mod tests {
         assert_eq!(placed(on_the_left, &[]), None);
     }
 
+    #[cfg(windows)]
     /// Against Windows itself, with a window nobody sees.
     #[test]
     fn a_window_put_somewhere_is_found_there_and_never_drifts() {
@@ -196,5 +239,16 @@ mod tests {
         assert_eq!(placed(place(0, 0, 960, 600), &[tv]), Some(place(0, 0, 1920, 1200)), "at the screen's own scale");
         let filling = Place { maximized: true, ..place(0, 0, 1280, 820) };
         assert!(placed(filling, &[area(0, 0, 1920, 1040)]).unwrap().maximized);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_maximised_or_minimised_window_keeps_the_place_from_before() {
+        let (before, current) = (place(10, 20, 1280, 800), place(0, 0, 1920, 1040));
+        assert_eq!(kept(false, false, current, Some(before)), Some(current));
+        assert_eq!(kept(false, true, current, Some(before)), Some(Place { maximized: true, ..before }));
+        assert_eq!(kept(false, true, current, None), Some(Place { maximized: true, ..current }));
+        assert_eq!(kept(true, false, current, Some(before)), Some(before));
+        assert_eq!(kept(true, false, current, None), None);
     }
 }

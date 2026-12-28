@@ -186,7 +186,10 @@ impl Try {
 
     fn all_files(&self) -> Vec<PathBuf> {
         let files = std::fs::read_dir(&self.folder).unwrap().map(|entry| entry.unwrap().path());
-        files.filter(|file| file.file_name().unwrap() != "ended.json").collect()
+        let mut files: Vec<PathBuf> = files.filter(|file| file.file_name().unwrap() != "ended.json").collect();
+        // Windows lists a folder by name, Linux in no order of its own.
+        files.sort();
+        files
     }
 
     /// The figures, once each has its note and no note is alone.
@@ -299,7 +302,10 @@ fn what_is_left_behind_goes_and_a_link_is_not_followed() {
     std::fs::write(folder.join("0a.sky"), "nobody says whose").unwrap();
     std::fs::write(folder.join("0b.json"), "a note alone").unwrap();
     std::fs::write(folder.join("deep").join("b"), "theirs").unwrap();
+    #[cfg(target_os = "linux")]
+    let link = |at: &Path| std::os::unix::fs::symlink(&mine, at).unwrap();
     // A junction, which needs no rights to make.
+    #[cfg(windows)]
     let link = |at: &Path| {
         let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(&mine).output().unwrap();
         assert!(made.status.success());
@@ -403,11 +409,13 @@ fn everything_goes_home_at_the_end() {
     }
 }
 
+#[cfg(windows)]
 fn hold(file: &Path) -> std::fs::File {
     use std::os::windows::fs::OpenOptionsExt;
     std::fs::OpenOptions::new().read(true).share_mode(0).open(file).unwrap()
 }
 
+#[cfg(windows)]
 /// Dolphin lets nobody read a figure it has on, so it comes off first. What
 /// can't be read even then is never said to be the last.
 #[test]
@@ -428,6 +436,7 @@ fn one_that_cannot_be_read_in_the_game_is_taken_off_first() {
     assert!(one.said() == [version(1, 1, true, &played(&figure, 5))]);
 }
 
+#[cfg(windows)]
 /// The session ends without the friend, in every way it can. What they
 /// haven't said they keep stays, for them alone, until they have.
 #[test]

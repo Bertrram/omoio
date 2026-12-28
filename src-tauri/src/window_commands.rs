@@ -23,7 +23,7 @@ impl Windows {
 
 /// The commands lib.rs gives Tauri.
 fn every_command() -> Vec<&'static str> {
-    let handler = include_str!("lib.rs").split_once("generate_handler![").unwrap().1.split_once(']').unwrap().0;
+    let handler = include_str!("lib.rs").split_once("generate_handler![").unwrap().1.split_once("])").unwrap().0;
     handler.split(',').filter_map(|path| path.trim().rsplit_once("::")).map(|(_, name)| name).collect()
 }
 

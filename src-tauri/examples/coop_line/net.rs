@@ -161,6 +161,8 @@ impl State {
     fn receiver(&self, from: SocketAddr, to: SocketAddr) -> Option<usize> {
         self.pcs.iter().position(|pc| match &pc.router {
             None => pc.inside == to,
+            // Over the home network, which no router stands in.
+            Some(_) if pc.inside == to && inside(from) => true,
             Some(router) => {
                 let fresh = |at: Option<&Instant>| at.is_some_and(|at| at.elapsed() < FORGETS);
                 let sent = |test: &dyn Fn(&SocketAddr) -> bool| router.sent.iter().any(|((port, there), at)| *port == to.port() && test(there) && at.elapsed() < FORGETS);
@@ -185,12 +187,18 @@ impl State {
             self.flying.push_back((Instant::now() + wait, from, to, packet));
             return;
         }
-        let there = |pc: &&mut Pc| pc.router.as_ref().map_or(pc.inside == to, |router| router.outside == to.ip());
+        let there = |pc: &&mut Pc| {
+            pc.router.as_ref().map_or(pc.inside == to, |router| router.outside == to.ip() || (pc.inside == to && inside(from)))
+        };
         let Some(pc) = self.pcs.iter_mut().find(there) else { return };
         if let Some(at) = pc.lane.carries(&self.way, &mut self.chance, packet.len()) {
             self.flying.push_back((at, from, to, packet));
         }
     }
+}
+
+fn inside(at: SocketAddr) -> bool {
+    matches!(at.ip(), IpAddr::V4(ip) if ip.is_private())
 }
 
 impl World {
@@ -229,8 +237,11 @@ impl World {
 
     /// Puts a PC behind a router of `kind`, with `outside` as its address.
     pub fn behind(self: &Arc<Self>, outside: &str, kind: Kind) -> Arc<End> {
-        let router = Router { outside: outside.parse().unwrap(), kind, next: 40_000, ports: HashMap::new(), sent: HashMap::new(), used: HashMap::new() };
-        let inside = SocketAddr::new("192.168.1.20".parse().unwrap(), 50_000 + self.state.lock().unwrap().pcs.len() as u16);
+        let before = self.state.lock().unwrap().pcs.len() as u16;
+        // Ports of its own, since two of these may share one outside address.
+        let next = 40_000 + 1_000 * before;
+        let router = Router { outside: outside.parse().unwrap(), kind, next, ports: HashMap::new(), sent: HashMap::new(), used: HashMap::new() };
+        let inside = SocketAddr::new("192.168.1.20".parse().unwrap(), 50_000 + before);
         self.add(inside, Some(router))
     }
 
@@ -304,9 +315,16 @@ impl Wire for End {
         if state.keep {
             state.left.push(Left { pc: self.pc, to, packet: packet.to_vec() });
         }
+        // Two behind one router reach each other's address in the home, and
+        // the router turns nothing of theirs round.
+        let outside = state.pcs[self.pc].router.as_ref().map(|router| router.outside);
+        let beside = outside.is_some() && state.pcs.iter().any(|pc| pc.inside == to && pc.router.as_ref().map(|router| router.outside) == outside);
+        if outside == Some(to.ip()) {
+            return;
+        }
         let pc = &mut state.pcs[self.pc];
         let mut from = pc.inside;
-        if let Some(router) = &mut pc.router {
+        if let Some(router) = pc.router.as_mut().filter(|_| !beside) {
             let key = router.kind.changes.then_some(to);
             let old = router.ports.get(&key).copied().filter(|port| router.used.get(port).is_some_and(|at| at.elapsed() < FORGETS));
             let port = old.unwrap_or_else(|| {

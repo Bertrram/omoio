@@ -53,6 +53,21 @@ pub const KEYBOARD: &str = "Keyboard";
 pub const OMOIO: &str = "Omoio";
 
 impl Pad {
+    /// An empty place a player can give to a controller when it comes.
+    #[cfg(target_os = "linux")]
+    pub fn automatic(slot: usize) -> Self {
+        Self {
+            device: format!("Automatic Pad #{}", slot + 1),
+            name: format!("Automatic controller {}", slot + 1),
+            handler: "Automatic".to_string(),
+            family: generic(),
+        }
+    }
+
+    pub fn is_automatic(&self) -> bool {
+        self.handler == "Automatic"
+    }
+
     /// No controller at all, chosen for a player so no pad is ever given to
     /// them by itself (`fill`, `seat`, `give_lone_pad`). It is kept in the
     /// layout like a pad. Its device is empty, which no pad plugged in has
@@ -338,7 +353,8 @@ pub fn seat_past(players: &mut [Player], unread: &[Pad], connected: &[Pad], seat
 /// Players otherwise wait on the XInput slots, so a lone PlayStation pad
 /// would sit unused until someone picked it. An Xbox-style pad is left
 /// alone even when it shows up without its XInput slot, as one does for a
-/// moment while it is switched on or off. A pad a player already has is
+/// moment while it is switched on or off. An automatic place can take an
+/// Xbox pad over SDL. A pad a player already has is
 /// never moved, and player 1's own pad cannot be plugged in, since this one
 /// is the only one. Their buttons stay as they were. Player 1 with no
 /// controller chosen (`Pad::none`) keeps none, and player 1 on the keyboard
@@ -347,7 +363,8 @@ pub fn give_lone_pad(players: &mut [Player], connected: &[Pad]) -> bool {
     let [pad] = connected else {
         return false;
     };
-    let xbox = pad.handler == "XInput" || pad.family == "xbox";
+    let automatic = players.first().is_some_and(|first| first.pad.is_automatic());
+    let xbox = pad.handler == "XInput" || (pad.family == "xbox" && !automatic);
     if xbox || players.iter().any(|p| p.pad.device == pad.device) {
         return false;
     }
@@ -688,6 +705,7 @@ mod tests {
         assert_eq!(back.every_game[0].pad, Pad::none());
     }
 
+    #[cfg(windows)]
     #[test]
     fn kept_layouts_that_cant_be_read_are_never_saved_over() {
         let dir = std::env::temp_dir().join(format!("omoio-layouts-{}", std::process::id()));

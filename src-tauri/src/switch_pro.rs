@@ -21,6 +21,12 @@
 //! A pad gilrs doesn't list at all is read from its simple reports here too
 //! (`reported`), so pads.rs can list it. On a cable a Pro Controller may send
 //! nothing until Steam or an emulator has started it.
+//!
+//! On Linux the kernel's own drivers (hid-playstation, hid-sony and
+//! hid-nintendo) read these pads and gilrs hears them through them, so no
+//! report is read here and most of this is not used.
+
+#![cfg_attr(target_os = "linux", allow(dead_code))]
 
 use crate::core::pad_state::Pushed;
 

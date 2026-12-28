@@ -316,31 +316,8 @@ fn soon<T>(limit: Duration, mut ready: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
-/// The settings with `GamePaths` as `paths`, in place of the one there, or
-/// added when there is none.
-fn with_game_paths(text: &str, paths: &str) -> String {
-    match block(text) {
-        Some((start, end)) => format!("{}{paths}{}", &text[..start], &text[end..]),
-        None => match text.rfind("</content>") {
-            Some(at) => format!("{}    {paths}\n{}", &text[..at], &text[at..]),
-            None => text.to_string(),
-        },
-    }
-}
-
-/// Where the `GamePaths` element starts and ends, empty or not.
-fn block(text: &str) -> Option<(usize, usize)> {
-    if let Some(start) = text.find("<GamePaths/>") {
-        return Some((start, start + "<GamePaths/>".len()));
-    }
-    let start = text.find("<GamePaths>")?;
-    let end = start + text[start..].find("</GamePaths>")? + "</GamePaths>".len();
-    Some((start, end))
-}
-
-fn escaped(path: &str) -> String {
-    path.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
+// Swapping the game paths in Cemu's settings.xml, shared with Linux.
+include!("convert_shared.rs");
 
 /// UI Automation, for what Cemu's list says: a list in report view gives
 /// each cell's text through it, where window messages would have to reach

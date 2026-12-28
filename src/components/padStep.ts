@@ -17,6 +17,7 @@ import { keyNames, keyboardLayout, type KeyLayout } from "./padNames";
 import { consoleWords } from "./padStage";
 import { openSheet } from "./sheet";
 import { list, said, t } from "../language";
+import { linux } from "../system";
 
 export const PAD_STEP = t("Press a button on your controller");
 
@@ -241,12 +242,14 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
     if (!quiet && !switch2) return;
     const lines = [
       view.unread > 0
-        ? t("Windows has a controller Omoio can't read. Try another controller, or use the keyboard and mouse.")
+        ? linux
+          ? t("There is a controller Omoio can't read. Try another controller, or use the keyboard and mouse.")
+          : t("Windows has a controller Omoio can't read. Try another controller, or use the keyboard and mouse.")
         : "",
       switch2 ? SWITCH_2 : "",
       // A Switch 2 controller plays only through Steam, so Steam stays.
       quiet && steam && !view.switch_2 ? STEAM : "",
-      quiet ? t("If DS4Windows or another controller program is open, close it and try again.") : "",
+      quiet ? (linux ? t("If another controller program is open, close it and try again.") : t("If DS4Windows or another controller program is open, close it and try again.")) : "",
       quiet ? t("On a cable, try another cable or Bluetooth. On Bluetooth, try a cable.") : "",
       // The Switch 2 line says so already.
       switch2 || anyone() ? "" : `${t("You can also play on keyboard and mouse.")} ${PAD_LATER}`,

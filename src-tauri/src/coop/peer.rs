@@ -58,14 +58,14 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig,
 /// This PC's certificate for one session. A connection made anew within it
 /// uses the same one, so the codes still hold.
 pub struct Keys {
-    cert: DtlsCert,
+    pub(super) cert: DtlsCert,
 }
 
 impl Keys {
     /// `Err` when Windows can't make one.
     pub fn new() -> Result<Keys, String> {
         let cert = str0m::crypto::from_feature_flags().dtls_provider.generate_certificate();
-        Ok(Keys { cert: cert.ok_or("Windows couldn't make a certificate for the connection.")? })
+        Ok(Keys { cert: cert.ok_or(if cfg!(windows) { "Windows couldn't make a certificate for the connection." } else { "Couldn't make a certificate for the connection." })? })
     }
 
     pub fn fingerprint(&self) -> Fingerprint {
@@ -317,9 +317,9 @@ impl Out for Peer {
 
 /// A name and password for one connection. WebRTC's own come from a generator
 /// that isn't meant for secrets, so these come from Windows'.
-fn credentials() -> Result<IceCreds, String> {
+pub(super) fn credentials() -> Result<IceCreds, String> {
     let mut random = [0; 24];
-    getrandom::fill(&mut random).map_err(|why| format!("Windows gave no random numbers: {why}"))?;
+    getrandom::fill(&mut random).map_err(|why| format!("{} gave no random numbers: {why}", if cfg!(windows) { "Windows" } else { "Linux" }))?;
     let (ufrag, pass) = random.split_at(6);
     // Six bits to a character, and every one is a character both may have.
     Ok(IceCreds { ufrag: BASE64_STANDARD_NO_PAD.encode(ufrag), pass: BASE64_STANDARD_NO_PAD.encode(pass) })
@@ -606,7 +606,7 @@ fn repeats(packet: &[u8]) -> bool {
     matches!(packet, [first, kind, ..] if first >> 6 == 2 && kind & 0x7F == PICTURE_AGAIN)
 }
 
-fn config(keys: &Keys, ours: IceCreds) -> RtcConfig {
+pub(super) fn config(keys: &Keys, ours: IceCreds) -> RtcConfig {
     let mut config = Rtc::builder()
         .set_dtls_cert(keys.cert.clone())
         .set_local_ice_credentials(ours)

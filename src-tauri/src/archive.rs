@@ -389,6 +389,10 @@ pub fn unpack(
     crate::leftovers::add(note, &part);
     let in_use = hold(&part);
     let outcome = extract(path, kind, &part, cancel, progress);
+    #[cfg(target_os = "linux")]
+    if matches!(outcome, Ok(Ok(()))) {
+        spell_as_the_emulators_look(&part);
+    }
     drop(in_use);
     let outcome = match outcome {
         Ok(Ok(())) => give_its_name(&part, dest, name, cancel, PATIENCE),
@@ -401,6 +405,48 @@ pub fn unpack(
     // Renamed, it is only forgotten.
     crate::leftovers::remove(note, &part);
     outcome
+}
+
+/// Spells the folders and files an emulator opens by name the way it asks
+/// for them, in what Omoio itself has unpacked, at its top or one folder
+/// down, where the game is looked for. A dump made on Windows may have
+/// `Ps3_Game` or `Code`, which Omoio finds in any case (`core::files`) but
+/// RPCS3, Cemu and Dolphin on Linux don't. A player's own folder is never
+/// renamed.
+#[cfg(target_os = "linux")]
+fn spell_as_the_emulators_look(unpacked: &Path) {
+    use crate::core::files::any_case;
+    let spell = |folder: &Path, inside: &str| {
+        let mut at = folder.to_path_buf();
+        for part in inside.split('/') {
+            let found = any_case(&at, part);
+            let wanted = at.join(part);
+            if found != wanted && std::fs::symlink_metadata(&found).is_ok() {
+                let _ = std::fs::rename(&found, &wanted);
+            }
+            at = wanted;
+        }
+    };
+    let there = |folder: &Path, inside: &str| any_case(folder, inside).exists();
+    let inner = std::fs::read_dir(unpacked).into_iter().flatten().flatten().map(|entry| entry.path());
+    for folder in std::iter::once(unpacked.to_path_buf()).chain(inner.filter(|path| path.is_dir())) {
+        let mut spelled: Vec<&str> = Vec::new();
+        if there(&folder, "PS3_GAME") {
+            spelled.extend(["PS3_DISC.SFB", "PS3_GAME/PARAM.SFO", "PS3_GAME/ICON0.PNG", "PS3_GAME/USRDIR/EBOOT.BIN"]);
+            spelled.push("PS3_GAME/TROPDIR");
+        } else if there(&folder, "USRDIR/EBOOT.BIN") {
+            spelled.extend(["PARAM.SFO", "ICON0.PNG", "USRDIR/EBOOT.BIN", "TROPDIR"]);
+        }
+        if ["code", "content", "meta"].iter().all(|part| there(&folder, part)) {
+            spelled.extend(["code", "content", "meta/meta.xml"]);
+        }
+        if there(&folder, "sys/main.dol") {
+            spelled.extend(["sys/main.dol", "sys/boot.bin", "files"]);
+        }
+        for inside in spelled {
+            spell(&folder, inside);
+        }
+    }
 }
 
 /// Renames what was unpacked to `dest`, waiting for any program that has one
@@ -447,6 +493,10 @@ pub fn as_part(folder: &Path) -> PathBuf {
 /// One another Omoio is still filling can't be renamed (`hold`), and is
 /// left. Says whether it was free to go.
 pub fn clear(left: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    let Some(_ours) = locked(left, libc::LOCK_EX) else {
+        return false;
+    };
     let going = partial(left);
     let free = std::fs::rename(left, &going).is_ok();
     if free {
@@ -464,7 +514,23 @@ pub fn clear_partial(parent: &Path) {
     }
 }
 
-/// Keeps a folder from being renamed or removed while this is open.
+/// Keeps a folder from being cleared while this is open. Linux renames and
+/// removes a folder held open, so it is locked, and `clear` asks for the lock.
+#[cfg(target_os = "linux")]
+fn hold(folder: &Path) -> Option<std::fs::File> {
+    locked(folder, libc::LOCK_SH)
+}
+
+#[cfg(target_os = "linux")]
+fn locked(folder: &Path, how: i32) -> Option<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    let open = std::fs::File::open(folder).ok()?;
+    // SAFETY: a lock on a descriptor this owns, let go as it is closed.
+    (unsafe { libc::flock(open.as_raw_fd(), how | libc::LOCK_NB) } == 0).then_some(open)
+}
+
+/// The same on Windows.
+#[cfg(windows)]
 fn hold(folder: &Path) -> Option<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE};
@@ -839,6 +905,39 @@ pub(crate) fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_is_unpacked_is_spelled_as_the_emulators_look_for_it() {
+        let dir = std::env::temp_dir().join(format!("omoio-spelled-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for file in [
+            "Disc/ps3_game/usrdir/eboot.bin",
+            "Disc/ps3_game/param.sfo",
+            "Disc/ps3_disc.sfb",
+            "Disc/ps3_game/usrdir/Content/Keep.Me",
+            "WiiU/Code/a.rpx",
+            "WiiU/CONTENT/x",
+            "WiiU/Meta/Meta.XML",
+        ] {
+            let at = dir.join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "x").unwrap();
+        }
+        spell_as_the_emulators_look(&dir);
+        for file in [
+            "Disc/PS3_GAME/USRDIR/EBOOT.BIN",
+            "Disc/PS3_GAME/PARAM.SFO",
+            "Disc/PS3_DISC.SFB",
+            "Disc/PS3_GAME/USRDIR/Content/Keep.Me",
+            "WiiU/code/a.rpx",
+            "WiiU/content/x",
+            "WiiU/meta/meta.xml",
+        ] {
+            assert!(dir.join(file).is_file(), "{file}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn detects_kind_from_the_file_itself() {
         let dir = std::env::temp_dir().join(format!("omoio-arc-{}", std::process::id()));
@@ -1098,6 +1197,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     /// Windows renames no folder while anything has a file in it open, and a
     /// virus scanner can take its time over a large one.
     #[test]
@@ -1205,8 +1305,8 @@ mod tests {
         let dest = Path::new("C:\\games\\out");
         assert_eq!(safe_join(dest, "..\\..\\evil.exe"), None);
         assert_eq!(safe_join(dest, "a/../../evil.exe"), None);
-        assert_eq!(safe_join(dest, "C:\\Windows\\evil.exe"), Some(dest.join("C_\\Windows\\evil.exe")), "kept inside");
-        assert_eq!(safe_join(dest, "a/.. /b"), Some(dest.join("a\\_\\b")), "Windows would read '.. ' as '..'");
+        assert_eq!(safe_join(dest, "C:\\Windows\\evil.exe"), Some(dest.join("C_").join("Windows").join("evil.exe")), "kept inside");
+        assert_eq!(safe_join(dest, "a/.. /b"), Some(dest.join("a").join("_").join("b")), "Windows would read '.. ' as '..'");
         assert_eq!(safe_join(dest, ""), None);
     }
 

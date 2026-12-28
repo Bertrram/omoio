@@ -17,6 +17,7 @@ import type { Question } from "../bigpicture/kit";
 import { store } from "../state";
 import { button, row, toggle } from "./settingRow";
 import { t } from "../language";
+import { linux } from "../system";
 
 /// The player's own Portal of Power: a question when one is found that games
 /// can't use yet, and the same state and buttons on the Controllers page,
@@ -24,10 +25,23 @@ import { t } from "../language";
 /// is Omoio's own side's (real_portal.rs). It is looked for as Omoio starts,
 /// when Windows says one came or went, after a game, and as a page shows it.
 
+/// What the system does before the portal is changed. With only a pad in
+/// hand, `needsHands` says what else it takes.
+export function permissionFirst(needsHands: boolean): string {
+  if (linux) return needsHands ? t("Your password is asked first. You need a mouse or keyboard for that.") : t("Your password is asked first.");
+  return needsHands
+    ? t("Windows asks for permission first, and says the publisher is unknown. You need a mouse or keyboard for that.")
+    : t("Windows asks for permission first, and says the publisher is unknown.");
+}
+
 export const PORTAL_NAME = t("Your own Skylanders portal");
-const ASKING =
-  t("Windows is asking for permission. It says the publisher is unknown, because Omoio isn't code signed yet. Say yes to go on. You need a mouse or keyboard for that.");
-const SWITCHING = t("Switching the driver. This can take a few seconds. Leave the portal plugged in.");
+// On Linux only a rule is added, and a password window asks first.
+const ASKING = linux
+  ? t("Linux asks for your password. Type it in the window that opens. You need a mouse or keyboard for that.")
+  : t("Windows is asking for permission. It says the publisher is unknown, because Omoio isn't code signed yet. Say yes to go on. You need a mouse or keyboard for that.");
+const SWITCHING = linux
+  ? t("Setting up access to the portal. This can take a few seconds. Leave the portal plugged in.")
+  : t("Switching the driver. This can take a few seconds. Leave the portal plugged in.");
 const DOES = { "get-ready": t("Get it ready"), "put-back": t("Put Windows' driver back") };
 
 let now: RealPortal | null = null;
@@ -143,7 +157,7 @@ export async function changePortal(): Promise<void> {
     answered = true;
     waitsFor = now.state !== "replug" ? null : can === "get-ready" ? "ready" : "needs-getting-ready";
   } catch (err) {
-    went = typeof err === "string" ? err : t("Couldn't change the portal's driver. Try again.");
+    went = typeof err === "string" ? err : linux ? t("Couldn't set up the portal. Try again.") : t("Couldn't change the portal's driver. Try again.");
   }
   working = "";
   changed();
@@ -260,15 +274,18 @@ function card(): Card | null {
   if (!open || !now || now.state === "game-runs" || afterGame || store.get().playing) return null;
   const closes = { label: t("Close"), run: close };
   if (now.can === "get-ready") {
-    const permission = store.get().bigPicture
-      ? t("Windows asks for permission first, and says the publisher is unknown. You need a mouse or keyboard for that.")
-      : t("Windows asks for permission first, and says the publisher is unknown.");
-    const asking = [
-      t("Do you want to use it in your Skylanders games on this PC?"),
-      t("Only this PC's driver for it changes, so it goes on working on your console."),
-      t("Other programs on this PC may not find it until you switch back in Settings, under Controllers."),
-      permission,
-    ];
+    const asking = linux
+      ? [
+          t("Do you want to use it in your Skylanders games on this PC?"),
+          t("Only a rule on this PC is added, so the portal goes on working on your console."),
+          permissionFirst(store.get().bigPicture),
+        ]
+      : [
+          t("Do you want to use it in your Skylanders games on this PC?"),
+          t("Only this PC's driver for it changes, so it goes on working on your console."),
+          t("Other programs on this PC may not find it until you switch back in Settings, under Controllers."),
+          permissionFirst(store.get().bigPicture),
+        ];
     const notNow = () => {
       sessionStorage.setItem(NOT_NOW, "yes");
       close();

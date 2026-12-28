@@ -111,7 +111,10 @@ const CURATED: &[Curated] = &[
     number("Core", "Max LLVM Compile Threads", "Threads for preparing the game", "0 uses the whole processor, which makes a first start as short as it gets. If the PC gets too hot, try half its threads. A PC that switches itself off has a cooling or power problem of its own.", 0, 32),
     number("Core", "Preferred SPU Threads", "Preferred SPU threads", "0 lets RPCS3 decide, which is usually right.", 0, 6),
     switch("Core", "SPU loop detection", "SPU loop detection", "Occasionally helps games that stutter."),
+    #[cfg(windows)]
     choice("Audio", "Renderer", "Audio backend", "Try another if sound crackles or is silent.", &["Cubeb", "XAudio2", "FAudio", "Null"]),
+    #[cfg(target_os = "linux")]
+    choice("Audio", "Renderer", "Audio backend", "Try another if sound crackles or is silent.", &["Cubeb", "FAudio", "Null"]),
     number("Audio", "Master Volume", "Volume", "Percent.", 0, 200),
     switch("Audio", "Enable Buffering", "Audio buffering", "Smoother sound, slightly more delay."),
     switch("Audio", "Enable Time Stretching", "Time stretching", "Keeps audio pitch steady when the game runs slow."),
@@ -126,14 +129,13 @@ fn curated_for(key: &str) -> Option<&'static Curated> {
 }
 
 fn config_path(app: &AppHandle, title_id: &str) -> Result<PathBuf, String> {
-    Ok(super::install_dir(app)?
-        .join("config")
+    Ok(super::config_dir(&super::install_dir(app)?)
         .join("custom_configs")
         .join(format!("config_{title_id}.yml")))
 }
 
 fn defaults_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(super::install_dir(app)?.join("config").join("config.yml"))
+    Ok(super::config_dir(&super::install_dir(app)?).join("config.yml"))
 }
 
 /// Every setting the installed RPCS3 has, in the order it lists them.

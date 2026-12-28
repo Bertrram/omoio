@@ -32,15 +32,36 @@ const NOT_SERVED: &str = "Omoio couldn't put your friend's controller in the gam
 pub fn serve_pads(app: &AppHandle, title_id: &str, aim: Option<Aim>) -> Result<(), String> {
     dsu::stop();
     let seating = coop::seating(app);
+    #[cfg(windows)]
     if seating.is_none() && aim.is_none() {
         return Ok(());
     }
-    if seating.is_some() {
+    if cfg!(target_os = "linux") || seating.is_some() {
         // As `before_launch` does, so the pad the host passes over is the one
         // they are about to be seated on.
         pads::rescan();
     }
-    let seats = dsu::seats(&controllers::about_to_play(app, title_id), seating.as_ref(), aim);
+    let players = controllers::about_to_play(app, title_id);
+    let seats = dsu::seats(&players, seating.as_ref(), aim);
+    #[cfg(target_os = "linux")]
+    let (seats, late) = {
+        let mut seats = seats;
+        let late = players.first().filter(|first| {
+            first.pad.is_automatic() && seating.as_ref().is_none_or(|seating| seating.way != Way::Turns)
+        });
+        if let Some(first) = late {
+            let sits_out = seating.as_ref().map(|seating| crate::core::pad_layout::friends_place(seating.way));
+            let reserved = players
+                .iter()
+                .enumerate()
+                .skip(1)
+                .filter(|(at, _)| Some(*at) != sits_out)
+                .map(|(_, player)| player.pad.clone())
+                .collect();
+            seats.push((dsu::LATE_SLOT, dsu::Source::Late { player: first.clone(), reserved }));
+        }
+        (seats, late.is_some())
+    };
     if seats.is_empty() {
         return Ok(());
     }
@@ -48,6 +69,11 @@ pub fn serve_pads(app: &AppHandle, title_id: &str, aim: Option<Aim>) -> Result<(
         Err(why) if seating.is_some() => {
             crate::omoio_log::line(&format!("A friend's pad isn't served: {why}"));
             Err(NOT_SERVED.to_string())
+        }
+        #[cfg(target_os = "linux")]
+        Err(why) if late => {
+            crate::omoio_log::line(&format!("Player 1's controller isn't served: {why}"));
+            Err("Omoio couldn't set up a controller for player 1. Plug one in, then try again.".to_string())
         }
         _ => Ok(()),
     }

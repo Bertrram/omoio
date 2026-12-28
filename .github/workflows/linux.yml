@@ -1,0 +1,84 @@
+name: Linux
+
+# Tests and packages for Linux, beside the Windows workflows. It publishes
+# nothing: the packages are kept with the run, for whoever wants to try them.
+on:
+  push:
+    branches: ["linux", "linux-*"]
+  pull_request:
+    branches: ["linux"]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # Actions are pinned to full commit SHAs, as in the other workflows.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake dbus-x11 libgtk-3-dev libpulse-dev librsvg2-dev libssl-dev libudev-dev \
+            libwebkit2gtk-4.1-dev nasm openbox pkg-config xvfb
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+        env:
+          OMOIO_BROWSER: /usr/bin/google-chrome
+      - run: node --test src/halves.test.mjs
+      - run: npx tauri icon Images/Icon/omoio-icon-1024.png
+      - run: dbus-run-session -- xvfb-run -a cargo test --manifest-path src-tauri/Cargo.toml --lib --no-fail-fast
+
+  # Omoio's own Cemu, which the packages carry. About an hour.
+  cemu:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: packaging/cemu/build.sh "$RUNNER_TEMP/cemu"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: omoio-cemu
+          path: ${{ runner.temp }}/cemu/out/cemu-2.6-4-linux-x64.tar.zst*
+          if-no-files-found: error
+
+  packages:
+    needs: cemu
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: omoio-cemu
+          path: src-tauri/resources/emulators
+      - run: packaging/linux/build.sh . "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: omoio-linux-packages
+          path: |
+            ${{ runner.temp }}/out/*.AppImage
+            ${{ runner.temp }}/out/*.deb
+            ${{ runner.temp }}/out/*.rpm
+            ${{ runner.temp }}/out/SHA256SUMS
+          if-no-files-found: error

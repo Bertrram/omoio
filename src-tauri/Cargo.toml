@@ -27,6 +27,79 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sysinfo = "0.39"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json"] }
+sevenz-rust2 = "0.22"
+zip = "4"
+# The timers and the channel are for the short codes, see coop/meeting.rs.
+tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
+futures-util = "0.3"
+sha2 = "0.11"
+# RPCS3's patch file is real YAML: anchors, aliases, and the same key repeated
+# at the top level. Only used to read it; our own files keep the small writer
+# in game_config.rs.
+yaml-rust2 = "0.10"
+# All three are already in the build as dependencies of something else, so
+# naming them here adds no new code. Sony's update manifest is XML, its
+# packages are checksummed with SHA-1, and reaching the manifest needs a
+# certificate check of our own. See updates.rs.
+quick-xml = "0.41"
+sha1 = "0.10"
+rustls = { version = "0.23", default-features = false }
+# Reads which gamepads are plugged in, so the profile Omoio writes for the
+# emulator names the controller that is actually there. Pure Rust, no DLL to
+# ship. See backends/rpcs3/controllers.rs.
+gilrs = "0.11"
+# Reads which villain a Trap Team trap holds, for the portal menu: a figure's
+# data is encrypted with AES under a key made with MD5. Read only,
+# apart from a duel's loan figures, which are Omoio's own files. aes is
+# already in the build through sevenz-rust2, and md-5 shares sha2's pieces.
+# See core/figure_data.rs and core/loan.rs.
+aes = "0.9"
+md-5 = "0.11"
+# Already in the build: Tauri uses it to read the app's icons as it builds,
+# so naming it here adds no new crate. A Wii U dump's own picture is a TGA,
+# which the webview can't show, so it is written out as a PNG for its tile.
+# 0.17 is the version Tauri's build uses; 0.18 is in Cargo.lock only for
+# macOS. See core/tga.rs.
+png = "0.17"
+# Already in the build through zip, the same version, so naming it adds no
+# new crate. A Wii U game kept as a .wua, Cemu's own archive, has its files
+# in zstd blocks, and its meta.xml is read from there. See backends/cemu/wua.rs.
+zstd = "0.13"
+# Already in the build through png and zip, the same version, so naming it
+# adds no new crate. A GameCube disc kept as a .gcz is stored in zlib blocks,
+# and its banner is read from there. See backends/dolphin/disc.rs.
+flate2 = "1.1"
+# Already in the build through yaml-rust2, the same version, so naming it adds
+# no new crate. A Japanese disc's title is in Shift-JIS and any other's in
+# Windows-1252, and it is turned into text with this. See
+# backends/dolphin/disc.rs.
+encoding_rs = "0.8"
+# The game's sound for a friend, in Opus, the only good codec every browser
+# reads. It builds libopus 1.6.1 from source, which needs CMake: point the
+# CMAKE variable at cmake.exe where it isn't on PATH. See coop/sound.rs.
+opus = "0.4"
+# The codes two friends paste, and the signatures on what Omoio sends between
+# their PCs. All three are in the build already, hmac in an older version:
+# 0.13 is the first that takes sha2 0.11. See core/coop/.
+hmac = "0.13"
+getrandom = "0.4"
+base64 = "0.22"
+# The short codes: OPAQUE (RFC 9807), the exchange that turns five characters
+# into a strong key without giving whoever carries it a way to guess them. By
+# Kevin Lewi and Francois Garillot of Meta, MIT or Apache-2.0. NCC Group
+# audited 0.5.0 in 2021. No audit of 4.0.1 was found. It needs rand 0.8 and
+# sha2 0.10, so both are named here in those versions, sha2 beside our own.
+# aws-lc-rs, already in the build under rustls, locks the messages; without
+# prebuilt-nasm it asks for NASM on the PC that builds. Omoio must be built
+# with stable Rust: on nightly, curve25519-dalek may pick code that has a
+# published fault (RUSTSEC-2026-0620). See core/coop/meet.rs.
+opaque-ke = { version = "=4.0.1", default-features = false, features = ["ristretto255"] }
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+rand = { version = "0.8", default-features = false, features = ["getrandom"] }
+sha2-opaque = { package = "sha2", version = "0.10", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
 # UI Automation, with the COM pieces it needs, reaches RPCS3's Qt windows,
 # whose widgets are not windows of their own. See backends/rpcs3/portal.rs.
 # The HID and device-setup pieces read pads the way Cemu's SDL does, to name
@@ -107,82 +180,40 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_XboxController",
     "Win32_UI_Shell",
 ] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json"] }
-sevenz-rust2 = "0.22"
-zip = "4"
-# The timers and the channel are for the short codes, see coop/meeting.rs.
-tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
-futures-util = "0.3"
-sha2 = "0.11"
-# RPCS3's patch file is real YAML: anchors, aliases, and the same key repeated
-# at the top level. Only used to read it; our own files keep the small writer
-# in game_config.rs.
-yaml-rust2 = "0.10"
-# All three are already in the build as dependencies of something else, so
-# naming them here adds no new code. Sony's update manifest is XML, its
-# packages are checksummed with SHA-1, and reaching the manifest needs a
-# certificate check of our own. See updates.rs.
-quick-xml = "0.41"
-sha1 = "0.10"
-rustls = { version = "0.23", default-features = false }
-# Reads which gamepads are plugged in, so the profile Omoio writes for the
-# emulator names the controller that is actually there. Pure Rust, no DLL to
-# ship. See backends/rpcs3/controllers.rs.
-gilrs = "0.11"
-# Reads which villain a Trap Team trap holds, for the portal menu: a figure's
-# data is encrypted with AES under a key made with MD5. Read only,
-# apart from a duel's loan figures, which are Omoio's own files. aes is
-# already in the build through sevenz-rust2, and md-5 shares sha2's pieces.
-# See core/figure_data.rs and core/loan.rs.
-aes = "0.9"
-md-5 = "0.11"
-# Already in the build: Tauri uses it to read the app's icons as it builds,
-# so naming it here adds no new crate. A Wii U dump's own picture is a TGA,
-# which the webview can't show, so it is written out as a PNG for its tile.
-# 0.17 is the version Tauri's build uses; 0.18 is in Cargo.lock only for
-# macOS. See core/tga.rs.
-png = "0.17"
-# Already in the build through zip, the same version, so naming it adds no
-# new crate. A Wii U game kept as a .wua, Cemu's own archive, has its files
-# in zstd blocks, and its meta.xml is read from there. See backends/cemu/wua.rs.
-zstd = "0.13"
-# Already in the build through png and zip, the same version, so naming it
-# adds no new crate. A GameCube disc kept as a .gcz is stored in zlib blocks,
-# and its banner is read from there. See backends/dolphin/disc.rs.
-flate2 = "1.1"
-# Already in the build through yaml-rust2, the same version, so naming it adds
-# no new crate. A Japanese disc's title is in Shift-JIS and any other's in
-# Windows-1252, and it is turned into text with this. See
-# backends/dolphin/disc.rs.
-encoding_rs = "0.8"
 # Playing with a friend over the internet: WebRTC, the way browsers send
 # picture and sound to each other, since the friend's side is a WebView2
 # page. Its encryption is Windows' own (wincrypto), so no second crypto
 # library comes with it. See coop/peer.rs.
 str0m = { version = "0.26", default-features = false, features = ["wincrypto"] }
-# The game's sound for a friend, in Opus, the only good codec every browser
-# reads. It builds libopus 1.6.1 from source, which needs CMake: point the
-# CMAKE variable at cmake.exe where it isn't on PATH. See coop/sound.rs.
-opus = "0.4"
-# The codes two friends paste, and the signatures on what Omoio sends between
-# their PCs. All three are in the build already, hmac in an older version:
-# 0.13 is the first that takes sha2 0.11. See core/coop/.
-hmac = "0.13"
-getrandom = "0.4"
-base64 = "0.22"
-# The short codes: OPAQUE (RFC 9807), the exchange that turns five characters
-# into a strong key without giving whoever carries it a way to guess them. By
-# Kevin Lewi and Francois Garillot of Meta, MIT or Apache-2.0. NCC Group
-# audited 0.5.0 in 2021. No audit of 4.0.1 was found. It needs rand 0.8 and
-# sha2 0.10, so both are named here in those versions, sha2 beside our own.
-# aws-lc-rs, already in the build under rustls, locks the messages; without
-# prebuilt-nasm it asks for NASM on the PC that builds. Omoio must be built
-# with stable Rust: on nightly, curve25519-dalek may pick code that has a
-# published fault (RUSTSEC-2026-0620). See core/coop/meet.rs.
-opaque-ke = { version = "=4.0.1", default-features = false, features = ["ristretto255"] }
-aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
-rand = { version = "0.8", default-features = false, features = ["getrandom"] }
-sha2-opaque = { package = "sha2", version = "0.10", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The games' windows: finding, placing and watching them, reading the keyboard
+# and mouse, and the game's picture for a friend. See x11.rs.
+x11rb = { version = "0.13", features = ["composite", "damage", "randr", "res", "shm", "sync", "xfixes", "xinput", "xtest"] }
+# Tauri's windows give their X11 id through this, already in the build.
+raw-window-handle = "0.6"
+libc = "0.2"
+# Omoio's own Cemu comes packed as a .tar.zst. See backends/cemu/unpack_linux.rs.
+tar = "0.4"
+# The desktop's Trash, where Windows has the Recycle Bin.
+trash = "5"
+# Pads and the keyboard as the kernel gives them, and the friend's virtual pad.
+evdev = "0.13"
+# Reading and working an emulator's own Qt and wx windows (AT-SPI over D-Bus),
+# where Windows uses UI Automation. See backends/qt.rs.
+zbus = { version = "5", features = ["p2p"] }
+# One program's sound, for a friend. PipeWire answers it as well.
+libpulse-binding = "2"
+# H.264 for a friend's picture, built from source.
+openh264 = "0.9"
+# The one option of openh264 the crate above has no name for: the bit rate
+# while it runs. Already in the build.
+openh264-sys2 = "0.9"
+# The message box for a start that failed. The same GTK Tauri draws with.
+gtk = "0.18"
+# The same WebRTC as on Windows, encrypted with aws-lc-rs, which is already in
+# the build.
+str0m = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
 
 # The tests of the short codes run the key exchange thousands of times, which
 # takes minutes when its sums aren't optimised.

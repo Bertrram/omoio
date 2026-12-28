@@ -10,6 +10,7 @@ import { asksFirst } from "../components/settingRow";
 import { startsWith } from "../components/startGame";
 import { node } from "../menu/dom";
 import { store } from "../state";
+import { linux } from "../system";
 import { withButton } from "./button";
 import * as s from "./session";
 import { BRING, brings } from "./toyFigures";
@@ -221,7 +222,7 @@ function driverBody(): HTMLElement[] {
 
   const card = node("div", "fr-driver");
   card.append(node("h3", "", w.DRIVER.title), line(w.DRIVER.what), line(w.DRIVER.facts, "fr-line mono"), line(w.DRIVER.how), line(w.DRIVER.old), line(w.DRIVER.heard));
-  const get = button(driver.state === "missing" ? w.DRIVER.get : t("Try again"), s.getDriver, "solid", "download");
+  const get = button(w.driverMissing(driver) ? w.DRIVER.get : t("Try again"), s.getDriver, "solid", "download");
   return [...(now ? [line(now, "fr-said")] : []), card, ...saidLine(), actions(get, notNow)];
 }
 
@@ -616,7 +617,10 @@ function draw(): void {
 
 function focusFirst(reveal: boolean): void {
   const now = right.querySelector<HTMLElement>(".fr-step.now") ?? right;
-  const first = now.querySelector<HTMLElement>("[data-first]") ?? now.querySelector<HTMLElement>("input, .solid, .fr-start") ?? now.querySelector<HTMLElement>("button");
+  // Linux: a friend on the keyboard tries their keys here, and Space or Enter
+  // would press Cancel or Leave if one of those had the keyboard.
+  const rest = linux && s.side() === "friend" ? null : now.querySelector<HTMLElement>("button");
+  const first = now.querySelector<HTMLElement>("[data-first]") ?? now.querySelector<HTMLElement>("input, .solid, .fr-start") ?? rest;
   first?.focus({ preventScroll: true });
   if (reveal) now.scrollIntoView({ block: "nearest" });
 }

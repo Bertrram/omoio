@@ -8,6 +8,7 @@ import {
 } from "../api";
 import { button, confirming, factRow, row, section } from "../components/settingRow";
 import { store } from "../state";
+import { dialogExtensions } from "../system";
 import type { View } from "./view";
 import { plural, t } from "../language";
 
@@ -70,7 +71,7 @@ export async function renderHomebrew(): Promise<View> {
     const picked = await open({
       multiple: false,
       directory: false,
-      filters: [{ name: t("PS3 package"), extensions: ["pkg"] }],
+      filters: [{ name: t("PS3 package"), extensions: dialogExtensions(["pkg"]) }],
     });
     if (typeof picked === "string" && !installing) await install(picked);
   });

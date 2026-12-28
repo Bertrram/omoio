@@ -360,7 +360,11 @@ impl Now {
             rows.push(tells("battery", "This PC is running on battery", "Many laptops are slower on battery. Plug it in if you can."));
         }
         if self.power.saving {
-            rows.push(tells("saver", "Energy saver is on in Windows", "Windows is saving power. Switch it off while you play."));
+            #[cfg(windows)]
+            let saver = tells("saver", "Energy saver is on in Windows", "Windows is saving power. Switch it off while you play.");
+            #[cfg(target_os = "linux")]
+            let saver = tells("saver", "Power saver is on", "This computer is saving power. Switch it off while you play.");
+            rows.push(saver);
         }
         let moves = self.moves();
         let picture = self.picture.as_ref().and_then(|picture| picture_row(picture, self.settings.as_ref()));

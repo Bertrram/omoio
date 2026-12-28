@@ -62,6 +62,12 @@
 //! lines 731 to 740). On a DualShock 4 SDL keeps a report with a wrong CRC
 //! until it has had three right ones (`HIDAPI_DriverPS4_IsPacketValid`,
 //! `SDL_hidapi_ps4.c` lines 1224 to 1236), and so does this.
+//!
+//! On Linux the kernel's own drivers (hid-playstation, hid-sony and
+//! hid-nintendo) read these pads and gilrs hears them through them, so no
+//! report is read here and most of this is not used.
+
+#![cfg_attr(target_os = "linux", allow(dead_code))]
 
 use crate::core::pad_state::Pushed;
 use std::time::Instant;

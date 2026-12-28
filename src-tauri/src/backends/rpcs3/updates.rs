@@ -321,10 +321,10 @@ fn running_version_in(installed: Option<&Path>, game: &Game) -> Option<String> {
     if !game.is_set_up() {
         return game.version.clone();
     }
-    let own_program = |at: &Path| at.join("USRDIR").join("EBOOT.BIN").is_file();
-    let installed_title = !own_program(&game.path.join("PS3_GAME")) && own_program(&game.path);
+    let own_program = |at: &Path| crate::core::files::any_case(at, "USRDIR/EBOOT.BIN").is_file();
+    let installed_title = !own_program(&crate::core::files::any_case(&game.path, "PS3_GAME")) && own_program(&game.path);
     let found = if installed_title {
-        std::fs::read(game.path.join("PARAM.SFO"))
+        std::fs::read(crate::core::files::any_case(&game.path, "PARAM.SFO"))
             .ok()
             .and_then(|bytes| Sfo::parse(&bytes).ok())
             .and_then(|sfo| sfo.app_version().map(str::to_string))
@@ -342,8 +342,8 @@ fn update_installed(installed: &Path, title_id: &str) -> Option<String> {
         return None;
     }
     let folder = installed.join(title_id);
-    let has_eboot = folder.join("USRDIR").join("EBOOT.BIN").is_file();
-    let sfo = has_eboot.then(|| std::fs::read(folder.join("PARAM.SFO")).ok()).flatten();
+    let has_eboot = crate::core::files::any_case(&folder, "USRDIR/EBOOT.BIN").is_file();
+    let sfo = has_eboot.then(|| std::fs::read(crate::core::files::any_case(&folder, "PARAM.SFO")).ok()).flatten();
     update_in(sfo.as_deref(), has_eboot, title_id)
 }
 

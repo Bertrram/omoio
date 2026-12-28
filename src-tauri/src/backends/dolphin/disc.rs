@@ -878,12 +878,21 @@ pub fn partition_root(dir: &Path) -> Option<PathBuf> {
     })
 }
 
+/// What Dolphin is started with for a game at `path`. An extracted disc's
+/// folder it doesn't take by itself ("Could not recognize file"), only the
+/// `sys/main.dol` in it (Dolphin 2612, seen 27 December 2026).
+pub fn bootable(path: &Path) -> PathBuf {
+    match path.is_dir().then(|| partition_root(path)).flatten() {
+        Some(root) => crate::core::files::any_case(&root, "sys/main.dol"),
+        None => path.to_path_buf(),
+    }
+}
+
 /// Dolphin takes a folder whose `sys/main.dol` is there and whose
 /// `sys/boot.bin` holds at least the 0x20 bytes before the title.
 fn is_partition_root(dir: &Path) -> bool {
-    let sys = dir.join("sys");
-    sys.join("main.dol").is_file()
-        && std::fs::metadata(sys.join("boot.bin")).is_ok_and(|boot| boot.len() >= TITLE_AT as u64)
+    crate::core::files::any_case(dir, "sys/main.dol").is_file()
+        && std::fs::metadata(crate::core::files::any_case(dir, "sys/boot.bin")).is_ok_and(|boot| boot.len() >= TITLE_AT as u64)
 }
 
 fn is_game_partition_name(name: &str) -> bool {
@@ -905,10 +914,10 @@ fn is_game_partition_name(name: &str) -> bool {
 /// DirectoryBlobPartition::DirectoryBlobPartition and
 /// DirectoryBlobReader::SetNonpartitionDiscHeader.
 fn folder_header(root: &Path) -> Option<Vec<u8>> {
-    let mut header = read_start(&root.join("sys").join("boot.bin"), HEADER_SIZE)?;
+    let mut header = read_start(&crate::core::files::any_case(root, "sys/boot.bin"), HEADER_SIZE)?;
     header.resize(HEADER_SIZE, 0);
     if platform_of(&header) == Some(Platform::Wii) {
-        if let Some(plain) = read_start(&root.join("disc").join("header.bin"), 0x100) {
+        if let Some(plain) = read_start(&crate::core::files::any_case(root, "disc/header.bin"), 0x100) {
             header[..plain.len()].copy_from_slice(&plain);
             for flag in [0x60, 0x61] {
                 if plain.len() <= flag {
@@ -925,7 +934,7 @@ fn folder_header(root: &Path) -> Option<Vec<u8>> {
 /// DiscIO/DirectoryBlob.cpp, DirectoryBlobPartition::SetBI2FromFile.
 fn folder_region(root: &Path) -> u32 {
     const UNKNOWN: u32 = 0xFF;
-    match read_start(&root.join("sys").join("bi2.bin"), REGION_IN_BI2 + 4) {
+    match read_start(&crate::core::files::any_case(root, "sys/bi2.bin"), REGION_IN_BI2 + 4) {
         Some(bi2) if bi2.len() >= REGION_IN_BI2 + 4 => be32(&bi2, REGION_IN_BI2),
         _ => UNKNOWN,
     }
@@ -999,7 +1008,7 @@ fn banner_in_folder(dir: &Path) -> Option<Vec<u8>> {
     if platform_of(&folder_header(&root)?)? != Platform::GameCube {
         return None;
     }
-    let banner = std::fs::read_dir(root.join("files")).ok()?.flatten().find(|entry| {
+    let banner = std::fs::read_dir(crate::core::files::any_case(&root, "files")).ok()?.flatten().find(|entry| {
         entry.file_name().to_string_lossy().as_bytes().eq_ignore_ascii_case(BANNER_FILE)
     })?;
     read_start(&banner.path(), BNR2_SIZE)
@@ -1605,6 +1614,8 @@ mod tests {
         written(&dir, "DATA/disc/header.bin", &wii_disc(HEADER_SIZE)[..0x100]);
         written(&dir, "DATA/files/opening.bnr", &[0; 0x20]);
         expect_wii(&read_folder(&dir).unwrap(), 0);
+        assert_eq!(bootable(&dir), dir.join("DATA").join("sys").join("main.dol"));
+        assert_eq!(bootable(&dir.join("DATA/disc/header.bin")), dir.join("DATA/disc/header.bin"));
         // The partition's folder on its own reads the same game.
         let data = dir.join("DATA");
         assert_eq!(read_folder(&data).unwrap().game_id, "SSPP52");

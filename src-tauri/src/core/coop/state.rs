@@ -146,6 +146,8 @@ pub struct DuelShown {
 pub enum ToPage {
     Open { port: u16, epoch: u16, ufrag: String, pass: String, fingerprint: String },
     Say { text: String },
+    /// The visit ended locally, even if the host's last word didn't arrive.
+    Ended { text: String },
     Pad { bytes: [u8; 16] },
     /// The player's menu button, or View with Menu: opens the card about the
     /// session, or closes it.

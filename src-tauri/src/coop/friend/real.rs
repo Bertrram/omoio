@@ -1,6 +1,8 @@
 //! What a session on the friend's PC really uses: the short codes' server,
 //! the network, the window with the picture, and this player's own pad.
 
+#[cfg(target_os = "linux")]
+use crate::win_types::HwndExt;
 use super::{Friend, Linked, Parts, Told};
 use crate::controllers;
 use crate::coop::meeting::{self, Press};
@@ -8,8 +10,8 @@ use crate::coop::path::{Heard, Path};
 use crate::backends::rpcs3::overlay;
 use crate::coop::{hold, publish, relay, tries_a_pad, visit_in_front, Coop, Opened, Running, Visiting, NO_ADDRESS, VISIT};
 use crate::core::console::Console;
-use crate::core::coop::address::NoWay;
-use crate::core::coop::code::{self, Fingerprint, Invite, Name, Reply};
+use crate::core::coop::address::{self, NoWay, GIVE_UP, GIVE_UP_AT_HOME};
+use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
 use crate::core::coop::in_hand::InHand;
 use crate::core::coop::state::{Can, CoopState, Problem, ToPage};
 use crate::core::coop::stopped::FriendStopped;
@@ -148,7 +150,16 @@ async fn open(
         path.reach(packet::key(&invite.secret, &invite.key, &mine), Side::Friend, &invite.at);
         let path = Arc::new(path);
         let port = relay::start(path.clone())?;
+        let same = address::same_outside(&reply.at, &invite.at);
+        crate::omoio_log::line(&format!(
+            "co-op: joining with a {} code, {} invite, same outside address: {same}, host gave a home address: {}",
+            if long { "long" } else { "short" },
+            if invite.place == Place::Home { "own network" } else { "internet" },
+            invite.at.iter().any(|at| matches!(at.ip(), std::net::IpAddr::V4(ip) if ip.is_private()))
+        ));
+        let patience = if cfg!(target_os = "linux") && same && invite.place == Place::Elsewhere { GIVE_UP_AT_HOME } else { GIVE_UP };
         let linked = Linked {
+            patience,
             host: invite.key,
             no_way: no_way(&invite, &reply),
             code: long.then(|| code::write_reply(&reply, &invite.secret)),
@@ -234,6 +245,7 @@ impl Parts for Real {
         }
     }
 
+    #[cfg(windows)]
     fn show_window(&mut self, console: Console, title_id: &str, title: &str) {
         let Some(window) = self.app.get_webview_window(VISIT) else { return };
         let Ok(handle) = window.hwnd() else { return };
@@ -247,6 +259,30 @@ impl Parts for Real {
         let _ = window.show();
         let _ = window.set_fullscreen(true);
         let _ = window.set_focus();
+    }
+
+    /// On GTK's own thread, where the window can be made real first.
+    #[cfg(target_os = "linux")]
+    fn show_window(&mut self, console: Console, title_id: &str, title: &str) {
+        let (app, title_id, title) = (self.app.clone(), title_id.to_owned(), title.to_owned());
+        let _ = self.app.run_on_main_thread(move || {
+            let Some(window) = app.get_webview_window(VISIT) else { return };
+            if let Ok(widget) = window.gtk_window() {
+                use gtk::prelude::WidgetExt;
+                // The visit has been hidden since joining. GTK may only
+                // allocate its native window when the widget is realized.
+                widget.realize();
+            }
+            let Ok(handle) = window.hwnd() else { return };
+            *hold(&app.state::<Coop>().visiting) = Some(Visiting { console, title_id, title, window: handle.0 as isize });
+            let main = app.get_webview_window("main").and_then(|main| main.current_monitor().ok().flatten());
+            if let Some(screen) = main {
+                let _ = window.set_position(*screen.position());
+            }
+            let _ = window.show();
+            let _ = window.set_fullscreen(true);
+            let _ = window.set_focus();
+        });
     }
 
     fn show(&mut self, state: &CoopState) {

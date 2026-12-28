@@ -10,14 +10,21 @@
 //! their z-order, so the game ran but stayed invisible. Owning the window
 //! instead keeps it above the webview and out of the taskbar.
 
+#[cfg(any(windows, test))]
 use std::sync::Mutex;
+#[cfg(any(windows, test))]
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::core::BOOL;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_LMENU,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsHungAppWindow,
     IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
@@ -25,13 +32,20 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW, SW_SHOWNA, WS_CAPTION, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU,
     WS_THICKFRAME, WS_VISIBLE,
 };
+#[cfg(target_os = "linux")]
+#[path = "overlay_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
 
+#[cfg(windows)]
 struct Search<'a> {
     pid: u32,
     is_game: &'a dyn Fn(&str) -> bool,
     found: Option<HWND>,
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn visit(window: HWND, state: LPARAM) -> BOOL {
     let search = unsafe { &mut *(state.0 as *mut Search) };
     let mut owner = 0u32;
@@ -44,6 +58,7 @@ unsafe extern "system" fn visit(window: HWND, state: LPARAM) -> BOOL {
     BOOL(1)
 }
 
+#[cfg(windows)]
 /// Whether a window can be the game's. An emulator's dialogs have an owner;
 /// `is_game` tells its game window from its other windows without one. With
 /// RPCS3's interface showing, as for a Skylanders game's portal, those are
@@ -56,6 +71,7 @@ fn is_game_window(window: HWND, is_game: &dyn Fn(&str) -> bool) -> bool {
     !owned && is_game(&crate::backends::qt::title(window))
 }
 
+#[cfg(windows)]
 /// The emulator's game window for a given process. Called on a timer while
 /// the game boots, because the window only appears once it has something to
 /// show.
@@ -65,6 +81,7 @@ pub fn find_window(pid: u32, is_game: &dyn Fn(&str) -> bool) -> Option<isize> {
     search.found.map(|hwnd| hwnd.0 as isize)
 }
 
+#[cfg(windows)]
 /// Whether the process has a game window with nobody to play in it: one that
 /// shows, or one an Omoio that crashed left hidden behind Big Picture. A
 /// hidden one counts only when the emulator shows no window by which it could
@@ -91,6 +108,7 @@ fn game_among(windows: &[(bool, bool)]) -> bool {
     windows.iter().any(|&(game, shows)| game && (shows || nothing_shows))
 }
 
+#[cfg(windows)]
 /// Takes the frame off the game window and makes Omoio its owner, so it rides
 /// above Omoio, minimises with it, and never gets its own taskbar button.
 pub fn attach(game: isize, host: isize) {
@@ -105,6 +123,7 @@ pub fn attach(game: isize, host: isize) {
     }
 }
 
+#[cfg(windows)]
 /// Takes the game window back if it slipped out of Omoio's: RPCS3 puts its
 /// frame back when the game leaves RPCS3's own fullscreen, and the game then
 /// sat in a window of its own over Omoio. Left as it is when it is still in.
@@ -139,6 +158,7 @@ pub fn keep(game: isize, host: isize) {
 /// it: a window can have it and still lie under another. It goes right over
 /// Omoio's window and no higher, so a program the player went to stays over
 /// both. One of the two minimised is left alone.
+#[cfg(windows)]
 pub fn keep_over(game: isize, host: isize) -> bool {
     let (window, omoio) = (HWND(game as *mut _), HWND(host as *mut _));
     if unsafe { IsIconic(window).as_bool() || IsIconic(omoio).as_bool() } || !is_under(game, host) {
@@ -153,6 +173,7 @@ pub fn keep_over(game: isize, host: isize) -> bool {
     unsafe { SetWindowPos(window, Some(above), 0, 0, 0, 0, how) }.is_ok()
 }
 
+#[cfg(windows)]
 /// Whether `window` lies under `other`, by the order Windows lists the
 /// windows in, from the top down. Not when either isn't listed.
 fn is_under(window: isize, other: isize) -> bool {
@@ -166,11 +187,13 @@ fn is_under(window: isize, other: isize) -> bool {
     matches!((at(window), at(other)), (Some(window), Some(other)) if window > other)
 }
 
+#[cfg(windows)]
 /// Whether the window is still there.
 pub fn exists(game: isize) -> bool {
     unsafe { IsWindow(Some(HWND(game as *mut _))) }.as_bool()
 }
 
+#[cfg(windows)]
 /// Puts one of Omoio's windows right behind `front`, another program's, where
 /// it stays the size it is. On the window's own thread.
 pub fn put_behind(window: isize, front: isize) {
@@ -178,6 +201,7 @@ pub fn put_behind(window: isize, front: isize) {
     let _ = unsafe { SetWindowPos(HWND(window as *mut _), Some(HWND(front as *mut _)), 0, 0, 0, 0, how) };
 }
 
+#[cfg(windows)]
 /// Whether a menu above everything over the `game` covers `front`, another
 /// program's window, and so has to go behind it.
 pub fn can_be_covered(front: isize, game: Option<isize>) -> bool {
@@ -197,6 +221,7 @@ fn covered(topmost: bool, class: &str, same_screen: bool) -> bool {
     !topmost && same_screen && !["Progman", "WorkerW"].contains(&class)
 }
 
+#[cfg(windows)]
 /// Whether the game or Omoio is the window being used.
 ///
 /// The key is read globally, because the game holds the keyboard and Omoio
@@ -216,6 +241,7 @@ pub fn ours_has_focus(game: isize, host: isize) -> bool {
     front == game || front == host || root == game || root == host
 }
 
+#[cfg(windows)]
 /// Takes the game picture off the screen without touching the game. Hiding
 /// the window in front hands the keyboard on to another window, which
 /// Windows picks ("ShowWindow function", SW_HIDE: "Hides the window and
@@ -225,6 +251,7 @@ pub fn hide(game: isize) {
     set_shown(HWND(game as *mut _), SW_HIDE);
 }
 
+#[cfg(windows)]
 /// ShowWindow waits for the thread the window belongs to, for ever when that
 /// has hung, and would take Omoio down with the emulator. One Windows calls
 /// hung is asked without waiting ("ShowWindowAsync function", Remarks,
@@ -236,6 +263,7 @@ fn set_shown(game: HWND, how: SHOW_WINDOW_CMD) {
     }
 }
 
+#[cfg(windows)]
 /// Puts the game picture back. With `activate` it takes the keyboard as
 /// well, which Omoio may hand over because its own window is the one in
 /// front at that moment.
@@ -246,6 +274,7 @@ pub fn show(game: isize, activate: bool) {
     }
 }
 
+#[cfg(windows)]
 /// Gives the game the keyboard, and with it the pad: RPCS3 reads the pad
 /// only while its window is the one in front. Windows allows this only from
 /// the program in front, so it is asked for only when that is Omoio.
@@ -253,6 +282,7 @@ pub fn focus(game: isize) {
     bring_to_front(game);
 }
 
+#[cfg(windows)]
 /// Puts `window` in front, and says whether it is in front afterwards.
 ///
 /// SetForegroundWindow works only for the program in front, or one that
@@ -293,15 +323,19 @@ pub fn bring_to_front(window: isize) -> bool {
     front() == window
 }
 
+#[cfg(any(windows, test))]
 /// At most this many presses of Alt in `PRESS_SPELL`, whoever asks. Each
 /// hand-over watches only briefly, but Omoio's window coming to the front
 /// starts one too, so something that kept taking the front from the game
 /// would otherwise be answered with Alt after Alt for as long as it went on.
 const PRESSES: usize = 6;
+#[cfg(any(windows, test))]
 const PRESS_SPELL: Duration = Duration::from_secs(10);
 
+#[cfg(any(windows, test))]
 static PRESSED: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
 
+#[cfg(any(windows, test))]
 /// Whether another press of Alt fits in the spell, and if so counts it.
 fn may_press_alt(pressed: &mut Vec<Instant>, now: Instant) -> bool {
     pressed.retain(|&at| now.duration_since(at) < PRESS_SPELL);
@@ -312,12 +346,14 @@ fn may_press_alt(pressed: &mut Vec<Instant>, now: Instant) -> bool {
     true
 }
 
+#[cfg(windows)]
 /// Whether a button of the mouse is down now, whichever hand it is set for.
 pub fn mouse_down() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     [VK_LBUTTON, VK_RBUTTON].iter().any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } as u16 & 0x8000 != 0)
 }
 
+#[cfg(windows)]
 /// The window in front, or 0 for none. Windows has none for a moment while
 /// one window loses the front to another ("GetForegroundWindow function",
 /// Return value, Microsoft Learn).
@@ -325,6 +361,7 @@ pub fn front() -> isize {
     unsafe { GetForegroundWindow() }.0 as isize
 }
 
+#[cfg(windows)]
 /// The process a window belongs to, 0 for none.
 pub fn process_of(window: isize) -> u32 {
     let mut pid = 0u32;
@@ -332,18 +369,21 @@ pub fn process_of(window: isize) -> u32 {
     pid
 }
 
+#[cfg(windows)]
 /// Whether another window owns this one, as a program owns its dialogs and
 /// messages.
 pub fn has_owner(window: isize) -> bool {
     unsafe { GetWindow(HWND(window as *mut _), GW_OWNER) }.is_ok()
 }
 
+#[cfg(windows)]
 /// Whether the window can be used, which it can't while a message has to be
 /// answered first.
 pub fn enabled(window: isize) -> bool {
     unsafe { windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(HWND(window as *mut _)) }.as_bool()
 }
 
+#[cfg(windows)]
 /// Whether the window sits where Omoio puts an emulator's windows it works
 /// in out of sight, at -32000 (backends/qt.rs, `out_of_sight`), or past it,
 /// as Cemu's starts (backends/cemu/mod.rs). Nothing there is for the player
@@ -355,6 +395,7 @@ pub fn off_screen(window: isize) -> bool {
         && rect.top <= -30000
 }
 
+#[cfg(windows)]
 /// Whether the window in front belongs to one of these processes. Asked by
 /// process rather than by window, so the portal menu and the emulator's own
 /// dialogs count as Omoio's too.
@@ -368,6 +409,7 @@ pub fn front_belongs_to(processes: &[u32]) -> bool {
     processes.contains(&owner)
 }
 
+#[cfg(windows)]
 pub fn place(game: isize, x: i32, y: i32, width: i32, height: i32) {
     if width <= 0 || height <= 0 {
         return;
@@ -414,6 +456,7 @@ mod tests {
         assert!(!game_among(&[(false, true)]) && !game_among(&[]));
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_game_under_omoio_is_put_right_over_it_and_no_higher() {
         use windows::core::w;

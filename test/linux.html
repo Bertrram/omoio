@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Omoio's pages on Linux, tested</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      // As the backend does before any page's script (src-tauri/src/system.rs).
+      window.__OMOIO_SYSTEM__ = "linux";
+    </script>
+    <script type="module">
+      // Said in place of the results when a page can't even be loaded.
+      const said = (failed) => fetch("/results", { method: "POST", body: JSON.stringify([{ name: "The pages load on Linux", failed: String(failed) }]) });
+      import("./linux.ts").catch(said);
+    </script>
+  </body>
+</html>

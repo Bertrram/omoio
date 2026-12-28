@@ -12,7 +12,9 @@
 use super::disc;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
+#[cfg(windows)]
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+#[cfg(windows)]
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
 
 const BLOCK: usize = 0x2000;
@@ -137,6 +139,24 @@ fn escaped(name: &str) -> String {
 /// A save's own time: seconds since 2000 by the console's clock, which
 /// Dolphin sets to the PC's local time (Core/HW/EXI/EXI_DeviceIPL.cpp lines
 /// 401 to 427).
+#[cfg(target_os = "linux")]
+fn saved_at(seconds: u32) -> Option<SystemTime> {
+    const YEAR_2000: i64 = 946_684_800;
+    let there = YEAR_2000 + i64::from(seconds);
+    // The local time as if it were UTC, read again as local.
+    // SAFETY: both fill in or read the struct handed over.
+    let here = unsafe {
+        let mut time: libc::tm = std::mem::zeroed();
+        if libc::gmtime_r(&there, &mut time).is_null() {
+            return None;
+        }
+        time.tm_isdst = -1;
+        libc::mktime(&mut time)
+    };
+    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(u64::try_from(here).ok()?))
+}
+
+#[cfg(windows)]
 fn saved_at(seconds: u32) -> Option<SystemTime> {
     const UNIX_EPOCH: u64 = 11_644_473_600;
     const YEAR_2000: u64 = UNIX_EPOCH + 946_684_800;

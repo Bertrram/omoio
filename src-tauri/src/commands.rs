@@ -1421,8 +1421,23 @@ pub fn asked_game(app: AppHandle) -> Result<Option<String>, String> {
 #[tauri::command]
 pub async fn make_shortcut(app: AppHandle, title_id: String) -> Result<(), String> {
     let (_, game) = game_and_emulator(&app, &title_id)?;
-    let desktop = app.path().desktop_dir().map_err(|e| e.to_string())?;
-    crate::start_game::make_shortcut(&desktop, &game, crate::own_language::language(app))
+    #[cfg(target_os = "linux")]
+    {
+        // What `xdg-user-dir DESKTOP` answers, from user-dirs.dirs. A system
+        // without that file has the folder under the home folder.
+        let desktop = app.path().desktop_dir().or_else(|_| app.path().home_dir().map(|home| home.join("Desktop")));
+        let desktop = desktop.map_err(|e| e.to_string())?;
+        let data = app.path().data_dir().map_err(|e| e.to_string())?;
+        let settings = Settings::load(&settings_path(&app)?);
+        let icon = cover_for(&app, &settings, &game).0.map(std::path::PathBuf::from);
+        let language = crate::own_language::language(app.clone());
+        crate::start_game::make_shortcut(&desktop, &data.join("applications"), &game, icon.as_deref(), language)
+    }
+    #[cfg(windows)]
+    {
+        let desktop = app.path().desktop_dir().map_err(|e| e.to_string())?;
+        crate::start_game::make_shortcut(&desktop, &game, crate::own_language::language(app))
+    }
 }
 
 /// Off the window's thread: the game before may take a few seconds to close
@@ -1675,7 +1690,11 @@ impl crate::start_game::Steps for ToStart<'_> {
     }
 
     fn seat(&mut self) -> Result<(), String> {
-        self.unwritten = crate::controllers::before_launch(self.app, self.backend, &self.game.title_id).is_err();
+        let written = crate::controllers::before_launch(self.app, self.backend, &self.game.title_id);
+        if let Err(why) = &written {
+            crate::omoio_log::line(&format!("Controllers: couldn't write {}'s layout: {why}", self.backend.name()));
+        }
+        self.unwritten = written.is_err();
         if self.unwritten && crate::coop::is_seated(self.app) {
             return Err(
                 "Couldn't give your friend a controller in this game, so it wasn't started. Check Controllers in Settings, then try again."
@@ -1965,10 +1984,27 @@ pub fn first_start(app: AppHandle) -> Option<String> {
     crate::backends::for_console(playing.console)?.first_start(&app, &playing.title_id)
 }
 
+/// Whether the player's own choice has the game filling the screen, so the
+/// menu over it offers to leave that. Big Picture fills the screen too, and is
+/// left in its own way.
+#[tauri::command]
+pub fn game_fills_screen(app: AppHandle) -> bool {
+    app.state::<Session>().is_fullscreen() && !crate::big_picture::is_on()
+}
+
 #[tauri::command]
 pub fn set_game_fullscreen(app: AppHandle, fullscreen: bool) {
     let session = app.state::<Session>();
     session.set_fullscreen(fullscreen);
+    // Asked for from the menu over the game too (src/menu/game.ts), so
+    // Omoio's own page is told, and Omoio's window comes up to take the game.
+    #[cfg(target_os = "linux")]
+    {
+        if !fullscreen {
+            crate::session::raise_omoio_for_game(&app);
+        }
+        let _ = app.emit("game-fullscreen", fullscreen);
+    }
     if let Some(window) = app.get_webview_window("main") {
         crate::session::place(&window, &session);
     }
@@ -2976,7 +3012,8 @@ fn unread_controllers() -> usize {
     if logged.as_ref() != Some(&listed) {
         let ids: Vec<String> = listed.iter().map(|(vendor, product)| format!("{vendor:04x}:{product:04x}")).collect();
         crate::omoio_log::line(&format!(
-            "Pads: Omoio shows none; Windows' joystick list has [{}]",
+            "Pads: Omoio shows none; {} joystick list has [{}]",
+            if cfg!(windows) { "Windows'" } else { "the system's" },
             ids.join(", ")
         ));
         *logged = Some(listed.clone());
@@ -2989,12 +3026,11 @@ fn unread_controllers() -> usize {
 pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
     let connected = crate::pads::connected();
     let current = crate::controllers::current(&app, &title_id, &connected);
-    // Every pad a player can be given: the four XInput slots, which can be
-    // chosen before anything is in them, whatever else is plugged in, and any
-    // pad a player already has that is not plugged in right now.
+    // Every pad a player can be given: the spare places, whatever is
+    // plugged in, and the pads the players already have.
     let unread = if connected.is_empty() { unread_controllers() } else { 0 };
     // The slot a friend's own pad has in a PS3 game is nobody else's.
-    let mut pads = crate::pads::xinput_slots();
+    let mut pads = crate::pads::spare_pads();
     if let Some(friends) = crate::pads::apart() {
         pads.retain(|pad| *pad != crate::pads::xinput_slot(friends));
     }
@@ -3396,13 +3432,14 @@ const SLOW_READ: std::time::Duration = std::time::Duration::from_millis(500);
 #[tauri::command]
 pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<Vec<String>, String> {
     let (backend, pid) = running_emulator(&app)?;
-    crate::coop::away::is_here(&app, Path::new(&figure))?;
-    crate::duel_loans::turn_away(Path::new(&figure))?;
-    crate::portal_menu::back_up(&app, Path::new(&figure));
-    crate::portal_menu::correct(&app, Path::new(&figure));
-    crate::figure_notes::putting_on(pid, Path::new(&figure));
+    let file = crate::portal_menu::saved(&app, &figure)?;
+    crate::coop::away::is_here(&app, file)?;
+    crate::duel_loans::turn_away(file)?;
+    crate::portal_menu::back_up(&app, file);
+    crate::portal_menu::correct(&app, file);
+    crate::figure_notes::putting_on(pid, file);
     // Before it goes on: Dolphin keeps the file to itself while it is.
-    let character = crate::portal_menu::character_of(&app, Path::new(&figure));
+    let character = crate::portal_menu::character_of(&app, file);
     let path = figure.clone();
     let asked = std::time::Instant::now();
     let names = tauri::async_runtime::spawn_blocking(move || {
@@ -4055,6 +4092,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_game_unpacked_but_not_added_is_added_later() {
         use crate::core::ctr::tests::{program, TITLE};
@@ -4134,17 +4172,17 @@ mod tests {
             ..game("WUD0000000000001", Path::new(path))
         };
         let known = |had: Game, found: Game| known([had].iter(), &found);
-        let trap_team = || image("Skylanders Trap Team", 7, "Q:\\gone\\Trap Team\\game.wux");
-        assert_eq!(known(trap_team(), image("Skylanders SWAP Force", 7, "Q:\\new\\game.wux")), Known::Another);
-        assert_eq!(known(trap_team(), image("game", 7, "Q:\\new\\game.wux")), Known::Another);
-        assert_eq!(known(trap_team(), image("Skylanders Trap Team", 7, "Q:\\new\\game.wux")), Known::Lost);
-        let unnamed = || image("game", 7, "Q:\\gone\\game.wux");
-        assert_eq!(known(unnamed(), image("game", 8, "Q:\\new\\game.wux")), Known::Another, "another size");
-        assert_eq!(known(unnamed(), image("Skylanders SWAP Force", 8, "Q:\\new\\game.wux")), Known::Another);
-        assert_eq!(known(unnamed(), image("game", 7, "Q:\\new\\game.wux")), Known::Lost);
+        let trap_team = || image("Skylanders Trap Team", 7, "Q:/gone/Trap Team/game.wux");
+        assert_eq!(known(trap_team(), image("Skylanders SWAP Force", 7, "Q:/new/game.wux")), Known::Another);
+        assert_eq!(known(trap_team(), image("game", 7, "Q:/new/game.wux")), Known::Another);
+        assert_eq!(known(trap_team(), image("Skylanders Trap Team", 7, "Q:/new/game.wux")), Known::Lost);
+        let unnamed = || image("game", 7, "Q:/gone/game.wux");
+        assert_eq!(known(unnamed(), image("game", 8, "Q:/new/game.wux")), Known::Another, "another size");
+        assert_eq!(known(unnamed(), image("Skylanders SWAP Force", 8, "Q:/new/game.wux")), Known::Another);
+        assert_eq!(known(unnamed(), image("game", 7, "Q:/new/game.wux")), Known::Lost);
         let whole = |path| image("game", 7, path);
-        assert_eq!(known(whole("Q:\\Zelda\\game.wud"), whole("Q:\\Mario\\game.wud")), Known::Another);
-        assert_eq!(known(whole("Q:\\Zelda\\game.wud"), whole("R:\\new\\Zelda\\game.wud")), Known::Lost);
+        assert_eq!(known(whole("Q:/Zelda/game.wud"), whole("Q:/Mario/game.wud")), Known::Another);
+        assert_eq!(known(whole("Q:/Zelda/game.wud"), whole("R:/new/Zelda/game.wud")), Known::Lost);
     }
 
     #[test]
@@ -4335,8 +4373,13 @@ mod tests {
         std::fs::write(beside.join("secret.log"), "secret").unwrap();
         // A link to a folder, which anyone may make, unlike one to a file.
         let link = logs.join("out");
+        #[cfg(windows)]
         let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&beside).output().unwrap();
-        assert!(made.status.success() && link.join("secret.log").is_file(), "the link is there to be refused");
+        #[cfg(windows)]
+        assert!(made.status.success());
+        #[cfg(target_os = "linux")]
+        std::os::unix::fs::symlink(&beside, &link).unwrap();
+        assert!(link.join("secret.log").is_file(), "the link is there to be refused");
 
         let log = kept_log(&logs, &logs.join("BCES00850-1.log")).unwrap();
         assert_eq!(std::fs::read_to_string(log).unwrap(), "kept");
@@ -4357,8 +4400,12 @@ mod tests {
         }
         // The logs folder may itself be reached through a link.
         let through = root.join("moved");
+        #[cfg(windows)]
         let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&through).arg(&logs).output().unwrap();
+        #[cfg(windows)]
         assert!(made.status.success());
+        #[cfg(target_os = "linux")]
+        std::os::unix::fs::symlink(&logs, &through).unwrap();
         assert!(kept_log(&through, &through.join("BCES00850-1.log")).is_some());
 
         let _ = std::fs::remove_dir(&link);

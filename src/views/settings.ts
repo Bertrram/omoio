@@ -41,6 +41,7 @@ import { language, LANGUAGES, plural, said, searchWords, t } from "../language";
 import lucideLicence from "../icons/LUCIDE-LICENSE.txt?raw";
 import { store, type SettingsPage } from "../state";
 import type { View } from "./view";
+import { dialogExtensions, linux } from "../system";
 
 /// The list of languages the General page opens at, if any.
 let toLanguage: "omoio" | "game" | null = null;
@@ -69,7 +70,7 @@ function omoiosLanguage(picked: string): SettingRow {
   // list says so then, as a pick can't be picked again.
   if (picked in LANGUAGES) picked = language;
   const field = select(
-    [{ value: "windows", label: t("Same as Windows") }, ...Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))],
+    [{ value: "windows", label: linux ? t("Same as the system") : t("Same as Windows") }, ...Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))],
     picked
   );
   field.onchange = async () => {
@@ -261,7 +262,7 @@ async function toysPage(): Promise<HTMLElement[]> {
         multiple: true,
         directory: false,
         title: t("Choose your figure files"),
-        filters: [{ name: t("Figure files"), extensions: ["sky", "bin", "dump", "dmp"] }],
+        filters: [{ name: t("Figure files"), extensions: dialogExtensions(["sky", "bin", "dump", "dmp"]) }],
       });
       const paths = Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
       if (paths.length === 0) return;
@@ -298,7 +299,8 @@ async function toysPage(): Promise<HTMLElement[]> {
     t("Leaves the Legendary, holiday and other special editions out of the portal menu. The ones you've saved stay under Saved, and nothing is deleted.")
   );
   special.right.append(toggle(settings.hide_special_editions, setHideSpecialEditions));
-  return [section(null, menu.row, toys.row, own.row, special.row, place.row, capture.row)];
+  // Linux has no way to leave a window out of a capture.
+  return [section(null, menu.row, toys.row, own.row, special.row, place.row, ...(linux ? [] : [capture.row]))];
 }
 
 /// Why the logs didn't all go, for the row that takes the place of the one
@@ -337,10 +339,20 @@ export async function logSettings(): Promise<HTMLElement[]> {
 
 async function aboutPage(): Promise<HTMLElement[]> {
   const [settings, version] = await Promise.all([getSettings(), getVersion()]);
-  const omoio = row("Omoio", t("A newer version is downloaded here and installs when you restart."));
-  omoio.right.append(...updateControls(), value(version));
-  // The button last, as on every row.
-  omoio.right.append(omoio.right.querySelector(".small-btn")!);
+  // This port has no release feed of its own, and upstream's has Windows
+  // only, so on Linux there is no updater to switch or ask.
+  const omoio = row(
+    "Omoio",
+    linux
+      ? t("Omoio on Linux is a community port. It is updated by installing a newer package.")
+      : t("A newer version is downloaded here and installs when you restart.")
+  );
+  if (linux) omoio.right.append(value(version));
+  else {
+    omoio.right.append(...updateControls(), value(version));
+    // The button last, as on every row.
+    omoio.right.append(omoio.right.querySelector(".small-btn")!);
+  }
   const auto = row(t("Update Omoio automatically"), t("Looks when it starts and every few hours. When off, only when you check."));
   auto.right.append(toggle(settings.auto_update, setAutoUpdate));
 
@@ -359,7 +371,7 @@ async function aboutPage(): Promise<HTMLElement[]> {
   icons.right.append(read);
   // In the row itself, so it opens in a search too.
   icons.row.append(licence);
-  return [section(null, omoio.row, auto.row, news.row, icons.row)];
+  return [section(null, omoio.row, ...(linux ? [] : [auto.row]), news.row, icons.row)];
 }
 
 async function filesPage(): Promise<HTMLElement[]> {

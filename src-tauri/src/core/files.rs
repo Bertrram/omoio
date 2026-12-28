@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -49,6 +49,7 @@ pub fn move_folder(from: &Path, to: &Path) -> io::Result<()> {
 /// Renames a file, failing rather than replacing one already there:
 /// MoveFileExW without MOVEFILE_REPLACE_EXISTING (Microsoft Learn), where
 /// `std::fs::rename` replaces.
+#[cfg(windows)]
 pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
@@ -59,11 +60,90 @@ pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The same on Linux: renameat2 with RENAME_NOREPLACE, and where a file
+/// system knows no such thing, a second name for the file, which is refused
+/// where one is there, and then the first name taken away.
+#[cfg(target_os = "linux")]
+pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = |path: &Path| std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other);
+    let (old, new) = (c(from)?, c(to)?);
+    // SAFETY: two paths ending in a zero, which outlive the call.
+    let renamed =
+        unsafe { libc::renameat2(libc::AT_FDCWD, old.as_ptr(), libc::AT_FDCWD, new.as_ptr(), libc::RENAME_NOREPLACE) };
+    if renamed == 0 {
+        return Ok(());
+    }
+    let why = io::Error::last_os_error();
+    match why.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOSYS) => std::fs::hard_link(from, to).and_then(|()| std::fs::remove_file(from)),
+        _ => Err(why),
+    }
+}
+
+/// Whether any program has the file open, which on Linux nothing else says:
+/// Windows refuses to open such a file without sharing. Read from what each
+/// process has open (`/proc/<pid>/fd`), which shows the player's own
+/// programs, the emulators among them.
+#[cfg(target_os = "linux")]
+pub fn open_elsewhere(path: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let wanted = std::fs::metadata(path)?;
+    let found = std::fs::read_dir("/proc")?.flatten().any(|process| {
+        std::fs::read_dir(process.path().join("fd")).is_ok_and(|open| {
+            open.flatten().any(|fd| {
+                std::fs::metadata(fd.path())
+                    .is_ok_and(|held| held.dev() == wanted.dev() && held.ino() == wanted.ino())
+            })
+        })
+    });
+    Ok(found)
+}
+
+/// `folder` joined with `inside`, whose parts are split by `/`, each part
+/// found as the drive spells it, whatever its case, as Windows finds it.
+/// Dumps come from Windows, and a game may have its `PS3_GAME` as `Ps3_Game`.
+/// A part that isn't there is taken as given, so the answer is a path to ask
+/// about like any other.
+pub fn any_case(folder: &Path, inside: &str) -> PathBuf {
+    let mut path = folder.to_path_buf();
+    for part in inside.split('/').filter(|part| !part.is_empty()) {
+        #[cfg(target_os = "linux")]
+        let found = spelled(&path, part);
+        #[cfg(windows)]
+        let found: Option<std::ffi::OsString> = None;
+        match found {
+            Some(name) => path.push(name),
+            None => path.push(part),
+        }
+    }
+    path
+}
+
+/// The name in `folder` that is `wanted` in any case. The one spelled as
+/// asked comes first, where both are there.
+#[cfg(target_os = "linux")]
+fn spelled(folder: &Path, wanted: &str) -> Option<std::ffi::OsString> {
+    if std::fs::symlink_metadata(folder.join(wanted)).is_ok() {
+        return Some(wanted.into());
+    }
+    let mut found: Vec<std::ffi::OsString> = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.file_name())
+        .filter(|name| name.to_str().is_some_and(|name| name.to_lowercase() == wanted.to_lowercase()))
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
 /// What Windows says of a folder that can't be renamed because a program has
 /// a file in it open.
 pub fn in_use(error: &io::Error) -> bool {
+    // Linux renames a folder with files open in it, and 32 is another error
+    // there, so only Windows' own number counts.
     const SHARING_VIOLATION: i32 = 32;
-    error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(SHARING_VIOLATION)
+    error.kind() == io::ErrorKind::PermissionDenied || (cfg!(windows) && error.raw_os_error() == Some(SHARING_VIOLATION))
 }
 
 /// `move_folder`, tried for as long as `keep_trying` says.
@@ -93,6 +173,22 @@ pub fn sha256_hex(path: &Path) -> io::Result<String> {
 
 /// The room free on the drive `path` is on, whether or not `path` is there
 /// yet. `None` when Windows won't say, as for some network drives.
+#[cfg(target_os = "linux")]
+pub fn free_space(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let there = path.ancestors().find(|dir| dir.is_dir())?;
+    let there = std::ffi::CString::new(there.as_os_str().as_bytes()).ok()?;
+    // SAFETY: an all-zero statvfs is a valid one to be filled in.
+    let mut told: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a path ending in a zero and the struct to fill in.
+    if unsafe { libc::statvfs(there.as_ptr(), &mut told) } != 0 {
+        return None;
+    }
+    // What is free to the player, without what is kept for the system.
+    Some((told.f_bavail as u64).saturating_mul(told.f_frsize as u64))
+}
+
+#[cfg(windows)]
 pub fn free_space(path: &Path) -> Option<u64> {
     let there = path.ancestors().find(|dir| dir.is_dir())?;
     let there = windows::core::HSTRING::from(there);
@@ -200,6 +296,23 @@ mod tests {
     }
 
     #[test]
+    fn a_dumps_folders_are_found_in_whatever_case_they_are_spelled() {
+        let dir = scratch("any-case");
+        std::fs::create_dir_all(dir.join("Ps3_Game").join("usrdir")).unwrap();
+        std::fs::write(dir.join("Ps3_Game").join("usrdir").join("Eboot.Bin"), b"x").unwrap();
+        let found = any_case(&dir, "PS3_GAME/USRDIR/EBOOT.BIN");
+        assert!(found.is_file(), "{found:?}");
+        assert_eq!(any_case(&dir, "PS3_GAME/nothing"), any_case(&dir, "PS3_GAME").join("nothing"));
+        assert_eq!(any_case(&dir, "missing/a"), dir.join("missing").join("a"));
+        #[cfg(target_os = "linux")]
+        {
+            std::fs::create_dir(dir.join("PS3_GAME")).unwrap();
+            assert_eq!(any_case(&dir, "PS3_GAME"), dir.join("PS3_GAME"), "the one spelled as asked");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_huge_log_is_read_only_at_its_two_ends() {
         let dir = scratch("ends");
         let path = dir.join("RPCS3.log");
@@ -216,6 +329,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_write_into_a_locked_folder_leaves_the_file_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("whole-linux");
+        let path = dir.join("keys.txt");
+        replace(&path, "first").unwrap();
+        replace(&path, "second").unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        // Root writes where it likes, so this says nothing when run as root.
+        // SAFETY: only reads who runs this.
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(replace(&path, "third").is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+        }
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(names_in(&dir), ["keys.txt"], "nothing is left beside it");
+        assert!(free_space(&dir.join("not-there-yet")).is_some_and(|free| free > 0));
+        std::fs::write(dir.join("other.txt"), "x").unwrap();
+        assert!(move_without_replacing(&dir.join("other.txt"), &path).is_err());
+        move_without_replacing(&dir.join("other.txt"), &dir.join("moved.txt")).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("moved.txt")).unwrap(), "x");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_held_open_is_told_from_a_free_one() {
+        let dir = scratch("held");
+        let path = dir.join("figure.sky");
+        std::fs::write(&path, "figure").unwrap();
+        assert!(!open_elsewhere(&path).unwrap());
+        let held = std::fs::File::open(&path).unwrap();
+        assert!(open_elsewhere(&path).unwrap());
+        drop(held);
+        assert!(open_elsewhere(&dir.join("gone.sky")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn a_write_that_fails_leaves_the_file_as_it_was() {
         let dir = scratch("whole");
@@ -263,6 +416,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_list_that_cant_be_opened_is_not_saved_over() {
         let dir = scratch("locked");

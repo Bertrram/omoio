@@ -1,15 +1,32 @@
 use crate::core::picture::Screen;
 use crate::core::types::{CpuInfo, DisplayInfo, GpuInfo, HardwareInfo, MemoryInfo};
 use sysinfo::System;
+#[cfg(windows)]
 use windows::core::PCWSTR;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, D3D11_FEATURE_D3D11_OPTIONS2, D3D11_FEATURE_DATA_D3D11_OPTIONS2, D3D11_SDK_VERSION,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
     EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS,
 };
+#[cfg(target_os = "linux")]
+use linux::{detect_display, detect_gpu_found as detect_gpu_linux, monitor_rate};
+#[cfg(target_os = "linux")]
+pub use linux::{power, shares_memory};
+#[cfg(target_os = "linux")]
+#[path = "hardware_linux.rs"]
+mod linux;
+
+#[cfg(target_os = "linux")]
+pub fn detect_gpu() -> Option<GpuInfo> {
+    detect_gpu_linux()
+}
 
 pub fn detect() -> HardwareInfo {
     let (cpu, memory) = detect_cpu_and_memory();
@@ -40,9 +57,15 @@ pub fn screen(app: &tauri::AppHandle) -> Option<Screen> {
 pub fn refresh_rate(app: &tauri::AppHandle) -> Option<u32> {
     use tauri::Manager;
     let on = app.get_webview_window("main").and_then(|window| window.current_monitor().ok().flatten());
-    // Its name is the device Windows knows it by, "\\\\.\\DISPLAY1".
-    let device = on.and_then(|monitor| monitor.name().cloned());
-    whole_rate(detect_display(device.as_deref())?.refresh_hz)
+    #[cfg(windows)]
+    {
+        // Its name is the device Windows knows it by, "\\\\.\\DISPLAY1".
+        let device = on.and_then(|monitor| monitor.name().cloned());
+        whole_rate(detect_display(device.as_deref())?.refresh_hz)
+    }
+    // GTK names a screen by its model, so it is found by where it is.
+    #[cfg(target_os = "linux")]
+    whole_rate(monitor_rate(on.map(|monitor| (monitor.position().x, monitor.position().y)))?)
 }
 
 /// Windows leaves out what is after the point, so a screen at 59.94 is at 59.
@@ -63,6 +86,7 @@ pub struct Power {
     pub saving: bool,
 }
 
+#[cfg(windows)]
 pub fn power() -> Power {
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     let mut status = SYSTEM_POWER_STATUS::default();
@@ -72,6 +96,7 @@ pub fn power() -> Power {
     }
 }
 
+#[cfg(windows)]
 /// `ACLineStatus` is 0 on battery, 1 plugged in and 255 when unknown.
 /// `SystemStatusFlag` is 1 while Windows saves power (SYSTEM_POWER_STATUS,
 /// Microsoft Learn).
@@ -101,6 +126,7 @@ fn detect_cpu_and_memory() -> (CpuInfo, MemoryInfo) {
     (cpu, memory)
 }
 
+#[cfg(windows)]
 // DXGI reports dedicated video memory as a 64-bit SIZE_T. The alternative,
 // WMI's Win32_VideoController.AdapterRAM, is a 32-bit field that silently
 // wraps on any card with more than 4 GB of VRAM - which is most of them.
@@ -108,6 +134,7 @@ pub fn detect_gpu() -> Option<GpuInfo> {
     best_adapter().map(|(_, gpu)| gpu)
 }
 
+#[cfg(windows)]
 /// Whether the graphics card has no memory of its own and shares the
 /// processor's, which its size alone doesn't say: such a card can be given
 /// gigabytes. Asked of Direct3D once, since that starts the card's driver.
@@ -143,6 +170,7 @@ pub fn shares_memory() -> Option<bool> {
     })
 }
 
+#[cfg(windows)]
 fn best_adapter() -> Option<(IDXGIAdapter1, GpuInfo)> {
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
@@ -177,6 +205,7 @@ fn best_adapter() -> Option<(IDXGIAdapter1, GpuInfo)> {
     }
 }
 
+#[cfg(windows)]
 /// The main screen without a device.
 fn detect_display(device: Option<&str>) -> Option<DisplayInfo> {
     let device = device.map(windows::core::HSTRING::from);
@@ -207,6 +236,7 @@ mod tests {
         assert_eq!([0, 1].map(whole_rate), [None, None]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_a_pc_known_to_be_on_battery_is_said_to_be() {
         assert_eq!(power_of(0, 0), Power { on_battery: true, saving: false });

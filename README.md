@@ -1,11 +1,12 @@
 <p align="center"><img src="Images/Icon/omoio-icon.svg" width="88" alt="Omoio logo"></p>
 <h1 align="center">Omoio</h1>
 <p align="center">Your PS3, Wii U, Wii, GameCube and 3DS games in one library.<br>Press Play and Omoio sets up the emulator for you.</p>
-<p align="center"><b><a href="https://omoio.app">Download for Windows</a></b> · <a href="https://youtu.be/hGOlxon-QVM">Setup guide</a> · <a href="https://discord.gg/ghnAm5CbdP">Discord</a> · <a href="https://ko-fi.com/omoio">Ko-fi</a></p>
+<p align="center"><b><a href="https://omoio.app">Download for Windows</a></b> · <a href="#linux">Linux (community port)</a> · <a href="https://youtu.be/hGOlxon-QVM">Setup guide</a> · <a href="https://discord.gg/ghnAm5CbdP">Discord</a> · <a href="https://ko-fi.com/omoio">Ko-fi</a></p>
 
 ![Omoio's library, with Skylanders Giants ready to carry on playing](design/screenshots/readme/library.webp)
 
-Omoio is a free, open source game library for Windows. You add dumps of games
+Omoio is a free, open source game library for Windows, with a community port to
+Linux ([below](#linux)). You add dumps of games
 you own, and Omoio installs the emulators, sets up your controller and starts
 the game in its own window. If you have Skylanders games, it puts the figures on
 the portal for you, so you don't need the toys or the portal.
@@ -21,7 +22,7 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
 |---|---|
 | **[The trailer](https://youtu.be/UqSZeP9NxYU)**<br>What Omoio does, in a minute. | **[The setup guide](https://youtu.be/hGOlxon-QVM)**<br>Every step from download to Play, in 4 minutes. |
 
-**On this page:** [What you get](#what-you-get) · [Consoles](#consoles) · [Install](#install) · [Play with a friend](#play-with-a-friend-beta) · [Skylanders](#skylanders) · [Disney Infinity and LEGO Dimensions](#disney-infinity-and-lego-dimensions) · [Q&A](#qa) · [The plan](#the-plan) · [Build](#build)
+**On this page:** [What you get](#what-you-get) · [Consoles](#consoles) · [Install](#install) · [Linux](#linux) · [Play with a friend](#play-with-a-friend-beta) · [Skylanders](#skylanders) · [Disney Infinity and LEGO Dimensions](#disney-infinity-and-lego-dimensions) · [Q&A](#qa) · [The plan](#the-plan) · [Build](#build)
 
 ## What you get
 
@@ -181,6 +182,86 @@ library. Automatic updates can be switched off in Settings, for Omoio and for
 the emulators separately.
 
 </details>
+
+## Linux
+
+> [!IMPORTANT]
+> This is a community port. It is not an official Omoio release, and faults in
+> it are the port's, so don't take them to upstream's support first.
+
+For x86_64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and
+later). There is no download on omoio.app: build the packages yourself (see
+[Build](#build)) or take them from whoever runs the port.
+
+| Your system | How |
+|---|---|
+| Debian, Ubuntu, Mint | `sudo apt install ./Omoio_0.6.0_amd64.deb` |
+| Fedora | `sudo dnf install ./Omoio-0.6.0-1.x86_64.rpm` |
+| Arch | `makepkg -si` in `packaging/linux/arch` |
+| Anything else | `chmod +x Omoio_0.6.0_amd64.AppImage` and run it. Without FUSE, run it with `--appimage-extract-and-run`. |
+
+**What is needed.** A graphics driver with Vulkan and OpenGL, PulseAudio or
+PipeWire, the accessibility bus (`at-spi2-core`, which the portal menus work
+the emulators through), `bash` and `xdg-utils`. The packages ask for the rest. The emulators
+are installed by Omoio, inside its own data folder
+(`~/.local/share/Omoio`), so your own emulators are left alone.
+
+**X11.** Games run inside Omoio's window, which Wayland doesn't allow between
+programs, so Omoio and the emulators run on X11. In a Wayland session they run
+under XWayland.
+
+**Fullscreen.** F11 puts the game over the whole screen and back. A fullscreen
+game is a window of its own to your desktop: it is in the overview and the
+taskbar, Super and Alt+Tab take you elsewhere and the game stays there, without
+taking the screen back. Come back to it the way you would to any window. In a
+game with a figure menu, open the menu (PS or Guide button, or Tab) and press
+View, Share or Minus (G on the keyboard) for Game: invite a friend, leave
+fullscreen, go to Big Picture or stop the game with the controller. Games without
+a figure menu have no such button: use F11 and Stop in Omoio's window.
+
+PlayStation controllers work through SDL in RPCS3. With no controller chosen for
+player 1, Cemu and Dolphin also hear one that is plugged in after Play.
+
+**Controllers and the Skylanders portal.** The .deb, .rpm and Arch packages
+install a udev rule that gives you the virtual controller a friend needs in a
+PS3 game, PlayStation and Nintendo controllers, and a real Skylanders portal
+("My own portal"; the Xbox 360 portal doesn't work). On your own portal the game
+writes progress to your real figures, as on a console. With the AppImage, put the
+same rule in place once, then plug the devices in again:
+
+```
+./Omoio_0.6.0_amd64.AppImage --appimage-extract 'usr/lib/udev/rules.d/*'
+sudo cp squashfs-root/usr/lib/udev/rules.d/60-omoio-uinput.rules /etc/udev/rules.d/
+echo uinput | sudo tee /etc/modules-load.d/omoio-uinput.conf
+sudo modprobe uinput
+sudo udevadm control --reload-rules
+sudo udevadm trigger --name-match=uinput --action=add
+rm -r squashfs-root
+```
+
+**Updates.** Omoio itself does not update on Linux: install a newer package. The
+emulators update from inside Omoio as on Windows.
+
+**Known limits.**
+
+- Emulators and portal menus have been tested on virtual displays with
+  homebrew. Full real-game sessions on a real desktop display, real
+  controllers in-game, and the Steam Deck have not been tested end to end yet.
+- Plug in your controller before pressing Play where you can. A controller you
+  chose and saved is found again by Dolphin and RPCS3 when plugged in later,
+  and Azahar takes any controller at any time. Unplugging a PlayStation
+  controller and plugging it back in during an RPCS3 game has not been tried on
+  real hardware since it was changed.
+- Fullscreen, Super and Alt+Tab were tested with openbox, xfwm4 and GNOME's
+  Mutter on virtual displays, not yet with a real game on a real desktop.
+- The udev rule was verified on Fedora 45 with `/dev/uinput` (creating and
+  reading the virtual Xbox 360 controller) and read-only USB access to a real
+  Wii Skylanders portal; playing a game with a real portal has not been tested
+  yet.
+- Hiding the figure menus from streams is not available.
+- How an emulator ended is told from its exit and the system's journal. Seeing
+  that the system ran out of memory needs the right to read the journal
+  (the `adm` or `systemd-journal` group).
 
 ## Play with a friend (beta)
 
@@ -464,7 +545,7 @@ or help you find them.
 PS3 through RPCS3, Wii U through Cemu, Wii and GameCube through Dolphin, and
 3DS through Azahar.
 Emulators in Settings lists what comes next: PS2, PSP, PS1, Game Boy Advance,
-PS Vita and DS, and Xbox 360 once the Linux version runs. Each one is added once
+PS Vita and DS, and Xbox 360 is on the plan too. Each one is added once
 its download and its licence have been checked. PS4 isn't among them: its emulator
 runs only games that are already decrypted, and a PS4 game you bought is locked to
 Sony's keys.
@@ -852,8 +933,8 @@ in Settings and add a free RAWG key, and Omoio shows RAWG's pictures instead.
 <summary>Does it run on Mac or Linux?</summary>
 <br>
 
-Not yet, only on Windows. That includes the Steam Deck's own system. A Linux version
-is being worked on, and Mac comes after it. There is no date for either.
+Linux has a [community port](#linux), which is not an official Omoio release. It
+is untested on the Steam Deck. A Mac version comes after it, with no date.
 
 </details>
 
@@ -876,7 +957,6 @@ date.
 **Being worked on**
 
 - Playing with a friend, which is in beta
-- A Linux version
 - Giants on PS3, where some players get stuck. The European disc has patches against
   one cause, and the American disc has none yet
 
@@ -885,8 +965,8 @@ date.
 - Testing the portal menu in the Skylanders versions nobody has tried it in
 - The Disney Infinity and LEGO Dimensions menus on Wii U
 - A signed installer
-- A Mac version, after Linux
-- Xbox 360 games, once the Linux version runs
+- A Mac version
+- Xbox 360 games
 - More emulators: PS2, PSP, PS1, Game Boy Advance, PS Vita and DS
 
 **Not planned**
@@ -909,6 +989,23 @@ npm run tauri build -- --no-bundle    # build omoio.exe
 
 The installer also needs the key its updates are signed with, in
 `TAURI_SIGNING_PRIVATE_KEY`, so it's built for releases only.
+
+### Linux
+
+Docker or Podman builds the AppImage, .deb and .rpm in Ubuntu 22.04 (pass
+`DOCKER=podman` to use Podman). Omoio's own Cemu
+([packaging/cemu](packaging/cemu)) goes in the packages, so build it first and
+copy it in:
+
+```
+packaging/cemu/build.sh /somewhere/with/6GB
+cp /somewhere/with/6GB/out/cemu-2.6-4-linux-x64.tar.zst* src-tauri/resources/emulators/
+packaging/linux/build.sh            # packages in out/
+```
+
+To run from source instead, install the Tauri prerequisites for Linux
+(`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libudev-dev`, `libpulse-dev`, CMake,
+NASM), then `npm install` and `npm run tauri dev`.
 
 ## Support
 

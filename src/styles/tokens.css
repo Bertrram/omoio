@@ -122,7 +122,7 @@
   --grade-gold: #f0c24b;
   --grade-platinum: #9fd6f5;
 
-  --ui: system-ui, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+  --ui: system-ui, -apple-system, "Segoe UI", Inter, Cantarell, Ubuntu, "Noto Sans", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 
   /* Uppercase labels, hints and facts, body, card heading, page title, and

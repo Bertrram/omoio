@@ -1281,6 +1281,7 @@ mod tests {
         assert!(!into.exists(), "nothing was written");
     }
 
+    #[cfg(windows)]
     /// Opened with no sharing, as an emulator holds a file it writes, so
     /// copying and moving it fail.
     fn hold(path: PathBuf) -> std::fs::File {
@@ -1288,6 +1289,7 @@ mod tests {
         std::fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap()
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_backup_that_fails_part_way_is_not_listed() {
         let tree = Tree::new("part-way");
@@ -1308,6 +1310,7 @@ mod tests {
         assert_eq!(take(&folders, &backups).unwrap().unwrap().saves, 1);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_backup_that_cant_be_copied_back_leaves_the_saves_as_they_were() {
         let tree = Tree::new("restore-fails");
@@ -1327,6 +1330,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(&home).unwrap().count(), 2, "nothing is left beside them");
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_save_that_cant_be_moved_out_puts_the_others_back() {
         let tree = Tree::new("restore-held");
@@ -1459,6 +1463,7 @@ mod tests {
         assert!(note.exists());
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_backup_that_cant_be_finished_yet_is_tried_again() {
         let tree = Tree::new("restore-ended-held");
@@ -1543,6 +1548,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn starting_over_changes_nothing_when_a_save_cant_be_copied_or_moved() {
         use std::os::windows::fs::OpenOptionsExt;

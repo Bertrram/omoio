@@ -60,6 +60,16 @@
 //! can't tell the two apart. So a pad's file is written for the SDL in the
 //! Cemu installed (`release::sdl`), and again before every game, which is what
 //! takes a player from one Cemu to the other and back.
+//!
+//!
+//! On Linux Cemu has no XInput, so every pad is one of SDL's. SDL 2.30.3
+//! reads a PlayStation or Switch pad with its HID driver when it may open the
+//! pad's hidraw device, and makes the GUID as above, from what udev says
+//! (`hid_enumerate`, src/hidapi/linux/hid.c: over Bluetooth no manufacturer,
+//! the HID name and version 0). Every other pad it reads through evdev, and
+//! its GUID is the bus, a CRC-16 of the kernel's name for it, the ids and the
+//! version (`IsJoystick`, src/joystick/linux/SDL_sysjoystick.c; read at tag
+//! release-2.30.3, 27 December 2026).
 
 /// The pads SDL's HID drivers take in Cemu, by vendor and product id, with
 /// which driver it is: Sony's PS5 and PS4 pads and Nintendo's Pro Controller,
@@ -125,6 +135,19 @@ pub struct HidPad {
     pub product_name: Option<String>,
     pub bluetooth: bool,
     pub sdl: Sdl,
+    /// Set for a pad SDL reads through evdev, `None` for one its HID driver
+    /// takes.
+    #[cfg(target_os = "linux")]
+    pub evdev: Option<Evdev>,
+}
+
+/// What the kernel says of a pad SDL reads through evdev.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Evdev {
+    pub bus: u16,
+    pub version: u16,
+    pub name: String,
 }
 
 /// Cemu's name for a pad, and whether its face buttons go by the letters on
@@ -184,8 +207,20 @@ fn pick(ours: &[&HidPad], ordinal: usize) -> Option<Found> {
     let before = ours[..ordinal].iter().filter(|other| self::guid(other) == Some(guid)).count();
     Some(Found {
         uuid: format!("{before}_{}", hex(&guid)),
-        by_label: pad.sdl == Sdl::Two && kind(pad.vendor, pad.product) == Some(Kind::SwitchPro),
+        by_label: pad.sdl == Sdl::Two && kind(pad.vendor, pad.product) == Some(Kind::SwitchPro) && by_hid_driver(pad),
     })
+}
+
+/// Whether SDL's own HID driver reads the pad, which names a Switch pad's
+/// face buttons by their letters.
+fn by_hid_driver(pad: &HidPad) -> bool {
+    #[cfg(target_os = "linux")]
+    return pad.evdev.is_none();
+    #[cfg(windows)]
+    {
+        let _ = pad;
+        true
+    }
 }
 
 fn gilrs_name(vendor: u16, product: u16) -> Option<&'static str> {
@@ -205,6 +240,10 @@ fn kind(vendor: u16, product: u16) -> Option<Kind> {
 /// The GUID its SDL gives this pad in Cemu, or `None` for one its HID
 /// drivers do not take there.
 pub fn guid(pad: &HidPad) -> Option<[u8; 16]> {
+    #[cfg(target_os = "linux")]
+    if let Some(evdev) = &pad.evdev {
+        return Some(evdev_guid(pad.vendor, pad.product, evdev));
+    }
     let kind = kind(pad.vendor, pad.product)?;
     let manufacturer = pad.manufacturer.as_deref();
     let product = pad.product_name.as_deref();
@@ -569,9 +608,104 @@ pub fn hid_pads(sdl: Sdl) -> Vec<HidPad> {
     found
 }
 
-#[cfg(not(windows))]
+/// `SDL_CreateJoystickGUID` as SDL's evdev driver calls it, with the two
+/// devices it changes the version of first (`FixupDeviceInfoForMapping`, but
+/// for the Elite pad's first firmware, told by a button of its own).
+#[cfg(target_os = "linux")]
+fn evdev_guid(vendor: u16, product: u16, evdev: &Evdev) -> [u8; 16] {
+    let version = if vendor == 0x3250 && (product == 0x1001 || product == 0x1002) { 0 } else { evdev.version };
+    let mut guid = [0u8; 16];
+    guid[0..2].copy_from_slice(&evdev.bus.to_le_bytes());
+    guid[2..4].copy_from_slice(&crc16(evdev.name.as_bytes()).to_le_bytes());
+    if vendor != 0 && product != 0 {
+        guid[4..6].copy_from_slice(&vendor.to_le_bytes());
+        guid[8..10].copy_from_slice(&product.to_le_bytes());
+        guid[12..14].copy_from_slice(&version.to_le_bytes());
+    } else {
+        // `SDL_strlcpy` into the 12 bytes left, which keeps a zero at the end.
+        let name = evdev.name.as_bytes();
+        let length = name.len().min(11);
+        guid[4..4 + length].copy_from_slice(&name[..length]);
+    }
+    guid
+}
+
+/// The pads plugged in, in the order SDL finds them, which is that of their
+/// event devices.
+#[cfg(target_os = "linux")]
 pub fn hid_pads(_sdl: Sdl) -> Vec<HidPad> {
-    Vec::new()
+    let number = |path: &std::path::Path| {
+        path.file_name()?.to_str()?.strip_prefix("event")?.parse::<u32>().ok()
+    };
+    let mut found: Vec<(u32, HidPad)> = evdev::enumerate()
+        .filter(|(_, device)| {
+            device.supported_keys().is_some_and(|keys| keys.contains(evdev::KeyCode::BTN_SOUTH))
+        })
+        .filter_map(|(path, device)| {
+            let id = device.input_id();
+            let number = number(&path)?;
+            let evdev = Evdev {
+                bus: id.bus_type().0,
+                version: id.version(),
+                name: device.name().unwrap_or_default().to_string(),
+            };
+            let system = std::path::PathBuf::from(format!("/sys/class/input/event{number}/device/device"));
+            Some((number, pad_at(&system, id.vendor(), id.product(), evdev, &may_open)))
+        })
+        .collect();
+    found.sort_by_key(|(number, _)| *number);
+    found.into_iter().map(|(_, pad)| pad).collect()
+}
+
+/// Whether this program may read and write the device node called `name`, as
+/// SDL's HID driver has to.
+#[cfg(target_os = "linux")]
+fn may_open(name: &str) -> bool {
+    std::fs::OpenOptions::new().read(true).write(true).open(std::path::Path::new("/dev").join(name)).is_ok()
+}
+
+/// One pad, from the sysfs folder of the device its event device hangs from.
+/// SDL's HID driver takes it when it is one the driver knows and it has a
+/// hidraw device `may_open` allows.
+#[cfg(target_os = "linux")]
+fn pad_at(system: &std::path::Path, vendor: u16, product: u16, evdev: Evdev, may_open: &dyn Fn(&str) -> bool) -> HidPad {
+    let text = |path: std::path::PathBuf| std::fs::read_to_string(path).ok().map(|text| text.trim_end().to_string());
+    let bluetooth = evdev.bus == 0x05;
+    let by_driver = kind(vendor, product).is_some()
+        && std::fs::read_dir(system.join("hidraw"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|node| may_open(&node.file_name().to_string_lossy()));
+    let mut pad = HidPad {
+        vendor,
+        product,
+        version: evdev.version,
+        manufacturer: None,
+        product_name: Some(evdev.name.clone()),
+        bluetooth,
+        evdev: Some(evdev),
+        // Omoio's build and Cemu's own v2.6 are both made with SDL 2.
+        sdl: Sdl::Two,
+    };
+    if !by_driver {
+        return pad;
+    }
+    pad.evdev = None;
+    if bluetooth {
+        pad.manufacturer = Some(String::new());
+        pad.version = 0;
+        pad.product_name = text(system.join("uevent"))
+            .and_then(|uevent| uevent.lines().find_map(|line| line.strip_prefix("HID_NAME=").map(str::to_string)));
+    } else if let Some(usb) =
+        std::fs::canonicalize(system).ok().and_then(|at| at.ancestors().find(|dir| dir.join("idVendor").is_file()).map(Into::into))
+    {
+        let usb: std::path::PathBuf = usb;
+        pad.manufacturer = text(usb.join("manufacturer"));
+        pad.product_name = text(usb.join("product"));
+        pad.version = text(usb.join("bcdDevice")).and_then(|release| u16::from_str_radix(&release, 16).ok()).unwrap_or(0);
+    }
+    pad
 }
 
 #[cfg(test)]
@@ -586,6 +720,8 @@ mod tests {
             manufacturer: manufacturer.map(str::to_string),
             product_name: name.map(str::to_string),
             bluetooth: false,
+            #[cfg(target_os = "linux")]
+            evdev: None,
             sdl: Sdl::Two,
         }
     }
@@ -800,5 +936,35 @@ mod tests {
         newer.version = 0x0200;
         let hid = [dualsense(), newer];
         assert!(find(SONY, 0x0CE6, 1, &hid).unwrap().uuid.starts_with("0_"));
+    }
+
+    /// Device data as the kernel's drivers give it, recorded from their
+    /// sources and SDL_GameControllerDB: this machine had no /dev/input.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pad_sdl_reads_through_evdev_is_named_from_the_kernels_word() {
+        let system = std::env::temp_dir().join(format!("omoio-sdl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&system);
+        std::fs::create_dir_all(system.join("hid/hidraw/hidraw0")).unwrap();
+        std::fs::write(system.join("idVendor"), "054c\n").unwrap();
+        std::fs::write(system.join("manufacturer"), "Sony Interactive Entertainment\n").unwrap();
+        std::fs::write(system.join("product"), "Wireless Controller\n").unwrap();
+        std::fs::write(system.join("bcdDevice"), "0100\n").unwrap();
+        let evdev = |name: &str| Evdev { bus: 3, version: 0x8111, name: name.to_string() };
+
+        let xbox = pad_at(&system.join("hid"), 0x045E, 0x028E, evdev("Microsoft X-Box 360 pad"), &|_| true);
+        let found = find(0x045E, 0x028E, 0, std::slice::from_ref(&xbox)).unwrap();
+        let crc: String = crc16(b"Microsoft X-Box 360 pad").to_le_bytes().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(found.uuid, format!("0_0300{crc}5e0400008e02000011810000"));
+        assert!(!found.by_label);
+
+        let shut = pad_at(&system.join("hid"), 0x054C, 0x0CE6, evdev("Sony DualSense"), &|_| false);
+        assert!(shut.evdev.is_some(), "no access to hidraw, so SDL reads evdev");
+        let open = pad_at(&system.join("hid"), 0x054C, 0x0CE6, evdev("Sony DualSense"), &|node| node == "hidraw0");
+        assert_eq!(open.evdev, None);
+        assert_eq!((open.version, open.product_name.as_deref()), (0x0100, Some("Wireless Controller")));
+        assert_ne!(guid(&shut), guid(&open));
+        assert_eq!(guid(&open).unwrap()[14], HIDAPI);
+        let _ = std::fs::remove_dir_all(&system);
     }
 }

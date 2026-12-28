@@ -38,7 +38,11 @@ impl Real {
     }
 
     fn with(options: serde_json::Value) -> Real {
-        let mut child = Command::new("node")
+        let mut node = Command::new("node");
+        // A group of its own, so that workerd can be ended with it.
+        #[cfg(target_os = "linux")]
+        std::os::unix::process::CommandExt::process_group(&mut node, 0);
+        let mut child = node
             .args(["test/local.mjs", &options.to_string()])
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../meet"))
             .stdin(Stdio::piped())
@@ -80,8 +84,14 @@ impl Real {
 
     /// Gone from one moment to the next, workerd and all.
     fn kill(&mut self) {
-        let done = Command::new("taskkill").args(["/T", "/F", "/PID", &self.child.id().to_string()]).output().unwrap();
-        assert!(done.status.success());
+        #[cfg(windows)]
+        {
+            let done = Command::new("taskkill").args(["/T", "/F", "/PID", &self.child.id().to_string()]).output().unwrap();
+            assert!(done.status.success());
+        }
+        // SAFETY: only numbers; the group is this child's own.
+        #[cfg(target_os = "linux")]
+        assert_eq!(unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) }, 0);
         self.child.wait().unwrap();
         std::fs::remove_dir_all(self.authority.parent().unwrap()).unwrap();
     }
@@ -343,7 +353,7 @@ fn a_code_runs_out_after_8_minutes_and_a_meeting_after_10() {
             let started = Instant::now();
             let (hosting, joining) = asked(at.server(TIMES), at.server(TIMES));
             assert_eq!(hosting.stopped().words(), "MarkerMia waited, but the time ran out.");
-            assert_eq!(joining.stopped().words(), "Your friend didn't answer in time. Ask for a new code.");
+            assert_eq!(joining.stopped().words(), "The code expired. Ask your friend for a new one.");
             let minutes = started.elapsed().as_secs_f32() / 3.0;
             assert!((9.9..10.8).contains(&minutes), "{minutes}");
         });

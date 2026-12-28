@@ -201,6 +201,9 @@ struct Now {
     trip_before: Option<i64>,
     goodbyes: u8,
     left: bool,
+    /// An internet code met behind one router: addresses in the home are as
+    /// good as the outside ones then.
+    home_too: bool,
 }
 
 /// This side's set-up.
@@ -280,6 +283,7 @@ impl Path {
             trip_before: None,
             goodbyes: 0,
             left: false,
+            home_too: false,
         };
         let shared = Arc::new(Shared {
             wire,
@@ -344,7 +348,15 @@ impl Path {
             [first, rest @ ..] if !rest.is_empty() => if rest.iter().all(|at| at == first) { Router::Keeps } else { Router::Changes },
             _ => Router::Unknown,
         };
-        let at = said(true).take(1).chain(said(false).take(1)).filter(|at| address::allowed(*at, Place::Elsewhere, &[])).collect();
+        let mut at: Vec<SocketAddr> =
+            said(true).take(1).chain(said(false).take(1)).filter(|at| address::allowed(*at, Place::Elsewhere, &[])).collect();
+        // Linux: the addresses in the home go along, for a friend behind the
+        // same router. Anyone else, Omoio on Windows too, may not send to
+        // them (`allowed`).
+        if cfg!(target_os = "linux") && !at.is_empty() {
+            let room = ADDRESSES - at.len();
+            at.extend(beside(&now.networks, shared.wire.port()).into_iter().take(room));
+        }
         Found { at, router }
     }
 
@@ -355,6 +367,10 @@ impl Path {
         now.signs = Some((side, key));
         now.reached_at = Instant::now();
         now.asked_at = None;
+        if cfg!(target_os = "linux") && self.shared.place == Place::Elsewhere {
+            let mine: Vec<SocketAddr> = now.servers.iter().filter_map(|asked| asked.said).collect();
+            now.home_too = address::same_outside(&mine, at);
+        }
         for at in at.iter().take(ADDRESSES) {
             now.know(plain(*at), self.shared.place);
         }
@@ -518,7 +534,7 @@ impl Shared {
         let mut now = self.now();
         let Some((side, key)) = now.signs else { return };
         let other = if side == Side::Host { Side::Friend } else { Side::Host };
-        if now.left || !address::allowed(from, self.place, &now.networks) {
+        if now.left || !now.may(from, self.place) {
             return;
         }
         let Some(signed) = packet::read(packet, &key, other).filter(|signed| signed.counter > now.heard_counter) else { return };
@@ -803,12 +819,16 @@ impl Now {
     }
 
     /// Where WebRTC's packets go, while there is a way and no one has left.
+    fn may(&self, at: SocketAddr, place: Place) -> bool {
+        address::allowed(at, place, &self.networks) || (self.home_too && address::allowed(at, Place::Home, &self.networks))
+    }
+
     fn way(&self) -> Option<SocketAddr> {
         self.route.filter(|_| self.up && !self.left)
     }
 
     fn know(&mut self, at: SocketAddr, place: Place) {
-        if !address::allowed(at, place, &self.networks) || self.known.iter().any(|known| known.at == at) {
+        if !self.may(at, place) || self.known.iter().any(|known| known.at == at) {
             return;
         }
         // The codes' own come first and stay, and so does the way in use. A
@@ -840,7 +860,7 @@ fn hold<T: ?Sized>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn chance<const N: usize>() -> Result<[u8; N], String> {
     let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).map_err(|_| "Windows couldn't make a random number.".to_string())?;
+    getrandom::fill(&mut bytes).map_err(|_| if cfg!(windows) { "Windows couldn't make a random number." } else { "Couldn't make a random number." }.to_string())?;
     Ok(bytes)
 }
 
@@ -864,6 +884,15 @@ fn at_home(networks: &[Net], port: u16) -> Vec<SocketAddr> {
     at
 }
 
+/// What an internet code carries of `at_home`: private IPv4 addresses on
+/// networks with a router, so none of those that programs make up.
+fn beside(networks: &[Net], port: u16) -> Vec<SocketAddr> {
+    let routed: Vec<Net> = networks.iter().filter(|net| net.gateway.is_some()).copied().collect();
+    let mut at = at_home(&routed, port);
+    at.retain(|at| matches!(at.ip(), IpAddr::V4(ip) if ip.is_private()));
+    at
+}
+
 /// Where `SERVER` is, or nothing when no one can say. Windows can't be
 /// stopped from looking, so it does it on a thread that is left alone.
 fn servers() -> Vec<SocketAddr> {
@@ -881,7 +910,12 @@ fn servers() -> Vec<SocketAddr> {
     servers
 }
 
+#[cfg(target_os = "linux")]
+#[path = "path_linux.rs"]
+mod outside;
+
 /// The socket and the adapters.
+#[cfg(windows)]
 mod outside {
     use super::{Net, Wire};
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -1135,7 +1169,10 @@ mod tests {
     fn two_ordinary_routers_let_each_other_in() {
         let two = two(port_only(false), port_only(false));
         assert!(two.host.1.router == Router::Keeps && two.friend.1.router == Router::Keeps);
-        assert!(two.host.1.at.iter().all(|at| at.ip().to_string() == "81.10.20.30"), "only the outside address goes in a code");
+        let outside: Vec<_> = two.host.1.at.iter().filter(|at| !at.ip().to_string().starts_with("192.168.")).collect();
+        assert!(outside.iter().all(|at| at.ip().to_string() == "81.10.20.30") && outside.len() == 1);
+        // Linux adds the address in the home, after the outside one.
+        assert_eq!(two.host.1.at.len(), if cfg!(target_os = "linux") { 2 } else { 1 });
         two.join();
         two.host.0.send(b"\x80sound");
         two.host.0.send_frame(vec![b"\x80one".to_vec(), b"\x80two".to_vec()], 10);
@@ -1144,6 +1181,33 @@ mod tests {
         assert_eq!(came, [b"\x80one".to_vec(), b"\x80sound".to_vec(), b"\x80two".to_vec()]);
         two.friend.0.send(b"\x80pad");
         assert_eq!(packet(&two.host.2), Some(b"\x80pad".to_vec()));
+    }
+
+    /// An internet code between two PCs behind one router, which turns
+    /// nothing round: the addresses in the home carry it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_internet_code_behind_one_router_goes_over_the_home_network() {
+        let world = World::new(LAN, 5);
+        let servers = SERVERS.map(|server| server.parse().unwrap());
+        let open = || Path::open_on(world.behind("81.10.20.30", port_only(false)), Place::Elsewhere, &servers).unwrap();
+        let two = Two { host: open(), friend: open(), world: world.clone() };
+        two.reach();
+        assert!(up(&two.host.2, TWO_SECONDS) && up(&two.friend.2, TWO_SECONDS));
+        two.friend.0.send(b"\x80pad");
+        assert_eq!(packet(&two.host.2), Some(b"\x80pad".to_vec()));
+    }
+
+    /// Behind two routers an address in the home is someone else's, and
+    /// nothing is sent to it.
+    #[test]
+    fn an_address_in_the_home_from_another_home_is_never_asked() {
+        let two = two(port_only(false), port_only(false));
+        two.world.watch();
+        two.join();
+        for pc in [0, 1] {
+            assert!(sent_to(&two.world.left(), pc).iter().all(|at| !at.ip().to_string().starts_with("192.168.")));
+        }
     }
 
     #[test]
@@ -1202,10 +1266,12 @@ mod tests {
         let mut at: Vec<SocketAddr> = bad.iter().map(|at| at.parse().unwrap()).collect();
         at.extend(&two.friend.1.at);
         two.host.0.reach(KEY, Side::Host, &at);
+        // Its address in the home is another home's here.
+        let friend: Vec<SocketAddr> = two.friend.1.at.iter().filter(|at| !at.ip().to_string().starts_with("192.168.")).copied().collect();
         std::thread::sleep(Duration::from_millis(300));
         let to = sent_to(&two.world.left(), 0);
-        assert!(two.friend.1.at.iter().all(|at| to.contains(at)));
-        assert!(to.iter().all(|at| two.friend.1.at.contains(at) || SERVERS.contains(&at.to_string().as_str())), "{}", to.len());
+        assert!(friend.iter().all(|at| to.contains(at)));
+        assert!(to.iter().all(|at| friend.contains(at) || SERVERS.contains(&at.to_string().as_str())), "{}", to.len());
     }
 
     /// C8 and C22: packets that are forged, changed, played again or sent back

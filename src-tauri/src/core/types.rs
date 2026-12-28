@@ -138,13 +138,54 @@ pub fn where_it_was(path: &std::path::Path) -> String {
 
 /// Whether the drive or share `path` is on can't be reached.
 pub fn drive_is_away(path: &std::path::Path) -> bool {
-    path.ancestors().last().is_some_and(|root| !root.exists())
+    #[cfg(windows)]
+    {
+        path.ancestors().last().is_some_and(|root| !root.exists())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // The kernel's list of what is mounted where, spaces written \040.
+        let table = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+        let mounts: Vec<std::path::PathBuf> = table
+            .lines()
+            .filter_map(|line| line.split(' ').nth(4))
+            .map(|at| at.replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\").into())
+            .collect();
+        unmounted(path, &["/media", "/run/media", "/mnt"].map(std::path::Path::new), &mounts)
+    }
+}
+
+/// Where drives are mounted on Linux, a missing path is on a drive that is
+/// out when no drive is mounted over it and what is left of the way to it is
+/// nothing: the drive's own folder is gone (the desktop removes it on eject),
+/// or it is there and empty (a line in fstab whose drive isn't plugged in).
+/// An empty folder further in is one a game was deleted from.
+/// Under /media and /run/media a folder two down or less is only ever a
+/// user's or a drive's own.
+#[cfg(target_os = "linux")]
+fn unmounted(path: &std::path::Path, bases: &[&std::path::Path], mounts: &[std::path::PathBuf]) -> bool {
+    let Some(base) = bases.iter().find(|base| path.starts_with(base)) else {
+        return false;
+    };
+    let drive_over_it = path.ancestors().any(|at| at != *base && at.starts_with(base) && mounts.iter().any(|m| m == at));
+    if drive_over_it || path.exists() {
+        return false;
+    }
+    let Some(left) = path.ancestors().find(|at| at.exists()) else {
+        return true;
+    };
+    let empty = std::fs::read_dir(left).is_ok_and(|mut held| held.next().is_none());
+    let desktops = !base.ends_with("mnt");
+    let depth = left.strip_prefix(base).map_or(0, |rest| rest.components().count());
+    let own = if desktops { 2 } else { 1 };
+    left == *base || (desktops && depth <= 1) || (empty && depth <= own)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn a_game_gone_from_a_drive_that_is_there_is_told_from_a_drive_that_is_out() {
         assert!(!drive_is_away(&std::env::temp_dir().join("no such game")));
@@ -152,6 +193,37 @@ mod tests {
         assert!(drive_is_away(&std::path::Path::new(&free.unwrap()).join("Games")));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_drive_that_is_unmounted_is_told_from_a_game_that_was_deleted() {
+        let top = std::env::temp_dir().join(format!("omoio-drives-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let (media, mnt) = (top.join("media"), top.join("mnt"));
+        for folder in [media.join("anna/Games/PS3"), mnt.join("empty"), mnt.join("kept/Games")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(media.join("anna/Games/PS3/other"), b"x").unwrap();
+        let bases = [media.as_path(), mnt.as_path()];
+        let mounted = [media.join("anna/Games")];
+        let away = |path: std::path::PathBuf| unmounted(&path, &bases, &mounted);
+        assert!(!away(media.join("anna/Games/PS3/Gone")), "deleted from a drive that is in");
+        assert!(away(media.join("anna/Stick/Gone")), "the desktop removed the drive's folder");
+        assert!(away(media.join("ben/Stick/Gone")));
+        assert!(away(mnt.join("empty/Games/Gone")), "an empty mount point");
+        assert!(away(mnt.join("never/Gone")));
+        assert!(!away(mnt.join("kept/Games/Gone")), "an ordinary folder with things in it");
+        assert!(!away(top.join("home/Gone")), "not where drives are mounted");
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_missing_game_is_placed_by_its_name_only() {
+        let path = std::path::Path::new("/mnt/games/PS3/Skylanders Giants");
+        assert_eq!(where_it_was(path), "\"Skylanders Giants\"");
+    }
+
+    #[cfg(windows)]
     #[test]
     fn a_missing_game_is_placed_by_its_drive_and_name_only() {
         let path = std::path::Path::new(r"E:\Games\PS3\Skylanders Giants");

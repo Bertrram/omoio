@@ -343,6 +343,10 @@ export function firstStart(): Promise<string | null> {
   return inWords("first_start");
 }
 
+export function gameFillsScreen(): Promise<boolean> {
+  return invoke("game_fills_screen");
+}
+
 export function setGameFullscreen(fullscreen: boolean): Promise<void> {
   return invoke("set_game_fullscreen", { fullscreen });
 }
@@ -2874,6 +2878,10 @@ export function coopCard(open: boolean): Promise<void> {
 /// Sends the friend away.
 export function coopRemove(): Promise<void> {
   return invoke("coop_remove");
+}
+
+export function coopSystem(): Promise<string> {
+  return invoke("coop_system");
 }
 
 export function driverState(): Promise<Driver> {

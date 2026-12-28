@@ -26,9 +26,10 @@
 
 use super::portal_ipc::{self, Failed, Server, Slot};
 use crate::backends::qt::{
-    self, all_windows, arrives, class, gone, hide, key, name, open_menus, out_of_sight, process_of, showing, soon,
+    self, all_windows, arrives, class, gone, hide, key, name, open_menus, out_of_sight, showing, soon,
     title, value, visible, Automation as Qt, WAIT,
 };
+use crate::backends::qt::process_of;
 use crate::backends::Listed;
 use crate::core::figures::{self, Character};
 use std::path::Path;
@@ -36,19 +37,34 @@ use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 #[cfg(test)]
 use std::time::Instant;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_ESCAPE,
     VK_LMENU, VK_RETURN,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW, SetForegroundWindow, WM_CLOSE};
+#[cfg(target_os = "linux")]
+use crate::win_types::{HWND, LPARAM, WPARAM, GetForegroundWindow, PostMessageW, WM_CLOSE};
+#[cfg(target_os = "linux")]
+use crate::backends::qt::{IUIAutomationElement};
+#[cfg(target_os = "linux")]
+use crate::keys::{VK_ESCAPE, VK_RETURN};
 
 /// How many figures RPCS3's portal window holds (`UI_SKY_NUM`).
 pub const SLOTS: usize = 8;
 
 /// What Qt's Windows platform is told, so RPCS3 opens Qt's own file windows.
+#[cfg(windows)]
 pub const QT_PLATFORM: &str = "windows:dialogs=none";
+/// Qt's X11 platform. Its file windows are Qt's own as long as no platform
+/// theme asks the desktop for one, which Omoio sees to as it starts (lib.rs).
+#[cfg(target_os = "linux")]
+pub const QT_PLATFORM: &str = "xcb";
 
 /// The start of RPCS3's main window title, which goes on with the version.
 pub const MAIN_TITLE: &str = "RPCS3 ";
@@ -298,17 +314,23 @@ pub fn give_back_to_game(pid: u32) {
     let Some(game) = game.filter(|&game| game != front) else {
         return;
     };
+    #[cfg(target_os = "linux")]
+    crate::x11::request_activation(game.id(), front.id());
+    #[cfg(windows)]
     if unsafe { SetForegroundWindow(game) }.as_bool() {
         return;
     }
-    let alt = |flags| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_LMENU, dwFlags: flags, ..Default::default() } },
-    };
-    let presses = [alt(KEYBD_EVENT_FLAGS(0)), alt(KEYEVENTF_KEYUP)];
-    unsafe {
-        SendInput(&presses, std::mem::size_of::<INPUT>() as i32);
-        let _ = SetForegroundWindow(game);
+    #[cfg(windows)]
+    {
+        let alt = |flags| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_LMENU, dwFlags: flags, ..Default::default() } },
+        };
+        let presses = [alt(KEYBD_EVENT_FLAGS(0)), alt(KEYEVENTF_KEYUP)];
+        unsafe {
+            SendInput(&presses, std::mem::size_of::<INPUT>() as i32);
+            let _ = SetForegroundWindow(game);
+        }
     }
 }
 

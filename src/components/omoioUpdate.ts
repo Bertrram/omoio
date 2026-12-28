@@ -4,6 +4,7 @@ import { getSettings, noteUpdate, playingGame, restartBlocked, updateMissed, upd
 import { said, saidIfKnown, t } from "../language";
 import { isStarting } from "../starts";
 import { store } from "../state";
+import { linux } from "../system";
 
 /// Omoio's own updates. GitHub is asked a little after the library loads and
 /// every few hours while Omoio stays open, unless Settings says not to. A newer release is downloaded in
@@ -210,6 +211,8 @@ function renderPrompt(): HTMLElement {
 /// library has loaded. A failed check is only logged: being offline is not
 /// something to tell anyone about.
 export function startUpdateChecks(): void {
+  // Omoio on Linux is updated by installing a newer package.
+  if (linux) return;
   document.body.appendChild(renderPrompt());
   void askMissed();
   // Read each time, so switching it off counts from the next look. Settings

@@ -29,6 +29,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[cfg(target_os = "linux")]
+use crate::keys::{VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB};
+#[cfg(target_os = "linux")]
+use crate::win_types::{GetAsyncKeyState, HwndExt};
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB,
 };
@@ -708,15 +713,32 @@ fn mark_older(found: &mut [VillainState], written: impl Fn(&str) -> Option<std::
     found.sort_by_key(|state| state.trap.as_ref().is_some_and(|trap| trap.older));
 }
 
-/// `figure` as a path, when it is a figure file in the figures folder.
-pub(crate) fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, String> {
-    let dir = folder(app)?;
+/// Largest figure file Omoio accepts for loading or backup on Linux (dumps
+/// are 1 KiB).
+#[cfg(target_os = "linux")]
+const MAX_FIGURE_BYTES: u64 = 64 * 1024;
+
+/// `figure` as a path, when it is a figure file inside `dir`. On Linux it has
+/// to be a regular file of a figure's size, with no line break in its name.
+fn saved_in<'a>(dir: &Path, figure: &'a str) -> Result<&'a Path, String> {
     let path = Path::new(figure);
     let in_folder = path.parent().is_some_and(|parent| parent == dir);
-    if !in_folder || !is_figure(path) || !path.is_file() {
+    #[cfg(windows)]
+    let regular = path.is_file();
+    #[cfg(target_os = "linux")]
+    let regular = !figure.contains(['\r', '\n'])
+        && std::fs::symlink_metadata(path)
+            .is_ok_and(|meta| meta.file_type().is_file() && meta.len() <= MAX_FIGURE_BYTES);
+    if !in_folder || !regular || !is_figure(path) {
         return Err("That isn't one of your saved figures.".to_string());
     }
     Ok(path)
+}
+
+/// `figure` as a path, when it is a figure file in the figures folder.
+pub(crate) fn saved<'a>(app: &AppHandle, figure: &'a str) -> Result<&'a Path, String> {
+    let dir = folder(app)?;
+    saved_in(&dir, figure)
 }
 
 /// Moves one of the user's saved figures to the Recycle Bin, and forgets
@@ -763,6 +785,7 @@ pub(crate) fn copy_kept(figure: &Path, backups: &Path) -> bool {
     back_up_into(figure, backups, now).is_ok() && newest().is_some_and(|held| std::fs::read(figure).is_ok_and(|bytes| bytes == held))
 }
 
+#[cfg(windows)]
 /// Moves a file to the Recycle Bin as Explorer's Delete does, without
 /// asking or showing anything: Windows' own file operation, with undo
 /// allowed.
@@ -786,6 +809,19 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Moves a file to the Trash.
+#[cfg(target_os = "linux")]
+pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
+    let failed = trash::delete(path).err();
+    if let Some(e) = &failed {
+        crate::omoio_log::line(&format!("couldn't move a file to the Trash: {e}"));
+    }
+    if failed.is_some() || path.exists() {
+        return Err("Couldn't move that figure to the Trash.".to_string());
+    }
+    Ok(())
+}
+
 /// Copies figure files the user picked into the figures folder (`add_one`).
 /// One added before and played since isn't copied in again as it was. A figure Omoio lent for a duel is turned away, and nothing is added then.
 /// Returns how many were added.
@@ -805,6 +841,15 @@ pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
 /// beside it, and without it only another figure does. `false` when it is there
 /// already.
 pub(crate) fn add_one(data: &Path, figure: &Path, other_levels: bool) -> Result<bool, String> {
+    // One `saved_in` would turn away could be neither put on nor deleted once
+    // it was in the folder.
+    #[cfg(target_os = "linux")]
+    let unusable = figure.file_name().is_some_and(|name| name.to_string_lossy().contains(['\r', '\n']))
+        || std::fs::metadata(figure).is_ok_and(|meta| meta.len() > MAX_FIGURE_BYTES);
+    #[cfg(target_os = "linux")]
+    if unusable {
+        return Ok(false);
+    }
     let toy = crate::toy_menu::toy_of_file(figure).and_then(|toy| Some((toy, toy.folder()?)));
     let figures = data.join("figures");
     let into = toy.map_or_else(|| figures.clone(), |(_, folder)| figures.join(folder));
@@ -1012,11 +1057,20 @@ pub(crate) const IN_USE: i32 = 32;
 /// fails and nothing is written, whatever the menu believes is on.
 fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Result<(), String> {
     use std::io::{Read, Seek, Write};
+    #[cfg(windows)]
     use std::os::windows::fs::OpenOptionsExt;
     let failed = |_| "Couldn't put that copy back. The figure is as it was.".to_string();
     let (Some(name), Some(extension)) = (figure.file_name(), figure.extension()) else {
         return Err("That isn't one of your saved figures.".to_string());
     };
+    // Linux opens a file another program has open, so it is asked first.
+    #[cfg(target_os = "linux")]
+    if crate::core::files::open_elsewhere(figure).map_err(failed)? {
+        return Err("That figure is on the portal. Take it off first, then put the copy back.".to_string());
+    }
+    #[cfg(target_os = "linux")]
+    let mut file = std::fs::OpenOptions::new().read(true).write(true).open(figure).map_err(failed)?;
+    #[cfg(windows)]
     let mut file = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(figure).map_err(|e| {
         if e.raw_os_error() == Some(IN_USE) {
             "That figure is on the portal. Take it off first, then put the copy back.".to_string()
@@ -1400,6 +1454,16 @@ pub fn close_card(app: &AppHandle) {
 /// (`WindowBuilder`'s position, platform_impl/windows/window.rs, `init`, tao
 /// 0.35.3).
 fn cover_screen(app: &AppHandle, menu: &WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if let Some((game, _)) = app.state::<Session>().shown().filter(|(game, _)| crate::x11::is_fullscreen(*game)) {
+        if let Some(monitor) = crate::x11::monitor_of(game) {
+            let area = monitor.area;
+            menu.set_position(tauri::PhysicalPosition::new(area.left, area.top)).map_err(|e| e.to_string())?;
+            return menu
+                .set_size(tauri::PhysicalSize::new((area.right - area.left) as u32, (area.bottom - area.top) as u32))
+                .map_err(|e| e.to_string());
+        }
+    }
     let main = app.get_webview_window("main").ok_or("Omoio's window isn't there.")?;
     let monitor = main
         .current_monitor()
@@ -1408,6 +1472,41 @@ fn cover_screen(app: &AppHandle, menu: &WebviewWindow) -> Result<(), String> {
     // Moved first: arriving on a screen of another scale changes its size.
     menu.set_position(*monitor.position()).map_err(|e| e.to_string())?;
     menu.set_size(*monitor.size()).map_err(|e| e.to_string())
+}
+
+/// Whether the menu was last shown and not closed since, for `watch`, which
+/// looks too often to ask the main thread each time (`showing`).
+#[cfg(target_os = "linux")]
+static MENU_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn menu_up(up: bool) {
+    #[cfg(target_os = "linux")]
+    MENU_UP.store(up, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(windows)]
+    let _ = up;
+}
+
+/// The game takes the pad for as long as its window has the front, so while
+/// the menu is up it never keeps it: whatever left it there, a window of the
+/// emulator's that closed or a desktop that turned the menu's own request
+/// down, the menu is given the front at once.
+#[cfg(target_os = "linux")]
+fn keep_front_from_game(app: &AppHandle, front: isize, told: &mut bool) {
+    let session = app.state::<Session>();
+    if !MENU_UP.load(std::sync::atomic::Ordering::Relaxed) || session.window() != Some(front) || !showing(app) {
+        return;
+    }
+    let Some(menu) = app.get_webview_window(LABEL).and_then(|window| window.hwnd().ok()) else {
+        return;
+    };
+    let taken = crate::backends::rpcs3::overlay::bring_to_front(menu.0 as isize, front);
+    if !std::mem::replace(told, true) {
+        session.note(if taken {
+            "the game had the front with a menu over it, and the menu was given it"
+        } else {
+            "the game kept the front with a menu over it"
+        });
+    }
 }
 
 /// Shows the menu over the whole screen Omoio is on, with the page of the
@@ -1471,12 +1570,13 @@ fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
         let _ = window.set_content_protected(hidden_from_capture(app));
         cover_screen(app, &window)?;
         window.show().map_err(|e| e.to_string())?;
+        menu_up(true);
         let _ = window.set_focus();
         tell(app, true);
         crate::session::quiet_game(app);
         return Ok(());
     }
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from(wanted.file())))
+    let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from(wanted.file())))
         .title(wanted.title())
         .decorations(false)
         .transparent(true)
@@ -1486,13 +1586,22 @@ fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
         .resizable(false)
         .content_protected(hidden_from_capture(app))
         .focused(true)
-        .visible(false)
-        .build()
+        .visible(false);
+    // X11 draws nothing see-through without a compositing manager.
+    #[cfg(target_os = "linux")]
+    let builder = if crate::x11::composited() {
+        builder
+    } else {
+        let (red, green, blue) = crate::x11::OPAQUE;
+        builder.transparent(false).background_color(tauri::window::Color(red, green, blue, 255))
+    };
+    let window = builder.build()
         .map_err(|e| e.to_string())?;
     cover_screen(app, &window)?;
     window.show().map_err(|e| e.to_string())?;
     let _ = window.set_focus();
     *BUILT_FOR.lock().unwrap() = Some(wanted);
+    menu_up(true);
     crate::session::quiet_game(app);
     Ok(())
 }
@@ -1522,12 +1631,14 @@ pub fn close(app: &AppHandle) {
         // window in front lets Windows choose who gets the front next, and
         // in Big Picture Omoio may then be refused it
         // (session::give_game_front).
+        menu_up(false);
         app.state::<Session>().focus_game();
         let _ = window.hide();
         tell(app, false);
         if !crate::backends::cemu::portal::making() {
             crate::session::quiet_game(app);
         }
+        #[cfg(windows)]
         crate::session::give_game_front(app);
     }
 }
@@ -1842,6 +1953,8 @@ pub fn watch(app: AppHandle, pid: u32) {
         // a second.
         let mut told = String::new();
         let mut told_waiting = false;
+        #[cfg(target_os = "linux")]
+        let mut told_front = false;
         // Windows keeps its note of a press until asked, so one from before
         // the game started is cleared rather than taken for a press now.
         let mut keys = MenuKeys::default();
@@ -1912,6 +2025,8 @@ pub fn watch(app: AppHandle, pid: u32) {
             // over Omoio or the game, never over a program the player went
             // to. It closes the menu from anywhere.
             let window = overlay::front();
+            #[cfg(target_os = "linux")]
+            keep_front_from_game(&app, window, &mut told_front);
             let front = match overlay::process_of(window) {
                 _ if window == 0 => Front::Nobody,
                 owner if owner == pid || owner == std::process::id() => Front::Ours,
@@ -1977,6 +2092,7 @@ mod tests {
     use super::Front::{Nobody, Other, Ours};
     use super::*;
 
+    #[cfg(windows)]
     /// As Dolphin has a figure on the portal: nobody else opens its file.
     #[test]
     fn a_figure_held_by_the_game_is_read_from_its_newest_copy() {
@@ -2003,6 +2119,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_trap_on_dolphins_portal_shows_what_it_held_when_it_went_on() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -2274,6 +2391,7 @@ mod tests {
         figure
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_file_put_under_a_made_figures_name_is_what_it_says_it_is() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -2576,6 +2694,38 @@ mod tests {
         // A figure that isn't there anymore is left to the emulator to report.
         assert!(back_up_into(&root.join("Gone.sky"), &backups, 10).is_err());
         assert!(!backups.join("Gone.sky").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn saved_in_refuses_outside_symlinks_oversized_and_newlines() {
+        let root = scratch("saved-in");
+        let dir = root.join("figures");
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("Spyro.sky");
+        std::fs::write(&good, played(1)).unwrap();
+        assert_eq!(saved_in(&dir, good.to_str().unwrap()), Ok(good.as_path()));
+
+        let outside = root.join("other.sky");
+        std::fs::write(&outside, played(2)).unwrap();
+        assert!(saved_in(&dir, outside.to_str().unwrap()).is_err());
+
+        let big = dir.join("Huge.sky");
+        std::fs::write(&big, vec![0u8; MAX_FIGURE_BYTES as usize + 1]).unwrap();
+        assert!(saved_in(&dir, big.to_str().unwrap()).is_err());
+
+        let lf = dir.join("Bad\nName.sky");
+        #[cfg(unix)]
+        std::fs::write(&lf, played(3)).unwrap();
+        assert!(saved_in(&dir, lf.to_str().unwrap()).is_err());
+
+        #[cfg(unix)]
+        {
+            let link = dir.join("Link.sky");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            assert!(saved_in(&dir, link.to_str().unwrap()).is_err());
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

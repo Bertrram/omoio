@@ -437,7 +437,10 @@ mod tests {
         put(&packs, &["Game/Mine/rules.txt", "Other/rules.txt", "Third/content/swapped.pak"]);
         std::fs::write(packs.join("Game/Mine/rules.txt"), "the player's").unwrap();
         put(&packs, &["Deep/Mine/rules.txt"]);
-        update(&data, "v2", &["game/mine/rules.txt", "game/mine/more.asm", "Other/A/rules.txt", "Third/rules.txt", "Deep/rules.txt"]).unwrap();
+        // Windows takes "game/mine" for the player's "Game/Mine", Linux's
+        // Cemu reads them as two folders.
+        let (same, also) = if cfg!(windows) { ("game/mine/rules.txt", "game/mine/more.asm") } else { ("Game/Mine/rules.txt", "Game/Mine/more.asm") };
+        update(&data, "v2", &[same, also, "Other/A/rules.txt", "Third/rules.txt", "Deep/rules.txt"]).unwrap();
         assert_eq!(std::fs::read_to_string(packs.join("Game/Mine/rules.txt")).unwrap(), "the player's");
         assert_eq!(
             held(&data),
@@ -496,6 +499,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_file_something_has_open_leaves_the_old_packs_as_they_were() {
         let data = scratch("open");
@@ -519,8 +523,13 @@ mod tests {
         put(&elsewhere, &["rules.txt", "content/big.pak"]);
         let link = downloaded(&data).join("Game").join("Linked");
         // A junction, which needs no rights to make.
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&elsewhere).output().unwrap();
-        assert!(made.status.success());
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&elsewhere).output().unwrap();
+            assert!(made.status.success());
+        }
+        #[cfg(target_os = "linux")]
+        std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
         update(&data, "v2", &["Game/FPS/rules.txt"]).unwrap();
         assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
         assert!(link.join("content/big.pak").is_file() && elsewhere.join("content/big.pak").is_file());

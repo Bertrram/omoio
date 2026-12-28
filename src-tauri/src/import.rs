@@ -114,11 +114,11 @@ fn sfo_path(root: &Path) -> Option<PathBuf> {
     if root.file_name().is_some_and(|name| name.eq_ignore_ascii_case("sce_sys")) {
         return None;
     }
-    let disc = root.join("PS3_GAME").join("PARAM.SFO");
+    let disc = crate::core::files::any_case(root, "PS3_GAME/PARAM.SFO");
     if disc.is_file() {
         return Some(disc);
     }
-    let hdd = root.join("PARAM.SFO");
+    let hdd = crate::core::files::any_case(root, "PARAM.SFO");
     if hdd.is_file() {
         return Some(hdd);
     }
@@ -128,10 +128,7 @@ fn sfo_path(root: &Path) -> Option<PathBuf> {
 /// The tile art shipped inside the dump itself. Using it costs nothing and
 /// needs no metadata service, which is why it is the default before one exists.
 fn icon_path(root: &Path) -> Option<PathBuf> {
-    let candidates = [
-        root.join("PS3_GAME").join("ICON0.PNG"),
-        root.join("ICON0.PNG"),
-    ];
+    let candidates = [crate::core::files::any_case(root, "PS3_GAME/ICON0.PNG"), crate::core::files::any_case(root, "ICON0.PNG")];
     candidates.into_iter().find(|p| p.is_file())
 }
 
@@ -231,12 +228,18 @@ pub fn recognises(picked: &Path) -> bool {
 /// Omoio manages (`rpcs3::install_dir`), not in another the player has.
 fn disc_problem(root: &Path) -> Option<Error> {
     let names: Vec<String> = root.iter().map(|part| part.to_string_lossy().to_ascii_lowercase()).collect();
-    if names.windows(4).any(|parts| parts == ["omoio", "rpcs3", "dev_hdd0", "game"]) {
+    // On Linux its data is in `rpcs3` inside Omoio's folder for it.
+    let ours: &[&str] = if cfg!(windows) {
+        &["omoio", "rpcs3", "dev_hdd0", "game"]
+    } else {
+        &["omoio", "rpcs3", "rpcs3", "dev_hdd0", "game"]
+    };
+    if names.windows(ours.len()).any(|parts| parts.iter().map(String::as_str).eq(ours.iter().copied())) {
         return None;
     }
     let has_disc_file =
-        |folder: &Path| crate::backends::first_bytes(&folder.join("PS3_DISC.SFB"), 4).is_some_and(|start| start == b".SFB");
-    if root.join("PS3_GAME").join("PARAM.SFO").is_file() {
+        |folder: &Path| crate::backends::first_bytes(&crate::core::files::any_case(folder, "PS3_DISC.SFB"), 4).is_some_and(|start| start == b".SFB");
+    if crate::core::files::any_case(root, "PS3_GAME/PARAM.SFO").is_file() {
         return (!has_disc_file(root)).then_some(Error::NoDiscFile);
     }
     let one_of_several = names.last().is_some_and(|name| is_one_of_several(name));
@@ -280,8 +283,8 @@ pub fn identify(picked: &Path) -> Result<Game, Error> {
     if root.file_name().is_some_and(|name| name.eq_ignore_ascii_case("PS3_GAME")) {
         return Err(Error::InsideTheGame);
     }
-    let disc = root.join("PS3_GAME");
-    if sfo_file.starts_with(&disc) && !disc.join("USRDIR").join("EBOOT.BIN").is_file() {
+    let disc = crate::core::files::any_case(&root, "PS3_GAME");
+    if sfo_file.starts_with(&disc) && !crate::core::files::any_case(&disc, "USRDIR/EBOOT.BIN").is_file() {
         return Err(Error::NoProgram);
     }
 
@@ -602,8 +605,13 @@ pub(crate) mod tests {
 
         // RPCS3's own folder, which it starts without the disc's file, and
         // that of another RPCS3, which it doesn't.
-        disc("Omoio/rpcs3/dev_hdd0/game/BCES00141");
-        assert_eq!(said("Omoio/rpcs3/dev_hdd0/game/BCES00141"), whole());
+        let own = if cfg!(windows) {
+            "Omoio/rpcs3/dev_hdd0/game/BCES00141"
+        } else {
+            "Omoio/rpcs3/rpcs3/dev_hdd0/game/BCES00141"
+        };
+        disc(own);
+        assert_eq!(said(own), whole());
         disc("RPCS3/dev_hdd0/game/BCES00141");
         assert_eq!(said("RPCS3/dev_hdd0/game/BCES00141"), Err(Error::InsideTheGame));
     }
@@ -1138,6 +1146,7 @@ mod scan_tests {
         assert_eq!(scan(&bin).len(), 1, "picked itself, it is what the player asked for");
     }
 
+    #[cfg(windows)]
     #[test]
     fn games_on_a_network_drive_keep_the_path_they_were_picked_by() {
         let walked = Path::new(r"\\?\UNC\nas\games");

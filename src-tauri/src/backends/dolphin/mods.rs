@@ -420,7 +420,7 @@ fn list_path(user: &Path, game_id: &str) -> PathBuf {
 /// installed.
 pub fn load(app: &AppHandle, game_id: &str) -> Result<Found, String> {
     let user = super::install::user_dir(app)?;
-    let own = super::install::install_dir(app)?.join("Sys").join("Load").join("GraphicMods");
+    let own = super::install::sys_dir(&super::install::install_dir(app)?).join("Load").join("GraphicMods");
     Ok(Found {
         game_id: game_id.to_string(),
         places: vec![

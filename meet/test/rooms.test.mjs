@@ -319,8 +319,25 @@ test("a player whose time ran out between two requests hears so", async () => {
     assert.equal(s.rooms.rooms.size, 1);
     assert.equal(s.send(make(s.host)).said, said);
     assert.ok(s.isEmpty());
-    assert.equal(s.send(c.wait(s.host, 0)).said, c.ended(1));
+    assert.equal(s.send(c.wait(s.host, 0)).said, c.ended(5));
   }
+});
+
+test("a friend between polls hears why the timer ended the meeting", async () => {
+  const between = meeting(3);
+  pass(between, 10 * MINUTE - 30 * SECOND, [between.host, 2], [between.friend, 1]);
+  const poll = between.send(c.wait(between.friend, 1));
+  between.clock.move(10 * SECOND);
+  const held = between.send(c.wait(between.host, 2));
+  between.clock.move(20 * SECOND);
+  await settle();
+  assert.ok(between.isEmpty());
+  assert.equal(poll.said, c.NOTHING_YET);
+  assert.equal(held.said, c.ended(5));
+  assert.equal(between.send(c.wait(between.friend, 1)).said, c.ended(5));
+  assert.equal(between.send(c.join(c.newTicket(), between.room)).said, c.ended(1));
+  between.clock.move(30 * SECOND);
+  assert.equal(between.send(c.wait(between.friend, 1)).said, c.ended(1));
 });
 
 test("nobody can join after 8 minutes, even before the timer comes round", () => {

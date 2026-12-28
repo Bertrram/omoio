@@ -9,7 +9,8 @@ pub fn copies(exe: &Path) -> (System, Vec<Pid>) {
     system.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
-        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+        // Linux lists a program's threads as processes too, unless told not to.
+        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet).without_tasks(),
     );
     // Compared with every link followed: Windows reports a running program
     // by the path it found it at, and a folder on the way may be a link, as
@@ -18,9 +19,13 @@ pub fn copies(exe: &Path) -> (System, Vec<Pid>) {
     // learn its version, and RPCS3 0.0.43-20351 met it with "Another instance
     // of RPCS3 is running", which held the portal menu up).
     let wanted = std::fs::canonicalize(exe).ok();
+    // Windows finds a name whatever its case, Linux only as it is spelled.
+    let alike = |a: &std::ffi::OsStr, b: &std::ffi::OsStr| {
+        if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b }
+    };
     let same = |own: &Path| {
-        own.as_os_str().eq_ignore_ascii_case(exe.as_os_str())
-            || (own.file_name().zip(exe.file_name()).is_some_and(|(own, exe)| own.eq_ignore_ascii_case(exe))
+        alike(own.as_os_str(), exe.as_os_str())
+            || (own.file_name().zip(exe.file_name()).is_some_and(|(own, exe)| alike(own, exe))
                 && wanted.is_some()
                 && std::fs::canonicalize(own).ok() == wanted)
     };
@@ -86,6 +91,7 @@ pub fn end_all(exe: &Path, close: &dyn Fn(u32) -> bool) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn a_copy_left_open_is_told_from_the_known_one_and_ended() {
         use std::os::windows::process::CommandExt;
@@ -120,6 +126,7 @@ mod tests {
 
     /// Windows' own ping, copied under a name of its own and started through
     /// a link to its folder, as an emulator is where Omoio's folder is one.
+    #[cfg(windows)]
     #[test]
     fn a_program_started_through_a_link_is_known_for_ours() {
         use std::os::windows::process::CommandExt;
@@ -149,6 +156,71 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         let _ = std::fs::remove_dir(&link);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(found);
+    }
+
+    /// A folder with `sleep` copied under `name` in a folder inside it. A
+    /// copy is running as soon as `spawn` returns.
+    #[cfg(target_os = "linux")]
+    fn sleeper(folder: &str, name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("{folder}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("real")).unwrap();
+        let exe = dir.join("real").join(name);
+        std::fs::copy("/usr/bin/sleep", &exe).unwrap();
+        (dir, exe)
+    }
+
+    /// A program just copied can be busy for a moment, while a process another
+    /// test forked meanwhile still holds it open.
+    #[cfg(target_os = "linux")]
+    fn start(exe: &Path) -> std::process::Child {
+        for _ in 0..100 {
+            match std::process::Command::new(exe).arg("60").spawn() {
+                Err(why) if why.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+                started => return started.unwrap(),
+            }
+        }
+        panic!("{} stays busy", exe.display());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_copy_left_open_is_told_from_the_known_one_and_ended_on_linux() {
+        let (dir, exe) = sleeper("omoio-left-open", "omoio-left");
+        assert!(!left_open(&exe, None, 0));
+        assert!(end_all(&exe, &|_| panic!("nobody to ask")));
+        let mut game = start(&exe);
+        let found = [left_open(&exe, None, 0), left_open(&exe, Some(game.id()), 0), left_open(&exe, None, 3600)];
+        let asked = std::cell::Cell::new(0);
+        // Collected as it ends, as Omoio's own emulators are.
+        let ended = std::thread::scope(|threads| {
+            let waited = threads.spawn(|| game.wait());
+            let gone = end_all(&exe, &|pid| {
+                asked.set(pid);
+                false
+            });
+            gone && waited.join().unwrap().is_ok()
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found, [true, false, false]);
+        assert_eq!(asked.get(), game.id());
+        assert!(ended);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_started_through_a_symlink_is_known_for_ours() {
+        let (dir, real) = sleeper("omoio-copies", "omoio-sleep");
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        let exe = dir.join("link").join("omoio-sleep");
+        assert!(!running(&exe));
+        let mut child = start(&exe);
+        let found = running(&exe) && running(&real) && !running(&dir.join("real").join("OMOIO-SLEEP"));
+        child.kill().unwrap();
+        child.wait().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(found);
     }
