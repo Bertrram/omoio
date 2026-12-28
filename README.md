@@ -17,9 +17,9 @@ the portal for you, so you don't need the toys or the portal.
 
 Downloaded more than 20,000 times by 27 December 2026, updates included.
 
-| [![Watch the Omoio trailer on YouTube](design/screenshots/readme/trailer.webp)](https://youtu.be/UqSZeP9NxYU) | [![Watch the setup guide on YouTube](design/screenshots/readme/guide.webp)](https://youtu.be/hGOlxon-QVM) |
+| [![Watch the Omoio trailer on YouTube](design/screenshots/readme/trailer.webp)](https://youtu.be/RJhVOgFhqJk) | [![Watch the setup guide on YouTube](design/screenshots/readme/guide.webp)](https://youtu.be/hGOlxon-QVM) |
 |---|---|
-| **[The trailer](https://youtu.be/UqSZeP9NxYU)**<br>What Omoio does, in a minute. | **[The setup guide](https://youtu.be/hGOlxon-QVM)**<br>Every step from download to Play, in 4 minutes. |
+| **[The trailer](https://youtu.be/RJhVOgFhqJk)**<br>What Omoio does, in a minute. | **[The setup guide](https://youtu.be/hGOlxon-QVM)**<br>Every step from download to Play, in 4 minutes. |
 
 **On this page:** [What you get](#what-you-get) · [Consoles](#consoles) · [Install](#install) · [Play with a friend](#play-with-a-friend-beta) · [Skylanders](#skylanders) · [Disney Infinity and LEGO Dimensions](#disney-infinity-and-lego-dimensions) · [Q&A](#qa) · [The plan](#the-plan) · [Build](#build)
 
