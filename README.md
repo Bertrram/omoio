@@ -25,7 +25,7 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
 
 ## What you get
 
-| ![The portal menu over SWAP Force, with Blast Zone and Boom Jet on the portal](design/screenshots/readme/portal.webp) | ![The Skylanders page, with Horn Blast Whirlwind's level, gold and time played](design/screenshots/readme/figures.webp) |
+| ![The portal menu in SWAP Force, with Fire Kraken's top and Boom Jet's bottom on the portal](design/screenshots/readme/portal.webp) | ![The Skylanders page, with Horn Blast Whirlwind's level, gold and time played](design/screenshots/readme/figures.webp) |
 |---|---|
 | **A portal menu for Skylanders**<br>Pick any figure with your controller and it goes on the portal. You can mix swappers, too. | **How far each Skylander has come**<br>Level, gold, time played and upgrades, read from the file your game wrote. |
 
