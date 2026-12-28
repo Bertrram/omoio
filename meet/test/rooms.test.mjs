@@ -319,8 +319,25 @@ test("a player whose time ran out between two requests hears so", async () => {
     assert.equal(s.rooms.rooms.size, 1);
     assert.equal(s.send(make(s.host)).said, said);
     assert.ok(s.isEmpty());
-    assert.equal(s.send(c.wait(s.host, 0)).said, c.ended(1));
   }
+});
+
+test("both hear that the time ran out when the timer came round first, for 30 seconds", async () => {
+  const s = meeting(3);
+  pass(s, 10 * MINUTE - 20 * SECOND, [s.host, 2], [s.friend, 1]);
+  s.clock.move(20 * SECOND - 1);
+  assert.equal(s.rooms.rooms.size, 1);
+  s.clock.move(1 + 5 * SECOND);
+  await settle();
+  // Neither has a request in, so nobody has been told yet.
+  assert.ok(s.isEmpty());
+  assert.equal(s.send(c.wait(s.friend, 1)).said, c.ended(5));
+  assert.equal(s.send(c.wait(s.host, 2)).said, c.ended(5));
+  assert.equal(s.send(c.end(s.host, 4)).said, c.TAKEN);
+  assert.equal(s.send(c.join(c.newTicket(), s.room)).said, c.ended(1));
+  s.clock.move(35 * SECOND);
+  assert.equal(s.rooms.late.size, 0);
+  assert.equal(s.send(c.wait(s.friend, 1)).said, c.ended(1));
 });
 
 test("nobody can join after 8 minutes, even before the timer comes round", () => {
@@ -541,5 +558,6 @@ test("300,000 requests in any order: nothing breaks and nothing is left behind",
   s.clock.move(10 * MINUTE + 5 * SECOND);
   assert.ok(s.isEmpty());
   assert.equal(s.rooms.counts.size, 0);
+  assert.equal(s.rooms.late.size, 0);
   assert.equal(s.clock.timers.size, 0);
 });
