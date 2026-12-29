@@ -987,7 +987,6 @@ function wordsOf(entry: Entry): (string | null | undefined)[] {
   const moves = entry.swap?.bottom.movement;
   return [
     entry.name,
-    entry.offer?.box_name,
     entry.element && ELEMENT_NAMES.get(entry.element),
     entry.kind && KIND_NAMES[entry.kind],
     kind && CLASSES[kind].words,

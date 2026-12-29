@@ -2011,8 +2011,6 @@ export interface Offer extends Character {
   edition: Edition | null;
   /// A special edition that looks like the ordinary figure in the game.
   same_look: boolean;
-  /// The name on a trap's box, which Dolphin's list calls something else.
-  box_name: string | null;
 }
 
 /// The special editions: made for a day of the year, Legendary, with a look
