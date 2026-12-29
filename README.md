@@ -251,7 +251,7 @@ better than the others.
 | Game | Play this one | The others |
 |---|---|---|
 | Spyro's Adventure | **Wii.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. |
-| Giants | **PS3.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. From 0.6.1, Omoio turns on two patches of its own against one cause, on the European and the American disc. We haven't tested the American one. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
+| Giants | **PS3.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. Omoio turns on two patches of its own against one cause, on the European disc and, from 0.6.1, on the American one too. We haven't tested the American one. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
 | SWAP Force | **Wii U.** Played with the portal menu, and as both host and friend, and in duels, on one PC. | PS3: played with the portal menu too. Wii: has the menu, not tested. |
 | Trap Team | **Wii U.** Played with the portal menu and its villains. Player 2 has to join with a button. [How](https://omoio.app/skylanders#trap-team). | PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: has the menu, not tested. |
 | SuperChargers | **Wii U.** Played with the portal menu. Rated Perfect in Cemu. | PS3: has the menu, not tested. Wii: a different game, SuperChargers Racing, which has the menu, not tested. |
@@ -877,9 +877,9 @@ date.
 
 - Playing with a friend, which is in beta
 - A Linux version
-- Giants on PS3, where some players get stuck. From 0.6.1, the European and the American
-  disc get the same two patches against one cause. We haven't tested the American one,
-  and some players may still get stuck
+- Giants on PS3, where some players get stuck. Omoio turns on two patches
+  against one cause, on the European disc and, from 0.6.1, on the American one too. We
+  haven't tested the American one, and some players may still get stuck
 
 **Next**
 

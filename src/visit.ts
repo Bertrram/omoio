@@ -112,16 +112,20 @@ function told(message: ToPage) {
       if (card) closeCard();
       else if (!visit.ended) openCard();
       break;
-    case "hands":
+    case "hands": {
       if (family && message.family && visit.picture && (family === "keyboard") !== (message.family === "keyboard")) {
         note(message.family === "keyboard" ? t("You play on the keyboard and mouse now") : t("You play on the controller now"));
       }
+      const caps = family !== (message.family ?? family) || east !== message.east;
       family = message.family ?? family;
       opener = message.opener;
       east = message.east;
       change({ pad: message.family !== null });
+      // An open card names the buttons of what they play on.
+      if (caps && card && !card.menu && !card.duel && !card.leaving) openCard(card.picks[card.at]);
       drawBar();
       break;
+    }
     case "figures": {
       // Comes again with every version of a figure, in the middle of play.
       const said = message.said !== figures.said;
