@@ -148,11 +148,27 @@ async fn invite(tell: &Sender<Told>, way: &Opened<Keys>, about: About, place: Pl
 /// Where the picture and sound go. They go on while a connection is made anew,
 /// so the new one has a picture at once.
 #[derive(Default)]
-struct Sent(Mutex<Option<Arc<Peer>>>);
+struct Sent {
+    peer: Mutex<Option<Arc<Peer>>>,
+    /// How the picture was doing last.
+    view: Mutex<Option<View>>,
+    /// The encoders that have hung, by name, each with the process of the game
+    /// it was in. One may only have stalled, so the next game has it back.
+    hung: Mutex<Vec<(u32, String)>>,
+}
 
 impl Sent {
     fn peer(&self) -> Option<Arc<Peer>> {
-        hold(&self.0).clone()
+        hold(&self.peer).clone()
+    }
+
+    /// Sends it to `peer` from now on. A picture that ended while there was no
+    /// connection is said on this one, or nobody would start it again.
+    fn to(&self, peer: Arc<Peer>) {
+        *hold(&self.peer) = Some(peer.clone());
+        if let Some(view @ View::Ended(_)) = *hold(&self.view) {
+            peer.view(view);
+        }
     }
 }
 
@@ -174,9 +190,18 @@ impl Out for Sent {
     }
 
     fn view(&self, view: View) {
+        *hold(&self.view) = Some(view);
         if let Some(peer) = self.peer() {
             peer.view(view);
         }
+    }
+
+    fn hung(&self, pid: u32, encoder: &str) {
+        hold(&self.hung).push((pid, encoder.into()));
+    }
+
+    fn has_hung(&self, pid: u32, encoder: &str) -> bool {
+        hold(&self.hung).iter().any(|(game, hung)| *game == pid && hung == encoder)
     }
 }
 
@@ -248,7 +273,7 @@ impl Parts for Real {
             Ok::<_, String>((peer, said))
         });
         let (peer, said) = started.ok_or("The connection has closed.")??;
-        *hold(&self.sent.0) = Some(peer);
+        self.sent.to(peer);
         let (tell, pad) = (self.tell.clone(), self.pad.clone());
         std::thread::spawn(move || {
             for said in said {
@@ -270,7 +295,7 @@ impl Parts for Real {
     }
 
     fn disconnect(&mut self) {
-        *hold(&self.sent.0) = None;
+        *hold(&self.sent.peer) = None;
     }
 
     fn say(&mut self, word: &FromHost) {
@@ -315,6 +340,8 @@ impl Parts for Real {
             capture.asked += 1;
             capture.asked
         };
+        // How the one before did is no word about this one.
+        *hold(&self.sent.view) = None;
         let (capture, setting, sent, tell) = (self.capture.clone(), self.setting.clone(), self.sent.clone(), self.tell.clone());
         // Starting the encoder can take a moment.
         std::thread::spawn(move || {
@@ -380,5 +407,19 @@ impl Parts for Real {
 
     fn clock_us(&self) -> u64 {
         clock_us()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_encoder_that_hung_is_left_out_for_that_game_only() {
+        let sent = Sent::default();
+        sent.hung(7, "Card");
+        assert!(sent.has_hung(7, "Card"));
+        assert!(!sent.has_hung(7, "Windows"));
+        assert!(!sent.has_hung(8, "Card"), "the next game has it back");
     }
 }

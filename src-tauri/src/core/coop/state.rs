@@ -10,7 +10,7 @@ use super::turns::{Turn, Way};
 use super::words::Slot;
 use crate::core::console::Console;
 use crate::core::duel_table;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -138,6 +138,48 @@ pub struct DuelShown {
     pub placing: bool,
     /// What went wrong with that, in words.
     pub said: Option<String>,
+}
+
+/// What the page says when the host's picture stands still, and when it moves
+/// again (src/coop/still.ts). Numbers only, since it goes in the log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct Stands {
+    pub how: How,
+    pub seconds: u32,
+    pub pictures: Pictures,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum How {
+    /// No picture comes.
+    None,
+    /// They come and aren't decoded. The page makes a new connection.
+    Undecoded,
+    Back,
+}
+
+/// What has come of the picture on this connection, as WebRTC counts it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct Pictures {
+    pub packets: u64,
+    pub received: u64,
+    pub decoded: u64,
+    pub whole: u64,
+    pub asked: u64,
+}
+
+impl Stands {
+    /// What the log says of it.
+    pub fn words(&self) -> String {
+        let Stands { how, seconds, pictures: Pictures { packets, received, decoded, whole, asked } } = self;
+        let what = match how {
+            How::None => format!("none came for {seconds} s, though the line is there"),
+            How::Undecoded => format!("they come and none was decoded for {seconds} s, so the connection is made anew"),
+            How::Back => format!("they are shown again after {seconds} s"),
+        };
+        format!("the picture of a friend's game: {what} ({packets} packets, {received} pictures, {decoded} decoded, {whole} of them whole, {asked} asked for)")
+    }
 }
 
 /// What Omoio tells the page with the host's picture in it.

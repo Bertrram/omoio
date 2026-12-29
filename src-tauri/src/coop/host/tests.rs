@@ -668,6 +668,95 @@ fn what_cant_be_sent_is_said_and_the_game_goes_on() {
 }
 
 #[test]
+fn the_line_is_noted_every_half_minute_and_when_the_picture_changes_size() {
+    let line = |lost, mended| rate::Line { lost, mended, delay_up_us: 0, kbps: 0 };
+    let began = Instant::now();
+    let at = |ms| began + Duration::from_millis(ms);
+    let mut noted = Noted::default();
+    assert_eq!(noted.hear(&line(0.5, 0.0), 720, at(0)), Some(0.5), "the first says what it begins with");
+    assert_eq!(noted.hear(&line(0.0, 0.0), 720, at(100)), None);
+    assert_eq!(noted.hear(&line(0.25, 0.25), 720, at(30_000)), Some(0.25), "both kinds, over all reports");
+    assert_eq!(noted.hear(&line(0.0, 0.0), 540, at(31_000)), Some(0.0));
+    assert_eq!(noted.hear(&line(0.0, 0.0), 540, at(60_900)), None);
+}
+
+/// The picture ends on the host's side, with the friend still there.
+fn picture_ends(one: &mut Try, trouble: Trouble) {
+    let epoch = one.epoch();
+    one.tell(Told::Said(epoch, Said::View(View::Ended(trouble))));
+}
+
+#[test]
+fn a_picture_that_ends_in_the_game_starts_again_three_times_and_then_the_friend_is_told() {
+    for trouble in [Trouble::NoCapture, Trouble::NoEncoder] {
+        let mut one = Try::playing(Way::Two);
+        (one.did(), one.said());
+        for _ in 0..3 {
+            picture_ends(&mut one, trouble);
+            // A new connection says it once more.
+            picture_ends(&mut one, trouble);
+            assert_eq!(one.problem().0, trouble.says());
+            one.wait(2_900);
+            assert!(one.did().is_empty(), "the driver gets a moment");
+            one.wait(100);
+            assert_eq!(one.did(), ["capture 9 of 7"]);
+            one.tell(Told::Sending(Vec::new()));
+            assert!(one.state().problem.is_none(), "it works again, as far as anyone knows");
+        }
+        assert!(one.said().is_empty());
+        picture_ends(&mut one, trouble);
+        one.wait(10_000);
+        assert!(one.did().is_empty() && one.said() == [FromHost::NoPicture {}], "{trouble:?}");
+        assert!(one.state().step == Step::Playing, "the game and the sound go on");
+    }
+}
+
+#[test]
+fn a_picture_that_doesnt_even_start_again_counts_as_well() {
+    let mut one = Try::playing(Way::Two);
+    one.did();
+    for _ in 0..3 {
+        one.tell(Told::Sending(vec![Trouble::NoCapture, Trouble::NoSound]));
+        one.wait(3_000);
+        assert_eq!(one.did(), ["capture 9 of 7"]);
+    }
+    one.said();
+    one.tell(Told::Sending(vec![Trouble::NoCapture]));
+    one.wait(3_000);
+    assert!(one.did().is_empty() && one.said() == [FromHost::NoPicture {}]);
+}
+
+#[test]
+fn a_picture_that_lasted_is_started_again_however_often_it_ends() {
+    let mut one = Try::playing(Way::Two);
+    one.did();
+    for _ in 0..6 {
+        one.wait(60_000);
+        picture_ends(&mut one, Trouble::NoEncoder);
+        one.wait(3_000);
+        assert_eq!(one.did(), ["capture 9 of 7"]);
+    }
+}
+
+#[test]
+fn a_picture_that_ended_with_its_game_isnt_started_again() {
+    let mut one = Try::playing(Way::Two);
+    one.did();
+    picture_ends(&mut one, Trouble::GameClosed);
+    one.tell(Told::Sending(vec![Trouble::NoSound]));
+    one.wait(3_000);
+    assert!(one.did().is_empty());
+    // It ends for good, and the game a moment later.
+    picture_ends(&mut one, Trouble::NoCapture);
+    one.tell(Told::Game(Game::NotOn));
+    one.wait(10_000);
+    assert!(one.did().is_empty());
+    one.tell(Told::Game(ON));
+    one.wait(10_000);
+    assert_eq!(one.did(), ["capture 9 of 7"], "once, for the next game");
+}
+
+#[test]
 fn a_figure_from_a_friend_who_has_none_is_refused() {
     let mut one = Try::playing(Way::Turns);
     one.said();

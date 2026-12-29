@@ -238,6 +238,8 @@ pub struct Encoder {
     shape: Shape,
     card: bool,
     kbps: u32,
+    /// It has turned down another rate, which the log says once.
+    refused: bool,
     tell: Tell,
     stopped: Arc<AtomicBool>,
     /// Nothing is ever said over it. It is gone when the listening thread is.
@@ -285,7 +287,7 @@ impl Encoder {
             mft.SetOutputType(0, &to, 0)?;
             mft.SetInputType(0, &video(MFVideoFormat_NV12, shape)?, 0)?;
 
-            let mut encoder = Encoder { mft, settings, activate, shape, card, kbps, tell, stopped: Arc::default(), listens: None };
+            let mut encoder = Encoder { mft, settings, activate, shape, card, kbps, refused: false, tell, stopped: Arc::default(), listens: None };
             if card {
                 encoder.listens = Some(encoder.listen()?);
             }
@@ -306,7 +308,11 @@ impl Encoder {
     pub fn rate(&mut self, kbps: u32) {
         if kbps != self.kbps {
             self.kbps = kbps;
-            let _ = unsafe { self.settings.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &(kbps * 1000).into()) };
+            let set = unsafe { self.settings.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &(kbps * 1000).into()) };
+            if let (Err(why), false) = (set, self.refused) {
+                self.refused = true;
+                crate::omoio_log::line(&format!("a friend's picture: the encoder didn't take {kbps} kbit/s: {why}"));
+            }
         }
     }
 

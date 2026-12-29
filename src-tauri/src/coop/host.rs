@@ -23,7 +23,7 @@ use crate::core::console::Console;
 use crate::core::coop::address::{NoWay, GIVE_UP};
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
 use crate::core::coop::pad::FriendPad;
-use crate::core::coop::rate::{Rate, Setting};
+use crate::core::coop::rate::{self, Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, DuelShown, Line, Problem, Step, Who};
 use crate::core::coop::turns::{Turn, Turns, Way, TAKEN_BACK_AFTER};
 use crate::core::coop::words::{self, Bytes16, Bytes256, FromFriend, FromHost, Phase, Why, VERSION};
@@ -52,6 +52,15 @@ const ASKS_AGAIN: Duration = Duration::from_secs(30);
 /// to wait for (visitors.rs).
 const HOME_IN: Duration = Duration::from_millis(2_200);
 const HOME_IN_STOPPING: Duration = Duration::from_millis(1_500);
+
+/// A picture that ended while the game goes on starts again after this long,
+/// this often in a row. The count starts over after one that lasted.
+const PICTURE_AGAIN_IN: Duration = Duration::from_secs(3);
+const PICTURE_TRIES: u32 = 3;
+const PICTURE_LASTED: Duration = Duration::from_secs(60);
+
+/// How often the log says how the line to the friend does.
+const LINE_NOTED: Duration = Duration::from_secs(30);
 
 /// How often the thread looks at what time alone changes.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
@@ -197,6 +206,47 @@ struct Linked {
     told_turn: Option<Turn>,
     asked: Option<Instant>,
     slow: bool,
+    noted: Noted,
+    /// When the friend last said that no picture comes.
+    no_picture: Option<Instant>,
+}
+
+/// What the friend's side reported of the line since the log last said it.
+#[derive(Default)]
+struct Noted {
+    since: Option<Instant>,
+    reports: u32,
+    /// The shares lost in each, added up.
+    lost: f32,
+    height: u16,
+}
+
+impl Noted {
+    /// Hears a report, and gives what is to be said when it is time: every
+    /// half minute, and when the picture's size changes.
+    fn hear(&mut self, line: &rate::Line, height: u16, now: Instant) -> Option<f32> {
+        self.reports += 1;
+        self.lost += line.lost + line.mended;
+        let long = now.saturating_duration_since(*self.since.get_or_insert(now)) >= LINE_NOTED;
+        let other = std::mem::replace(&mut self.height, height) != height;
+        if !long && !other {
+            return None;
+        }
+        let lost = self.lost / self.reports as f32;
+        *self = Noted { since: Some(now), height, ..Noted::default() };
+        Some(lost)
+    }
+}
+
+/// The picture and sound that are sent.
+#[derive(Default)]
+struct Captured {
+    /// The game's window they are of.
+    window: Option<isize>,
+    began: Option<Instant>,
+    /// When they start again, and how often they did.
+    again: Option<Instant>,
+    tries: u32,
 }
 
 pub(super) struct Host<P> {
@@ -206,8 +256,7 @@ pub(super) struct Host<P> {
     turns: Arc<Mutex<Turns>>,
     stage: Stage,
     game: Game,
-    /// The game's window whose picture is sent.
-    captured: Option<isize>,
+    captured: Captured,
     state: CoopState,
     /// When `state.seconds_left` runs out, for a code.
     until: Option<Instant>,
@@ -250,7 +299,7 @@ impl<P: Parts> Host<P> {
             duels: about.duels.is_some(),
             ..CoopState::default()
         };
-        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: None, state, until: None, shown: None, brought: false, duel: Table::new(Side::Host), placing: None, lent: false, kept: false, lend_said: None, ending: None };
+        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: Captured::default(), state, until: None, shown: None, brought: false, duel: Table::new(Side::Host), placing: None, lent: false, kept: false, lend_said: None, ending: None };
         host.look(Instant::now());
         host
     }
@@ -319,6 +368,7 @@ impl<P: Parts> Host<P> {
             Told::Sending(troubles) => {
                 let words: Vec<_> = troubles.iter().map(|trouble| trouble.says()).collect();
                 self.state.problem = (!words.is_empty()).then(|| Problem { text: words.join(" "), can: Vec::new() });
+                troubles.into_iter().for_each(|trouble| self.picture_ended(trouble, now));
             }
             Told::Game(game) => {
                 // Each start of a game begins with the host.
@@ -326,7 +376,7 @@ impl<P: Parts> Host<P> {
                     hold(&self.turns).pass(Turn::Host);
                 }
                 if game == Game::NotOn {
-                    self.captured = None;
+                    self.captured = Captured::default();
                 }
                 self.game = game;
             }
@@ -542,6 +592,8 @@ impl<P: Parts> Host<P> {
             told_turn: None,
             asked: None,
             slow: false,
+            noted: Noted::default(),
+            no_picture: None,
         }));
     }
 
@@ -566,6 +618,16 @@ impl<P: Parts> Host<P> {
                 let ms = now.saturating_duration_since(linked.since).as_millis() as u64;
                 let setting = linked.rate.hear(line, ms);
                 self.parts.send(setting, linked.rate.total_kbps());
+                if let (Some(lost), Game::On { .. }) = (linked.noted.hear(&line, setting.height, now), self.game) {
+                    let delay = self.state.delay_ms.map_or("not known".into(), |ms| format!("{ms} ms"));
+                    crate::omoio_log::line(&format!(
+                        "a friend's line: {} kbit/s for all, {} of it the picture at {} lines, {:.1}% lost or mended, the friend's delay {delay}",
+                        linked.rate.total_kbps(),
+                        setting.video_kbps,
+                        setting.height,
+                        lost * 100.0
+                    ));
+                }
             }
             Heard::Bye => self.left(),
             // On its way since before they were let in again.
@@ -622,7 +684,7 @@ impl<P: Parts> Host<P> {
         }
         (self.lent, self.kept, self.placing, self.lend_said) = (false, false, None, None);
         self.duel = Table::new(Side::Host);
-        self.captured = None;
+        self.captured = Captured::default();
         self.parts.rest();
         if !linked.up {
             linked.down.get_or_insert(now);
@@ -686,6 +748,7 @@ impl<P: Parts> Host<P> {
             }
             Said::View(View::Ended(trouble)) if trouble != Trouble::GameClosed => {
                 self.state.problem = Some(Problem { text: trouble.says().into(), can: Vec::new() });
+                self.picture_ended(trouble, now);
             }
             Said::View(View::Slow) => {
                 let text = "Your friend sees 30 pictures a second, since this PC's graphics card isn't making the video.".into();
@@ -706,6 +769,24 @@ impl<P: Parts> Host<P> {
                     linked.gone.get_or_insert(now);
                 }
             }
+        }
+    }
+
+    /// Has the picture start again, or tells the friend that it won't. The
+    /// sound goes on by itself meanwhile, so nothing else would show it.
+    fn picture_ended(&mut self, trouble: Trouble, now: Instant) {
+        let captured = &mut self.captured;
+        if !trouble.may_pass() || captured.window.is_none() || captured.again.is_some() {
+            return;
+        }
+        if captured.began.is_some_and(|began| now.saturating_duration_since(began) >= PICTURE_LASTED) {
+            captured.tries = 0;
+        }
+        if captured.tries < PICTURE_TRIES {
+            captured.tries += 1;
+            captured.again = Some(now + PICTURE_AGAIN_IN);
+        } else {
+            self.parts.say(&FromHost::NoPicture {});
         }
     }
 
@@ -764,6 +845,13 @@ impl<P: Parts> Host<P> {
                 // flicker.
                 linked.slow = ms > SLOW_MS || (linked.slow && ms > SLOW_MS * 4 / 5);
                 self.state.delay_ms = Some(ms);
+            }
+            // The log is small, and a friend could fill it.
+            FromFriend::NoPicture {} => {
+                if linked.no_picture.is_none_or(|said| now.saturating_duration_since(said) >= LINE_NOTED) {
+                    linked.no_picture = Some(now);
+                    crate::omoio_log::line("a friend's picture: the friend says that none comes, though the line is there");
+                }
             }
             FromFriend::Put { ask, trip, figure } if self.about.figures => {
                 if !matches!(self.game, Game::On { .. }) {
@@ -931,8 +1019,9 @@ impl<P: Parts> Host<P> {
         if !linked.here {
             return;
         }
-        if let Some((window, pid)) = on.filter(|(window, _)| self.captured != Some(*window)) {
-            self.captured = Some(window);
+        let again = self.captured.again.is_some_and(|at| now >= at);
+        if let Some((window, pid)) = on.filter(|(window, _)| again || self.captured.window != Some(*window)) {
+            self.captured = Captured { window: Some(window), began: Some(now), again: None, tries: self.captured.tries };
             self.parts.capture(window, pid);
         }
         if linked.told_phase != Some(phase) {

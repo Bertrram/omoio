@@ -2,6 +2,7 @@ import { Channel, invoke as ask, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { said, saidAs, type LanguageId } from "./language";
 import type { CoopState, Driver, DuelPress, Place, Seat, ToPage, Turn, Way, WithFriend } from "./coop/types";
+import type { Stands } from "./coop/still";
 
 /// What Omoio refuses comes as a finished English sentence, for the player.
 const invoke = <T>(command: string, given?: InvokeArgs): Promise<T> =>
@@ -2917,6 +2918,11 @@ export function visitHeard(text: string): Promise<void> {
 /// How long a press takes to show in the picture, in whole milliseconds.
 export function visitLine(delayMs: number): Promise<void> {
   return invoke("visit_line", { delayMs });
+}
+
+/// The host's picture stands still though the line is there, or moves again.
+export function visitStands(stands: Stands): Promise<void> {
+  return invoke("visit_stands", { stands });
 }
 
 export function visitAskTurn(): Promise<void> {

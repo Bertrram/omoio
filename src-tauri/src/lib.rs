@@ -266,6 +266,7 @@ pub fn run() {
             coop::commands::visit_answer,
             coop::commands::visit_heard,
             coop::commands::visit_line,
+            coop::commands::visit_stands,
             coop::commands::visit_ask_turn,
             coop::commands::visit_give_back,
             coop::commands::visit_leave,
