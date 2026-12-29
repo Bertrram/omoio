@@ -39,14 +39,14 @@ export function hostPuts(visit: Visit): string | null {
 /// `button` is what the right face button is called on what they play with.
 /// Trap Team on the Wii U takes only the Wii U's A for it, and shows only now
 /// and then that it does (tried 25 December 2026). In the others player 2 is
-/// in once there is a Skylander for them, and no game answers them before a
-/// level.
+/// in once there is a Skylander for them, and no story answers them before a
+/// level. Imaginators and SuperChargers have races too, where that isn't so.
 export function joinWords(visit: Visit, button: string | null): string | null {
   if (visit.way === "two" && visit.console === "wiiu" && /trap team/i.test(visit.title)) {
     return button && t("In the game, press {button} when it shows Join Game.", { button });
   }
   if (!hostPutsSecond(visit)) return null;
-  return t("Your buttons work once {host} is in a level and has put a second Skylander on.", { host: visit.host ?? t("Your friend") });
+  return t("In the story, your buttons work once {host} is in a level and has put a second Skylander on.", { host: visit.host ?? t("Your friend") });
 }
 
 /// What the host has on the portal, in a line. `none` when this player has no

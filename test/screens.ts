@@ -2643,15 +2643,21 @@ test("A friend is told how player 2 gets into a Skylanders game", async () => {
   check(turnNote(trapTeam, joinWords(trapTeam, "Circle")) === "You are player 2. In the game, press Circle when it shows Join Game.", "the button by its name");
   check(joinWords(trapTeam, null) === null, "no button to name");
   const giants = of("ps3", "Skylanders Giants", false);
-  check(joinWords(giants, "B")!.startsWith("Your buttons work once Mia is in a level"), "nothing they press works yet");
+  check(joinWords(giants, "B")!.startsWith("In the story, your buttons work once Mia is in a level"), "nothing they press works yet");
   for (const other of [of("wiiu", "Skylanders Giants", true), of("ps3", "Tekken 6", false), of("ps3", "LEGO Dimensions", false), { ...giants, way: "turns" as const }]) {
     check(joinWords(other, "B") === null, `${other.title}, ${other.way}`);
   }
+  for (const title of ["Skylanders SuperChargers", "Skylanders Imaginators"]) {
+    check(joinWords(of("ps3", title, false), "B")!.startsWith("In the story, "), `${title} has races too`);
+  }
+  const racing = of("wii", "Skylanders SuperChargers Racing", false);
+  check(turnNote(racing, joinWords(racing, "B")) === "You are player 2. Press a button to join in.", "races only, with no level to wait for");
   check(turnNote(of("ps3", "Tekken 6", false), null) === "You are player 2. Press a button to join in.", "any button does");
 
   const ready = { ...NOBODY_THERE, side: "host", step: "ready", way: "two", name: "Mia", title: "Skylanders Giants" } as CoopState;
   const strip = (more: object) => stripSays({ ...ready, ...more }, { ...ready, ...more, step: "playing" }, undefined)!.text;
   check(strip({}) === "Mia is here as player 2. If only one Skylander is on, put one on for them.", strip({}));
+  check(strip({ console: "wii", title: "Skylanders SuperChargers Racing" }) === "Mia is here as player 2.", "races only");
   check(strip({ figures: true }) === "Mia is here as player 2.", "they bring their own");
 });
 

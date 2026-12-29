@@ -1,3 +1,4 @@
+import type { Console } from "../api";
 import type { CoopState, Way } from "./types";
 import { t } from "../language";
 
@@ -6,9 +7,11 @@ import { t } from "../language";
 /// Omoio's commands.
 
 /// Whether player 2 gets into this game only with a second Skylander on, and
-/// the host is the one to put it there.
-export function hostPutsSecond({ way, figures, title }: { way?: Way | null; figures: boolean; title?: string }): boolean {
-  return way === "two" && !figures && /skylanders/i.test(title ?? "");
+/// the host is the one to put it there. SuperChargers on the Wii is a game of
+/// its own, of races only, with no level to wait for.
+export function hostPutsSecond({ way, figures, title, console }: { way?: Way | null; figures: boolean; title?: string; console?: Console | null }): boolean {
+  const racesOnly = console === "wii" && /superchargers/i.test(title ?? "");
+  return way === "two" && !figures && /skylanders/i.test(title ?? "") && !racesOnly;
 }
 
 /// Told to the host as the friend comes in, or nothing where the friend needs
