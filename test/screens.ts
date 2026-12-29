@@ -26,6 +26,7 @@ import { renderTitlebar } from "../src/components/titlebar";
 import { row } from "../src/components/settingRow";
 import { openUpdates } from "../src/components/updatesSheet";
 import * as friend from "../src/coop/session";
+import { watchForOffline } from "../src/offline";
 import { whileStarting } from "../src/starts";
 import { figureMenu, hostPuts, type Figures } from "../src/coop/toyFigures";
 import { start } from "../src/coop/visitWords";
@@ -2662,6 +2663,60 @@ test("A villain on the Skylanders page says whether its quest is done and where 
   check(left.includes("QuestNot done in this trap") && left.includes("Switch to the villain there"), left);
   const loose = open("Kaos");
   check(loose.includes("Quest is inSkylanders Academy") && !loose.includes("done") && !loose.includes("Chapter") && !loose.includes("Given by"), loose);
+});
+
+test("A game whose drive comes back is no longer Offline, without a restart", async () => {
+  const game = (available: boolean) => ({ ...OWNED, set_up: true, available }) as Game;
+  const reads = () => called.filter((command) => command === "list_games").length;
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const clock = performance.now.bind(performance);
+  let later = 0;
+  performance.now = () => clock() + later;
+  const comeBack = async () => {
+    later += 6000;
+    window.dispatchEvent(new Event("focus"));
+    await settled();
+  };
+  try {
+    store.setPlaying(null);
+    store.setBigPicture({ on: false, suspended: false });
+    let there = false;
+    answer("list_games", () => [game(there)]);
+    watchForOffline();
+
+    store.setGames([game(true)]);
+    await comeBack();
+    check(reads() === 0, "looked with every game there");
+
+    const shown = [game(false)];
+    store.setGames(shown);
+    await comeBack();
+    check(reads() === 1 && store.get().games === shown, "a list that says the same isn't shown again");
+    window.dispatchEvent(new Event("focus"));
+    await settled();
+    check(reads() === 1, "looked twice within a few seconds");
+
+    there = true;
+    store.setPlaying({ ...OWNED } as unknown as Parameters<typeof store.setPlaying>[0]);
+    await comeBack();
+    check(reads() === 1, "looked while a game runs");
+    store.setPlaying(null);
+    await comeBack();
+    check(reads() === 2 && store.get().games![0].available, "it can be played again");
+
+    store.setGames([game(false)]);
+    later += 6000;
+    store.setBigPicture({ on: true, suspended: false });
+    await settled();
+    check(reads() === 3 && store.get().games![0].available, "and in Big Picture, as it opens");
+    store.setGames([game(false)]);
+    await comeBack();
+    check(reads() === 3, "looked from under Big Picture");
+  } finally {
+    performance.now = clock;
+    store.setBigPicture({ on: false, suspended: false });
+    store.setGames([]);
+  }
 });
 
 const results: { name: string; failed?: string }[] = [];

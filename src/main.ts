@@ -41,6 +41,7 @@ import { offerLanguageOnce } from "./components/languageOffer";
 import { askForSupportOnce } from "./components/support";
 import { watchForDroppedGames } from "./components/dropZone";
 import { friendScreen } from "./coop/screen";
+import { watchForOffline } from "./offline";
 import { whileStarting } from "./starts";
 import { store, type AppState, type ViewId } from "./state";
 import { clearSearch, keepFocus } from "./components/place";
@@ -250,6 +251,7 @@ const gamesRead = listGames()
   .finally(startUpdateChecks);
 
 void onLibraryChanged(() => void listGames().then((games) => store.setGames(games)));
+watchForOffline();
 
 // Whatever a load of the game list had to keep or couldn't open is said
 // each time the list comes in, not only at start-up, so a problem met while
