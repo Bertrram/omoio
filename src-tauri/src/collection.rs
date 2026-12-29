@@ -4,11 +4,12 @@
 //! emulators' figure makers and the pictures read from the user's games.
 
 use crate::core::figure_data;
-use crate::core::figures::{self, Character, Game, Offer};
+use crate::core::figures::{self, Character, Game, Half, Offer};
 use crate::core::library::{self, Library};
 use crate::core::{console::Console, editions, imaginators, roster, vehicles};
 use crate::figure_pictures::png_names;
 use crate::portal_menu;
+use crate::runs::figure_name;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -177,6 +178,25 @@ fn used_of(game: Game, used: &BTreeSet<u16>) -> UsedOf {
     UsedOf { game, used: all.intersection(used).count(), of: all.len() }
 }
 
+/// A completed list with every plain Skylander and vehicle it is missing after
+/// it. Dolphin's figures are read game by game, so a player who has opened the
+/// menu only in Spyro's Adventure on the Wii has a list of that game's alone,
+/// and the page showed the later games' special editions without the Skylanders
+/// they are of (issue 47).
+fn with_everyone(mut listed: Vec<Character>) -> Vec<Character> {
+    let everyone: BTreeSet<u16> = GAMES.into_iter().flat_map(roster::pool).map(|one| one.id).collect();
+    let bottoms = everyone.iter().filter(|&&id| figures::half(id) == Some(Half::Top)).map(|id| id - 1000);
+    let characters = everyone.iter().copied().chain(bottoms).map(|id| (id, figure_name(id)));
+    let vehicles = vehicles::VEHICLES.iter().map(|vehicle| (vehicle.id, vehicle.name.to_string()));
+    let missing: Vec<Character> = characters
+        .chain(vehicles)
+        .filter(|&(id, _)| !listed.iter().any(|one| one.id == id && figures::is_plain(id, one.variant)))
+        .map(|(id, name)| Character { name, id, variant: 0x0000 })
+        .collect();
+    listed.extend(missing);
+    listed
+}
+
 pub fn collect(data: &Path) -> Collection {
     let library = Library::load(&data.join("library.json"));
     let (of_figures, others) = pictures(data, library.games());
@@ -187,7 +207,7 @@ pub fn collect(data: &Path) -> Collection {
     // With what the menu adds to those lists. Giants gets all of it: the
     // later games leave its sidekicks out.
     let completed = |listed| editions::completed(listed, Some(Game::Giants));
-    let mut offers = portal_menu::from_the_others(data, "").map(completed).map(every).unwrap_or_default();
+    let mut offers = portal_menu::from_the_others(data, "").map(completed).map(with_everyone).map(every).unwrap_or_default();
 
     let mut used = BTreeSet::new();
     let mut files: BTreeMap<(u16, u16), Vec<Saved>> = BTreeMap::new();
@@ -374,6 +394,39 @@ mod tests {
                 assert_eq!(shown.iter().filter(|each| **each == number).count(), 1, "{} in {game:?}", offer.character.name);
             }
         }
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A player who had opened the menu only in Spyro's Adventure on the Wii
+    /// saw no Giant but two in odd colours (issue 47).
+    #[test]
+    fn everyone_is_on_the_page_whichever_list_was_read() {
+        let data = std::env::temp_dir().join(format!("omoio-collection-everyone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).unwrap();
+        let list = |file: &str, figures: &str| {
+            std::fs::write(data.join(file), format!(r#"{{"version":"1","characters":[{figures}]}}"#)).unwrap();
+        };
+        let named = |id: u16| -> Vec<String> {
+            let found = collect(&data).figures.into_iter().map(|each| each.figure);
+            found.filter(|each| each.character.id == id && each.plain).map(|each| each.character.name).collect()
+        };
+        list("characters-wii.json", r#"{"name":"Whirlwind","id":0,"variant":0}"#);
+        assert_eq!(named(0), ["Whirlwind"]);
+        assert_eq!(named(112), ["Tree Rex"]);
+        assert_eq!((named(2004), named(1004)), (vec!["Blast Zone (Top)".into()], vec!["Blast Zone (Bottom)".into()]));
+        assert_eq!(named(3220), ["Jet Stream"]);
+        let ids: BTreeSet<u16> = collect(&data).figures.iter().map(|each| each.figure.character.id).collect();
+        for one in GAMES.into_iter().flat_map(roster::pool) {
+            assert!(ids.contains(&one.id), "{}", one.name);
+        }
+
+        // One the list has keeps the list's name, under either number.
+        list("characters-wii-giants.json", r#"{"name":"Eye-Brawl","id":114,"variant":4614}"#);
+        assert_eq!(named(114), ["Eye-Brawl"]);
+        // Nor is one listed under the toy's own number there twice.
+        list("characters-ps3.json", r#"{"name":"Bop","id":502,"variant":12288}"#);
+        assert_eq!(collect(&data).figures.iter().filter(|each| each.figure.character.id == 502 && each.figure.character.variant == 0).count(), 0);
         let _ = std::fs::remove_dir_all(&data);
     }
 

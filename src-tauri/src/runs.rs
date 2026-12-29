@@ -572,7 +572,7 @@ fn remember(id: u16, slots: &[usize], names: &[String]) {
 
 /// The name a figure goes by in the emulators' lists, a swapper's half with
 /// which half it is.
-fn figure_name(id: u16) -> String {
+pub(crate) fn figure_name(id: u16) -> String {
     let half = match half(id) {
         Some(Half::Top) => " (Top)",
         Some(Half::Bottom) => " (Bottom)",
