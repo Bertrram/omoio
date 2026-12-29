@@ -265,6 +265,25 @@ fn the_host_hears_how_slow_it_is_once_a_second() {
 }
 
 #[test]
+fn the_host_hears_that_no_picture_comes_and_only_that() {
+    let mut one = Try::ready();
+    one.said();
+    let of = |how: &str| {
+        let text = format!(r#"{{"how":"{how}","seconds":4,"pictures":{{"packets":9,"received":5,"decoded":3,"whole":1,"asked":2}}}}"#);
+        serde_json::from_str::<Stands>(&text).unwrap()
+    };
+    one.tell(Told::Stands(of("undecoded")));
+    one.tell(Told::Stands(of("back")));
+    assert!(one.said().is_empty());
+    one.tell(Told::Stands(of("none")));
+    assert!(one.said() == [FromFriend::NoPicture {}]);
+    assert_eq!(
+        of("none").words(),
+        "the picture of a friend's game: none came for 4 s, though the line is there (9 packets, 5 pictures, 3 decoded, 1 of them whole, 2 asked for)"
+    );
+}
+
+#[test]
 fn the_page_can_pass_on_nothing_but_the_hosts_words() {
     let mut one = Try::ready();
     let before = one.state();

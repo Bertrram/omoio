@@ -7,7 +7,7 @@ use super::friend::Told as ToFriend;
 use super::{end, hold, invite, join, leave, page_opened, settings, state, Coop, NONE_ON};
 use crate::backends::Seat;
 use crate::core::coop::code::{Fingerprint, Name, Place};
-use crate::core::coop::state::{CoopState, Step, ToPage, Who};
+use crate::core::coop::state::{CoopState, Stands, Step, ToPage, Who};
 use crate::core::coop::turns::{Turn, Way};
 use crate::core::coop::words::Why;
 use crate::core::duel_table::Press as DuelPress;
@@ -330,6 +330,12 @@ pub async fn visit_heard(app: AppHandle, text: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn visit_line(app: AppHandle, delay_ms: u32) -> Result<(), String> {
     to_friend(&app, ToFriend::Delay(delay_ms))
+}
+
+/// The host's picture stands still though the line is there, or moves again.
+#[tauri::command]
+pub async fn visit_stands(app: AppHandle, stands: Stands) -> Result<(), String> {
+    to_friend(&app, ToFriend::Stands(stands))
 }
 
 #[tauri::command]

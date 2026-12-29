@@ -1,6 +1,7 @@
 import { Delay } from "./delay";
 import type { Hand } from "./hand";
 import { hostSide, ownSide, type Open } from "./template";
+import type { Pictures } from "./still";
 import type { FromFriend, FromHost } from "./types";
 
 /// The friend's end of the connection: the picture and sound come in, the pad
@@ -50,6 +51,8 @@ export interface Link {
   delay(): number | null;
   /// Whether the host sends sound at all.
   sound(): Promise<boolean>;
+  /// What has come of the picture on this connection, or null without one.
+  pictures(): Promise<Pictures | null>;
   close(): void;
   /// Closes it, and knows nothing of the host again until one comes back.
   rest(): void;
@@ -201,6 +204,19 @@ export function link(video: HTMLVideoElement, last: HTMLCanvasElement, audio: HT
         if (one.type === "inbound-rtp" && one.kind === "audio") packets += one.packetsReceived ?? 0;
       });
       return packets > 0;
+    },
+
+    async pictures() {
+      const asked = connection;
+      const all = await asked?.getStats();
+      let found: Pictures | null = null;
+      all?.forEach((one) => {
+        if (one.type !== "inbound-rtp" || one.kind !== "video") return;
+        const { packetsReceived = 0, framesReceived = 0, framesDecoded = 0, keyFramesDecoded = 0, pliCount = 0 } = one;
+        found = { packets: packetsReceived, received: framesReceived, decoded: framesDecoded, whole: keyFramesDecoded, asked: pliCount };
+      });
+      // Another took its place meanwhile, or none did.
+      return asked === connection ? found : null;
     },
 
     close,

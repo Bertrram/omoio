@@ -207,6 +207,8 @@ struct Linked {
     asked: Option<Instant>,
     slow: bool,
     noted: Noted,
+    /// When the friend last said that no picture comes.
+    no_picture: Option<Instant>,
 }
 
 /// What the friend's side reported of the line since the log last said it.
@@ -591,6 +593,7 @@ impl<P: Parts> Host<P> {
             asked: None,
             slow: false,
             noted: Noted::default(),
+            no_picture: None,
         }));
     }
 
@@ -842,6 +845,13 @@ impl<P: Parts> Host<P> {
                 // flicker.
                 linked.slow = ms > SLOW_MS || (linked.slow && ms > SLOW_MS * 4 / 5);
                 self.state.delay_ms = Some(ms);
+            }
+            // The log is small, and a friend could fill it.
+            FromFriend::NoPicture {} => {
+                if linked.no_picture.is_none_or(|said| now.saturating_duration_since(said) >= LINE_NOTED) {
+                    linked.no_picture = Some(now);
+                    crate::omoio_log::line("a friend's picture: the friend says that none comes, though the line is there");
+                }
             }
             FromFriend::Put { ask, trip, figure } if self.about.figures => {
                 if !matches!(self.game, Game::On { .. }) {

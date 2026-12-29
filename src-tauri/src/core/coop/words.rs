@@ -97,6 +97,9 @@ pub enum FromFriend {
     /// theirs can. One that doesn't know the word leaves it, and the session
     /// ends with the line as it always did.
     Keeps {},
+    /// No picture has come for some seconds though the line is there, for the
+    /// host's log. One that doesn't know the word leaves it.
+    NoPicture {},
     // With braces: serde takes a kind without fields and any others beside
     // it, whatever `deny_unknown_fields` says.
     Bye {},
@@ -241,6 +244,7 @@ mod tests {
             (FromFriend::Duel { b: duel() }, format!(r#"{{"t":"duel","b":"{step}"}}"#)),
             (FromFriend::Swap { code: "omoio1-A".into() }, r#"{"t":"swap","code":"omoio1-A"}"#.to_string()),
             (FromFriend::Keeps {}, r#"{"t":"keeps"}"#.to_string()),
+            (FromFriend::NoPicture {}, r#"{"t":"no-picture"}"#.to_string()),
             (FromFriend::Bye {}, r#"{"t":"bye"}"#.to_string()),
         ] {
             assert_eq!(serde_json::to_string(&word).unwrap(), json);

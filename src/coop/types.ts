@@ -109,6 +109,7 @@ export type FromFriend =
   | { t: "duel"; b: string }
   | { t: "swap"; code: string }
   | { t: "keeps" }
+  | { t: "no-picture" }
   | { t: "bye" };
 
 export type FromHost =

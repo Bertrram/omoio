@@ -2,7 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import "./styles/tokens.css";
 import "./styles/elements.css";
 import "./styles/visit.css";
-import { visitAnswer, visitAskTurn, visitDuel, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOpen, visitPictures, type PadFamily } from "./api";
+import { visitAnswer, visitAskTurn, visitDuel, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOpen, visitPictures, visitStands, type PadFamily } from "./api";
 import { MARK } from "./components/icons";
 import { capFace } from "./components/padArt";
 import { nameOf } from "./components/padNames";
@@ -10,6 +10,7 @@ import { duelPage, duelSays, type DuelPage } from "./coop/toyDuel";
 import { figureMenu, HOME_FIRST, hostPuts, MENU, NONE, type FigureMenu, type Figures } from "./coop/toyFigures";
 import { Hand } from "./coop/hand";
 import { link } from "./coop/link";
+import { Still } from "./coop/still";
 import type { Duel, FromHost, ToPage } from "./coop/types";
 import { after, barWords, cardLines, delayWords, leaveWords, over, SLOW, start, turnNote, turnWords, type Pick, type Visit } from "./coop/visitWords";
 import { node } from "./menu/dom";
@@ -539,6 +540,20 @@ window.setInterval(async () => {
   if (soundKnown || !firstPicture || performance.now() - firstPicture < SOUND_BY || visit.back !== null || visit.ended) return;
   soundKnown = true;
   if (!(await line.sound().catch(() => true))) note(t("No sound from this game"));
+}, 1000);
+
+const still = new Still();
+
+/// Pings that are answered keep the line for good, however still the picture
+/// stands. Only a connection whose pictures come and aren't decoded is made
+/// anew, which the host's side does once this one is closed: where none comes,
+/// a new one would bring none either.
+window.setInterval(async () => {
+  const comes = visit.picture && !visit.ended && visit.back === null && (visit.phase === "playing" || visit.phase === "menu");
+  const stands = still.look(comes ? await line.pictures().catch(() => null) : null, performance.now());
+  if (!stands) return;
+  visitStands(stands).catch(() => {});
+  if (stands.how === "undecoded" && !visit.ended) line.close();
 }, 1000);
 
 drawBar();

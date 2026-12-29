@@ -17,7 +17,7 @@ use crate::core::console::Console;
 use crate::core::coop::address::GIVE_UP;
 use crate::core::coop::code::{Fingerprint, Name};
 use crate::core::coop::packet::What;
-use crate::core::coop::state::{CoopState, DuelShown, Line, Problem, Step, ToPage, Who};
+use crate::core::coop::state::{CoopState, DuelShown, How, Line, Problem, Stands, Step, ToPage, Who};
 use crate::core::coop::turns::{Turn, Way};
 use crate::core::coop::words::{self, Bytes256, FromFriend, FromHost, Phase, Why, VERSION};
 use crate::core::duel_draw::Side;
@@ -53,6 +53,8 @@ pub(super) enum Told {
     /// Something the host said, from the page.
     Word(String),
     Delay(u32),
+    /// The host's picture stands still, or moves again.
+    Stands(Stands),
     AskTurn,
     GiveBack,
     /// Puts something of this player's own in the game, by its file here, or
@@ -218,6 +220,12 @@ impl<P: Parts> Friend<P> {
                 if self.told_delay.is_none_or(|told| now.saturating_duration_since(told) >= DELAY_EVERY) {
                     self.told_delay = Some(now);
                     self.say(&FromFriend::Delay { ms });
+                }
+            }
+            Told::Stands(stands) => {
+                crate::omoio_log::line(&stands.words());
+                if stands.how == How::None {
+                    self.say(&FromFriend::NoPicture {});
                 }
             }
             Told::AskTurn => self.say(&FromFriend::AskTurn {}),

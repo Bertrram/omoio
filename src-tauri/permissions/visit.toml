@@ -19,4 +19,5 @@ commands.allow = [
     "visit_open",
     "visit_pictures",
     "visit_put",
+    "visit_stands",
 ]
