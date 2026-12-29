@@ -60,10 +60,12 @@ impl InHand {
 
         let is_own = |player: &Player| self.own.as_ref() == Some(&player.pad.device);
         let own_pad_known = self.own_pressed && own.is_some_and(|player| !player.pad.is_keyboard());
-        let others_may = !own_pad_known && self.picked.as_ref().is_none_or(|picked| *picked == Pad::keyboard().device);
+        let in_hand = self.holds(own, others).filter(|player| !player.pad.is_keyboard());
+        // Only a picked pad that is here keeps the others out. One that is
+        // gone may be the same pad, back under another name.
+        let others_may = !own_pad_known && in_hand.is_none_or(is_own);
         // Steam and others can press keys of their own for what a pad does,
         // so no key counts while something on the pad in hand is held.
-        let in_hand = self.holds(own, others).filter(|player| !player.pad.is_keyboard());
         let busy = in_hand.and_then(|player| self.held.get(&player.pad.device)).is_some_and(|&held| held != 0);
         let taker = pressed.into_iter().find(|pad| is_own(pad) || others_may).or(key.filter(|_| !busy));
         if let Some(player) = taker {
@@ -163,6 +165,25 @@ mod tests {
         hand.hear(None, std::slice::from_ref(&keys), |_| 0);
         hand.hear(None, std::slice::from_ref(&keys), |_| 1);
         assert_eq!(hand.holds(None, std::slice::from_ref(&keys)), Some(&keys));
+    }
+
+    #[test]
+    fn a_pad_takes_the_game_once_the_picked_one_is_gone() {
+        let (first, second) = (on("XInput Pad #1"), on("XInput Pad #2"));
+        for own in [Player::on(Pad::keyboard()), on("HID-compliant game controller 0")] {
+            let mut hand = InHand::default();
+            let both = [first.clone(), second.clone()];
+            hand.hear(Some(&own), &both, |_| 0);
+            hand.hear(Some(&own), &both, |player| down(player, &first));
+            hand.hear(Some(&own), &both, |player| down(player, &second));
+            assert_eq!(holds(&hand, &own, &both), first.pad.device, "the picked one is here");
+
+            let left = [second.clone()];
+            hand.hear(Some(&own), &left, |_| 0);
+            assert_eq!(holds(&hand, &own, &left), own.pad.device);
+            hand.hear(Some(&own), &left, |player| down(player, &second));
+            assert_eq!(holds(&hand, &own, &left), second.pad.device);
+        }
     }
 
     #[test]
