@@ -153,8 +153,8 @@ export const PRESS = t("Press a button");
 export const PAD_READY = t("Ready");
 export const KEYS = t("Keyboard and mouse");
 export const TRY_PAD = t("Press a button. It lights up here.");
-export const TRY_KEYS = t("You play on the keyboard and mouse. Press a key you play with, and it lights up here.");
-export const PLUG_IN = t("Plug in a controller, then press a button on it.");
+export const TRY_KEYS = t("You play on the keyboard and mouse. Press a key you play with, and it lights up here. To play on a controller, press a button on it.");
+export const PLUG_IN = t("Plug in a controller, then press a button on it. Or press a key to play on the keyboard and mouse.");
 export const NO_PAD = t("No controller plugged in");
 
 export function turnsLines(state: CoopState): string[] {

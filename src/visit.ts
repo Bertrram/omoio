@@ -111,6 +111,9 @@ function told(message: ToPage) {
       else if (!visit.ended) openCard();
       break;
     case "hands":
+      if (family && message.family && visit.picture && (family === "keyboard") !== (message.family === "keyboard")) {
+        note(message.family === "keyboard" ? t("You play on the keyboard and mouse now") : t("You play on the controller now"));
+      }
       family = message.family ?? family;
       opener = message.opener;
       east = message.east;

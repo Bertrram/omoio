@@ -37,7 +37,7 @@ use windows::core::w;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, MAPVK_VK_TO_VSC_EX};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, MapVirtualKeyW, MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX};
 use windows::Win32::UI::Input::{
     GetRawInputData, RegisterRawInputDevices, HRAWINPUT, MOUSE_MOVE_ABSOLUTE, MOUSE_VIRTUAL_DESKTOP, RAWINPUT,
     RAWINPUTDEVICE, RAWINPUTHEADER, RAWKEYBOARD, RAWMOUSE, RIDEV_INPUTSINK, RIDEV_REMOVE, RID_INPUT,
@@ -348,6 +348,17 @@ fn scan_code(make: u16, flags: u16, virtual_key: u16) -> Option<u16> {
     }
     let extended = u32::from(flags) & RI_KEY_E0 != 0;
     Some(if extended { 0xE000 | make } else { make })
+}
+
+/// Which of `keys` are down now, a bit for each in their order, asked of
+/// Windows without the reader. The keypad's digits aren't found while Num
+/// Lock is on, which no lookup by scan code gives.
+pub fn held<'a>(keys: impl Iterator<Item = &'a str>) -> u64 {
+    let down = |key: &str| {
+        let code = crate::core::keys::scan_code(key).map_or(0, |scan| unsafe { MapVirtualKeyW(u32::from(scan), MAPVK_VSC_TO_VK_EX) });
+        i32::try_from(code).is_ok_and(|code| code != 0 && unsafe { GetAsyncKeyState(code) } as u16 & 0x8000 != 0)
+    };
+    keys.take(64).enumerate().filter(|(_, key)| down(key)).fold(0, |held, (at, _)| held | 1 << at)
 }
 
 fn key(state: &mut State, report: &RAWKEYBOARD) {

@@ -10,12 +10,12 @@ use crate::coop::{hold, publish, relay, tries_a_pad, visit_in_front, Coop, Opene
 use crate::core::console::Console;
 use crate::core::coop::address::NoWay;
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Reply};
-use crate::core::coop::in_hand::InHand;
+use crate::core::coop::in_hand::{held_on, InHand};
 use crate::core::coop::state::{Can, CoopState, Problem, ToPage};
 use crate::core::coop::stopped::FriendStopped;
 use crate::core::coop::packet::What;
 use crate::core::coop::{packet, pad, Side};
-use crate::core::pad_layout::{Pad, Player};
+use crate::core::pad_layout::{Pad, Player, INPUTS};
 use crate::core::pad_state::PadState;
 use crate::keyboard_pad::{self, Aim};
 use crate::raw_input::{self, Reader};
@@ -348,7 +348,8 @@ impl Hands {
 }
 
 /// Player 1 as a game of this player's own would start, when that player is
-/// here, and every other pad here in its player's layout (`InHand`).
+/// here, and every other pad here and the keyboard, each in its player's
+/// layout (`InHand`).
 fn players(app: &AppHandle) -> (Option<Player>, Vec<Player>) {
     let connected = crate::pads::connected();
     let players = controllers::about_to_play(app, "");
@@ -356,8 +357,17 @@ fn players(app: &AppHandle) -> (Option<Player>, Vec<Player>) {
     let own = players.first().filter(|player| here(&player.pad)).cloned();
     let is_own = |pad: &Pad| own.as_ref().is_some_and(|own| own.pad.device == pad.device);
     let laid_out = |pad: Pad| players.iter().find(|player| player.pad.device == pad.device).cloned().unwrap_or_else(|| Player::on(pad));
-    let others = crate::pads::to_press().into_iter().filter(|pad| !is_own(pad)).map(laid_out).collect();
+    let others = crate::pads::to_press().into_iter().chain([Pad::keyboard()]).filter(|pad| !is_own(pad)).map(laid_out).collect();
     (own, others)
+}
+
+/// What is held on this player's pad or keyboard, for `InHand`. The mouse is
+/// left out: a hand that brushes it means nothing by it.
+fn held(player: &Player) -> u64 {
+    if player.pad.is_keyboard() {
+        return raw_input::held(INPUTS.iter().flat_map(|place| player.keys(place)));
+    }
+    crate::pads::state_in_front(player).map_or(0, |state| held_on(state.buttons, state.is_pressed()))
 }
 
 /// Player 1 alone, before there is a game to press anything in.
@@ -395,7 +405,9 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: imp
         let visits = visit_in_front(app);
         let in_front = visits || (tries_a_pad(app) && overlay::front_belongs_to(&[std::process::id()]));
         if in_front {
-            in_hand.hear(own.as_ref(), &others, |player| crate::pads::state_in_front(player).is_some_and(|state| state.is_pressed()));
+            in_hand.hear(own.as_ref(), &others, held);
+        } else {
+            in_hand.look_away();
         }
         let now = in_hand.holds(own.as_ref(), &others);
         if first || now != holds.as_ref() || button != opener {
