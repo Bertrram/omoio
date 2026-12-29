@@ -2,7 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { visitFigures, visitOff, visitPut, type OwnFigure } from "../api";
 import { image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS } from "../menu/elements";
-import { hostPutsSecond } from "./toy";
+import { hostPutsSecond } from "./toySecond";
 import type { CoopState, ToPage } from "./types";
 import type { Visit } from "./visitWords";
 import { list, said, t } from "../language";

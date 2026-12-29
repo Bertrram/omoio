@@ -1,5 +1,5 @@
 import type { CoopState, Driver, Turn, Way, WithFriend } from "./types";
-import { putSecond } from "./toy";
+import { putSecond } from "./toySecond";
 import { number, saidAs, t } from "../language";
 
 /// What Omoio says about playing with a friend, for every kind of game. Why
