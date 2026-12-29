@@ -1,5 +1,5 @@
 import type { CoopState, Driver, Turn, Way, WithFriend } from "./types";
-import { hostPutsSecond } from "./toy";
+import { putSecond } from "./toy";
 import { number, saidAs, t } from "../language";
 
 /// What Omoio says about playing with a friend, for every kind of game. Why
@@ -243,7 +243,8 @@ export function stripSays(was: CoopState, now: CoopState, left: number | undefin
   if (now.problem && now.problem.text !== was.problem?.text) return { text: saidAs(now.problem.text, "person"), stays: false };
   if (was.step === "waiting") return { text: t("{name} is back.", { name }), stays: false };
   if (was.step !== "playing") {
-    if (hostPutsSecond(now)) return { text: t("{name} is here as player 2. If only one Skylander is on, put one on for them.", { name }), stays: false };
+    const second = putSecond(now, name);
+    if (second) return { text: second, stays: false };
     return {
       text: now.way === "turns" ? (now.name ? t("You have the controller. Press [button] to give it to {name}.", { name: now.name }) : t("You have the controller. Press [button] to give it to your friend.")) : t("{name} is here as player 2.", { name }),
       stays: false,
