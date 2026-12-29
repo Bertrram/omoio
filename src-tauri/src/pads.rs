@@ -219,8 +219,9 @@ const NEVER_A_STICK: Duration = Duration::from_secs(60);
 impl Rest {
     /// Learns from where the axis is, `None` before gilrs has heard it move,
     /// and says how far it counts as pushed: not at all when it rests at an
-    /// end. `mapped` is whether gilrs has the pad on its list.
-    fn look(&mut self, value: Option<f32>, mapped: bool, now: Instant) -> f32 {
+    /// end. `known` is whether its sticks are nearly always where gilrs has
+    /// them (`sticks_known`).
+    fn look(&mut self, value: Option<f32>, known: bool, now: Instant) -> f32 {
         let Some(value) = value else { return 0.0 };
         // A stick leaves the middle through values near it. One first heard
         // near an end was resting there. One first heard all the way over may
@@ -241,7 +242,7 @@ impl Rest {
             self.middle = true;
             self.end = false;
         }
-        let long = if self.middle || mapped { RESTS_AT_END_FOR_A_STICK } else { RESTS_AT_END };
+        let long = if self.middle || known { RESTS_AT_END_FOR_A_STICK } else { RESTS_AT_END };
         if value.abs() > 0.9 && still >= long {
             self.end = true;
             self.middle &= still < NEVER_A_STICK;
@@ -254,6 +255,15 @@ impl Rest {
     fn is_no_stick(&self) -> bool {
         self.end && !self.middle
     }
+}
+
+/// Whether an axis gilrs takes for a stick is nearly always one: on a pad on
+/// its list, but for 8BitDo's outside their XInput mode, the only ones of
+/// theirs asked about here. The list has the Ultimate 2C over Bluetooth
+/// (2dc8:301b), and a player's still had the right stick held up, most
+/// likely a trigger at rest. Its buttons are trusted all the same (`trusted`).
+fn sticks_known(mapped: bool, vendor: Option<u16>) -> bool {
+    mapped && vendor != Some(EIGHT_BIT_DO)
 }
 
 /// The sticks of one pad: left and right, across and up.
@@ -325,9 +335,10 @@ fn sdl_held(pad: &gilrs::Gamepad, rests: Option<&mut Rests>) -> (Vec<&'static st
         return (held, Pushed { sticks: values, triggers });
     };
     let (now, mapped) = (Instant::now(), is_mapped(pad));
+    let known = sticks_known(mapped, pad.vendor_id());
     let mut values = [0.0; 4];
     for ((value, axis), rest) in values.iter_mut().zip(sticks).zip(rests.iter_mut()) {
-        *value = rest.look(pad.axis_data(axis).map(|data| data.value()), mapped, now);
+        *value = rest.look(pad.axis_data(axis).map(|data| data.value()), known, now);
     }
     held.extend(stick_directions(values));
     trusted(held, Pushed { sticks: values, triggers }, mapped, rests)
@@ -1378,6 +1389,17 @@ mod tests {
         // One on the list may be held from the start to scroll.
         let (mut rest, mut clock) = (Rest::default(), Instant::now());
         assert_eq!(stays_on(&mut rest, -1.0, true, &mut clock, 10_000), -1.0);
+    }
+
+    #[test]
+    fn a_listed_8bitdo_loses_a_stick_held_from_the_start_and_keeps_its_buttons() {
+        let known = sticks_known(true, Some(EIGHT_BIT_DO));
+        let (mut rests, mut clock) = (Rests::default(), Instant::now());
+        assert_eq!(stays_on(&mut rests[3], 1.0, known, &mut clock, 1000), 1.0, "too soon to tell");
+        assert_eq!(stays_on(&mut rests[3], 1.0, known, &mut clock, 1500), 0.0);
+        let held = trusted(vec!["South", "Guide"], Pushed::default(), true, &rests).0;
+        assert_eq!(held, ["South", "Guide"]);
+        assert!(sticks_known(true, Some(0x054C)));
     }
 
     #[test]
