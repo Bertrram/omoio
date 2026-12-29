@@ -2712,6 +2712,19 @@ test("A game whose drive comes back is no longer Offline, without a restart", as
     store.setGames([game(false)]);
     await comeBack();
     check(reads() === 3, "looked from under Big Picture");
+
+    store.setBigPicture({ on: false, suspended: false });
+    let say!: (games: Game[]) => void;
+    answer("list_games", () => new Promise<Game[]>((resolve) => (say = resolve)));
+    const other = (there: boolean) => ({ ...game(there), title_id: "BLES00000" });
+    store.setGames([game(false), other(false)]);
+    await comeBack();
+    check(reads() === 4, "looks again");
+    const found = [game(true), other(false)];
+    store.setGames(found);
+    say([game(false), other(true)]);
+    await settled();
+    check(store.get().games === found, "a slow look put its old list over a newer one");
   } finally {
     performance.now = clock;
     store.setBigPicture({ on: false, suspended: false });

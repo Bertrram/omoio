@@ -16,12 +16,16 @@ let lookedAt = -APART_MS;
 /// a game went or came back: every new list draws the pages again.
 async function look(): Promise<void> {
   const busy = () => store.get().playing !== null || startWaits();
-  const away = store.get().games?.some((game) => game.set_up && !game.available);
+  const before = store.get().games;
+  const away = before?.some((game) => game.set_up && !game.available);
   if (!away || looking || busy() || performance.now() - lookedAt < APART_MS) return;
   looking = true;
   try {
     const games = await listGames();
-    const was = new Map(store.get().games?.map((game) => [game.title_id, game.available]));
+    // A drive that is gone can take many seconds to say so. A list set
+    // meanwhile, as by Find game or an import, is newer than this one.
+    if (store.get().games !== before) return;
+    const was = new Map(before?.map((game) => [game.title_id, game.available]));
     const changed = games.some((game) => was.has(game.title_id) && was.get(game.title_id) !== game.available);
     if (changed && !busy()) store.setGames(games);
   } catch {
