@@ -152,8 +152,9 @@ struct Sent {
     peer: Mutex<Option<Arc<Peer>>>,
     /// How the picture was doing last.
     view: Mutex<Option<View>>,
-    /// The encoders that have hung in this session, by name.
-    hung: Mutex<Vec<String>>,
+    /// The encoders that have hung, by name, each with the process of the game
+    /// it was in. One may only have stalled, so the next game has it back.
+    hung: Mutex<Vec<(u32, String)>>,
 }
 
 impl Sent {
@@ -195,12 +196,12 @@ impl Out for Sent {
         }
     }
 
-    fn hung(&self, encoder: &str) {
-        hold(&self.hung).push(encoder.into());
+    fn hung(&self, pid: u32, encoder: &str) {
+        hold(&self.hung).push((pid, encoder.into()));
     }
 
-    fn has_hung(&self, encoder: &str) -> bool {
-        hold(&self.hung).iter().any(|hung| hung == encoder)
+    fn has_hung(&self, pid: u32, encoder: &str) -> bool {
+        hold(&self.hung).iter().any(|(game, hung)| *game == pid && hung == encoder)
     }
 }
 
@@ -406,5 +407,19 @@ impl Parts for Real {
 
     fn clock_us(&self) -> u64 {
         clock_us()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_encoder_that_hung_is_left_out_for_that_game_only() {
+        let sent = Sent::default();
+        sent.hung(7, "Card");
+        assert!(sent.has_hung(7, "Card"));
+        assert!(!sent.has_hung(7, "Windows"));
+        assert!(!sent.has_hung(8, "Card"), "the next game has it back");
     }
 }

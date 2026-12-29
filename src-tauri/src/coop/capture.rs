@@ -157,11 +157,11 @@ impl Fresh {
 ///
 /// It goes on through a window that changes size or screen or is minimised,
 /// and through an encoder that fails, and tells `out` what the players should
-/// know of it. An encoder that hung before in this session is left out: the
-/// same driver would hang again, or worse (`same_again`).
+/// know of it. An encoder that hung before in this game is left out: the same
+/// driver would likely hang again. The next game tries it afresh.
 pub fn picture(window: isize, pid: u32, setting: Arc<Mutex<Setting>>, out: Arc<dyn Out>) -> Result<Running, Trouble> {
     let hung = out.clone();
-    let fit = move || makers().into_iter().filter(|maker| !hung.has_hung(&maker.name)).collect();
+    let fit = move || makers().into_iter().filter(|maker| !hung.has_hung(pid, &maker.name)).collect();
     picture_by(fit, window, pid, setting, out)
 }
 
@@ -575,7 +575,7 @@ impl Work {
         // The one before it has to be gone: both would be the same one.
         let finished = match self.encoder.take() {
             Some(encoder) if why == Change::Hung => {
-                self.links.out.hung(&self.maker.name);
+                self.links.out.hung(self.pid, &self.maker.name);
                 encoder.leave();
                 false
             }

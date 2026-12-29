@@ -132,10 +132,10 @@ pub trait Out: Send + Sync {
     }
     /// How the picture is doing, each time that changes.
     fn view(&self, _view: View) {}
-    /// The encoder of this name has hung.
-    fn hung(&self, _encoder: &str) {}
-    /// Whether one of this name has, in this session. It isn't started again.
-    fn has_hung(&self, _encoder: &str) -> bool {
+    /// The encoder of this name has hung in the game that is process `pid`.
+    fn hung(&self, _pid: u32, _encoder: &str) {}
+    /// Whether one of this name has, in this game. It isn't started again.
+    fn has_hung(&self, _pid: u32, _encoder: &str) -> bool {
         false
     }
 }
