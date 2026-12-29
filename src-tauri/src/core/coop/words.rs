@@ -138,6 +138,9 @@ pub enum FromHost {
     Swap { code: String },
     /// This Omoio can hold a session at rest.
     Keeps {},
+    /// The game's picture has ended on this PC, and starting it again didn't
+    /// help. One that doesn't know the word leaves it.
+    NoPicture {},
     Bye { why: Why },
 }
 
@@ -269,6 +272,7 @@ mod tests {
             (FromHost::Duel { b: duel() }, format!(r#"{{"t":"duel","b":"{step}"}}"#)),
             (FromHost::Swap { code: "omoio1-A".into() }, r#"{"t":"swap","code":"omoio1-A"}"#.to_string()),
             (FromHost::Keeps {}, r#"{"t":"keeps"}"#.to_string()),
+            (FromHost::NoPicture {}, r#"{"t":"no-picture"}"#.to_string()),
             (FromHost::Bye { why: Why::GameEnded }, r#"{"t":"bye","why":"game-ended"}"#.to_string()),
         ] {
             assert_eq!(serde_json::to_string(&word).unwrap(), json);

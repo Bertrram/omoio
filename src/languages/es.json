@@ -2653,6 +2653,8 @@
   "The game still hears the controller while Big Picture is open.": "El juego sigue recibiendo el mando mientras Big Picture está abierto.",
   "The game stopped before your friend was in, so the code doesn't work any more. Make a new one.": "El juego se detuvo antes de que entrara tu amigo, así que el código ya no funciona. Crea uno nuevo.",
   "The game stopped on your friend's PC.": "El juego se detuvo en el PC de tu amigo.",
+  "{host}'s PC can't send the picture any more": "El PC de {host} ya no puede enviar la imagen",
+  "Ask {host} to start the game again.": "Pide a {host} que vuelva a iniciar el juego.",
   "The game stopped on {host}'s PC.": "El juego se detuvo en el PC de {host}.",
   "The game uses one vehicle at a time.": "El juego usa un solo vehículo a la vez.",
   "The game writes a vehicle or gadget to a Blank Tag on the centre pad when you build it.": "El juego escribe el vehículo o artilugio en una etiqueta vacía de la zona central cuando lo construyes.",

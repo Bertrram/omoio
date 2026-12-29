@@ -405,6 +405,8 @@ impl<P: Parts> Friend<P> {
                 self.say_duel(words);
             }
             FromHost::Turn { now } => self.state.turn = Some(now),
+            // The page says it to the player.
+            FromHost::NoPicture {} => crate::omoio_log::line("the picture of a friend's game: their Omoio can't send it any more"),
             FromHost::Bye { why } => {
                 let text = match why {
                     Why::Removed => format!("{name} ended it for you."),

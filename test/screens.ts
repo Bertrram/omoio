@@ -28,7 +28,7 @@ import { openUpdates } from "../src/components/updatesSheet";
 import * as friend from "../src/coop/session";
 import { whileStarting } from "../src/starts";
 import { figureMenu, hostPuts, type Figures } from "../src/coop/toyFigures";
-import { start } from "../src/coop/visitWords";
+import { after, over, start } from "../src/coop/visitWords";
 import { pressAsk } from "../src/menu/ask";
 import { notify } from "../src/menu/notices";
 import { borrow, here, host, page as modePage, reload, turnTo, type Host, type Pick } from "../src/modes/host";
@@ -2337,6 +2337,15 @@ test("A player who left a friend's game can still host their own, and finds the 
   friend.openJoin();
   check(page().querySelector('[data-key="friend:again"]') !== null, "the way back is where friends are joined");
   send("coop", NOBODY_THERE);
+});
+
+test("A friend is told when the host's Omoio gives up on the picture", async () => {
+  const playing = after({ ...start, met: true, picture: true, host: "Mia" }, { t: "phase", now: "playing" });
+  check(over(playing) === null, "nothing is over the picture");
+  const gaveUp = after(playing, { t: "no-picture" });
+  check(over(gaveUp)?.title === "Mia's PC can't send the picture any more", "said: " + over(gaveUp)?.title);
+  const next = after(after(gaveUp, { t: "phase", now: "waiting" }), { t: "phase", now: "playing" });
+  check(over(next) === null, "the next game begins afresh");
 });
 
 test("Cancel stops a friend the host has let in again", async () => {

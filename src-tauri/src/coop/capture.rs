@@ -152,9 +152,12 @@ impl Fresh {
 ///
 /// It goes on through a window that changes size or screen or is minimised,
 /// and through an encoder that fails, and tells `out` what the players should
-/// know of it.
+/// know of it. An encoder that hung before in this session is left out: the
+/// same driver would hang again, or worse (`same_again`).
 pub fn picture(window: isize, pid: u32, setting: Arc<Mutex<Setting>>, out: Arc<dyn Out>) -> Result<Running, Trouble> {
-    picture_by(makers, window, pid, setting, out)
+    let hung = out.clone();
+    let fit = move || makers().into_iter().filter(|maker| !hung.has_hung(&maker.name)).collect();
+    picture_by(fit, window, pid, setting, out)
 }
 
 /// How often a game that is away is looked for.
@@ -198,6 +201,7 @@ pub fn picture_by(
                 // Nobody waits for the answer any more once the game was away.
                 Err(trouble) => {
                     if say.send(Err(trouble)).is_err() {
+                        ended(trouble);
                         out.view(View::Ended(trouble));
                     }
                 }
@@ -366,6 +370,7 @@ impl Work {
     fn go_on(&mut self, stop: &AtomicBool) {
         while !stop.load(Ordering::Relaxed) {
             if let Err(trouble) = self.step() {
+                ended(trouble);
                 self.tell(View::Ended(trouble));
                 return;
             }
@@ -534,6 +539,7 @@ impl Work {
         // The one before it has to be gone: both would be the same one.
         let finished = match self.encoder.take() {
             Some(encoder) if why == Change::Hung => {
+                self.links.out.hung(&self.maker.name);
                 encoder.leave();
                 false
             }
@@ -562,6 +568,11 @@ impl Work {
         self.waiting = self.waiting.take().or(self.last.take().map(|last| last.shot));
         self.look()
     }
+}
+
+/// Every end but the one that was asked for is in the log, with why.
+fn ended(trouble: Trouble) {
+    crate::omoio_log::line(&format!("a friend's picture: ended, {trouble:?}"));
 }
 
 /// Where `window` is on its screen, for the log. A graphics card may give the

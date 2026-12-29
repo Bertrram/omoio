@@ -128,6 +128,7 @@ export type FromHost =
   | { t: "duel"; b: string }
   | { t: "swap"; code: string }
   | { t: "keeps" }
+  | { t: "no-picture" }
   | { t: "bye"; why: Why };
 
 /// What Rust tells the friend's page over its channel.

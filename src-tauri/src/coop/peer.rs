@@ -132,6 +132,12 @@ pub trait Out: Send + Sync {
     }
     /// How the picture is doing, each time that changes.
     fn view(&self, _view: View) {}
+    /// The encoder of this name has hung.
+    fn hung(&self, _encoder: &str) {}
+    /// Whether one of this name has, in this session. It isn't started again.
+    fn has_hung(&self, _encoder: &str) -> bool {
+        false
+    }
 }
 
 /// What the packets go over: the `Path`, or a test's own line.

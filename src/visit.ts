@@ -77,6 +77,7 @@ const line = link(video, last, audio, hand, {
       change({ picture: true });
       note(turnNote(visit));
     }
+    if (visit.gaveUp) change({ gaveUp: false });
     if (now < height) note(t("Lower picture quality, to keep up"));
     height = now;
   },

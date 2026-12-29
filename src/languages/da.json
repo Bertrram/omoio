@@ -2653,6 +2653,8 @@
   "The game still hears the controller while Big Picture is open.": "Spillet reagerer stadig på controlleren, mens Big Picture er åbent.",
   "The game stopped before your friend was in, so the code doesn't work any more. Make a new one.": "Spillet stoppede, før din ven var med, så koden virker ikke længere. Lav en ny.",
   "The game stopped on your friend's PC.": "Spillet stoppede på din vens pc.",
+  "{host}'s PC can't send the picture any more": "Pc'en hos {host} kan ikke sende billedet længere",
+  "Ask {host} to start the game again.": "Bed {host} om at starte spillet igen.",
   "The game stopped on {host}'s PC.": "Spillet stoppede på pc'en hos {host}.",
   "The game uses one vehicle at a time.": "Spillet bruger ét fartøj ad gangen.",
   "The game writes a vehicle or gadget to a Blank Tag on the centre pad when you build it.": "Spillet skriver et fartøj eller en gadget på et tomt tag på det midterste felt, når du bygger det.",

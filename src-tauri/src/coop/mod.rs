@@ -70,6 +70,12 @@ pub enum Trouble {
 }
 
 impl Trouble {
+    /// Whether the picture may well come if it is started once more: a driver
+    /// that crashed is back after a while, and there may be another encoder.
+    fn may_pass(self) -> bool {
+        matches!(self, Trouble::NoCapture | Trouble::NoEncoder | Trouble::EncoderBusy)
+    }
+
     /// What the player is told, with what to do about it.
     pub fn says(self) -> &'static str {
         match self {

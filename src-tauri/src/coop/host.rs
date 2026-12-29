@@ -53,6 +53,12 @@ const ASKS_AGAIN: Duration = Duration::from_secs(30);
 const HOME_IN: Duration = Duration::from_millis(2_200);
 const HOME_IN_STOPPING: Duration = Duration::from_millis(1_500);
 
+/// A picture that ended while the game goes on starts again after this long,
+/// this often in a row. The count starts over after one that lasted.
+const PICTURE_AGAIN_IN: Duration = Duration::from_secs(3);
+const PICTURE_TRIES: u32 = 3;
+const PICTURE_LASTED: Duration = Duration::from_secs(60);
+
 /// How often the thread looks at what time alone changes.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
@@ -199,6 +205,17 @@ struct Linked {
     slow: bool,
 }
 
+/// The picture and sound that are sent.
+#[derive(Default)]
+struct Captured {
+    /// The game's window they are of.
+    window: Option<isize>,
+    began: Option<Instant>,
+    /// When they start again, and how often they did.
+    again: Option<Instant>,
+    tries: u32,
+}
+
 pub(super) struct Host<P> {
     parts: P,
     about: About,
@@ -206,8 +223,7 @@ pub(super) struct Host<P> {
     turns: Arc<Mutex<Turns>>,
     stage: Stage,
     game: Game,
-    /// The game's window whose picture is sent.
-    captured: Option<isize>,
+    captured: Captured,
     state: CoopState,
     /// When `state.seconds_left` runs out, for a code.
     until: Option<Instant>,
@@ -250,7 +266,7 @@ impl<P: Parts> Host<P> {
             duels: about.duels.is_some(),
             ..CoopState::default()
         };
-        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: None, state, until: None, shown: None, brought: false, duel: Table::new(Side::Host), placing: None, lent: false, kept: false, lend_said: None, ending: None };
+        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: Captured::default(), state, until: None, shown: None, brought: false, duel: Table::new(Side::Host), placing: None, lent: false, kept: false, lend_said: None, ending: None };
         host.look(Instant::now());
         host
     }
@@ -319,6 +335,7 @@ impl<P: Parts> Host<P> {
             Told::Sending(troubles) => {
                 let words: Vec<_> = troubles.iter().map(|trouble| trouble.says()).collect();
                 self.state.problem = (!words.is_empty()).then(|| Problem { text: words.join(" "), can: Vec::new() });
+                troubles.into_iter().for_each(|trouble| self.picture_ended(trouble, now));
             }
             Told::Game(game) => {
                 // Each start of a game begins with the host.
@@ -326,7 +343,7 @@ impl<P: Parts> Host<P> {
                     hold(&self.turns).pass(Turn::Host);
                 }
                 if game == Game::NotOn {
-                    self.captured = None;
+                    self.captured = Captured::default();
                 }
                 self.game = game;
             }
@@ -622,7 +639,7 @@ impl<P: Parts> Host<P> {
         }
         (self.lent, self.kept, self.placing, self.lend_said) = (false, false, None, None);
         self.duel = Table::new(Side::Host);
-        self.captured = None;
+        self.captured = Captured::default();
         self.parts.rest();
         if !linked.up {
             linked.down.get_or_insert(now);
@@ -686,6 +703,7 @@ impl<P: Parts> Host<P> {
             }
             Said::View(View::Ended(trouble)) if trouble != Trouble::GameClosed => {
                 self.state.problem = Some(Problem { text: trouble.says().into(), can: Vec::new() });
+                self.picture_ended(trouble, now);
             }
             Said::View(View::Slow) => {
                 let text = "Your friend sees 30 pictures a second, since this PC's graphics card isn't making the video.".into();
@@ -706,6 +724,24 @@ impl<P: Parts> Host<P> {
                     linked.gone.get_or_insert(now);
                 }
             }
+        }
+    }
+
+    /// Has the picture start again, or tells the friend that it won't. The
+    /// sound goes on by itself meanwhile, so nothing else would show it.
+    fn picture_ended(&mut self, trouble: Trouble, now: Instant) {
+        let captured = &mut self.captured;
+        if !trouble.may_pass() || captured.window.is_none() || captured.again.is_some() {
+            return;
+        }
+        if captured.began.is_some_and(|began| now.saturating_duration_since(began) >= PICTURE_LASTED) {
+            captured.tries = 0;
+        }
+        if captured.tries < PICTURE_TRIES {
+            captured.tries += 1;
+            captured.again = Some(now + PICTURE_AGAIN_IN);
+        } else {
+            self.parts.say(&FromHost::NoPicture {});
         }
     }
 
@@ -931,8 +967,9 @@ impl<P: Parts> Host<P> {
         if !linked.here {
             return;
         }
-        if let Some((window, pid)) = on.filter(|(window, _)| self.captured != Some(*window)) {
-            self.captured = Some(window);
+        let again = self.captured.again.is_some_and(|at| now >= at);
+        if let Some((window, pid)) = on.filter(|(window, _)| again || self.captured.window != Some(*window)) {
+            self.captured = Captured { window: Some(window), began: Some(now), again: None, tries: self.captured.tries };
             self.parts.capture(window, pid);
         }
         if linked.told_phase != Some(phase) {
