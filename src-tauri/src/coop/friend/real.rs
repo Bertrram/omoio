@@ -401,7 +401,8 @@ fn feed(app: &AppHandle, page: &Channel<ToPage>, stop: &AtomicBool, pressed: imp
         if first || now != holds.as_ref() || button != opener {
             let now = now.cloned();
             let family = now.as_ref().map(|player| player.pad.family.clone());
-            let _ = page.send(ToPage::Hands { family, opener: button.clone() });
+            let east = now.as_ref().map(|player| player.input("East").to_string());
+            let _ = page.send(ToPage::Hands { family, opener: button.clone(), east });
             if now != holds {
                 let with = now.as_ref().map_or("nothing", |player| player.pad.name.as_str());
                 crate::omoio_log::line(&format!("a friend's game: this player has {with}"));

@@ -3501,7 +3501,7 @@ function tellJoining(): boolean {
   notify({
     ...notice,
     kind: "hint",
-    detail: t("For player 2? They press B, or Circle on PlayStation, when the game shows Join Game. Then take this Skylander off and put it on again."),
+    detail: t("For player 2? They press B, Circle on PlayStation or E on the keyboard, when the game shows Join Game. Then take this Skylander off and put it on again."),
   });
   return true;
 }

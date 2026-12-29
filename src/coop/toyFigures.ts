@@ -2,6 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { visitFigures, visitOff, visitPut, type OwnFigure } from "../api";
 import { image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS } from "../menu/elements";
+import { hostPutsSecond } from "./toy";
 import type { CoopState, ToPage } from "./types";
 import type { Visit } from "./visitWords";
 import { list, said, t } from "../language";
@@ -32,6 +33,20 @@ export const NONE: Figures = { t: "figures", on: [], mine: [], said: null };
 export function hostPuts(visit: Visit): string | null {
   if (visit.figures || !visit.way || visit.phase === "waiting" || !/skylanders|disney infinity|lego dimensions/i.test(visit.title)) return null;
   return t("{host} puts the figures on for both of you. Say which one you want.", { host: visit.host ?? t("Your friend") });
+}
+
+/// How this player gets into the game, where pressing any button isn't how.
+/// `button` is what the right face button is called on what they play with.
+/// Trap Team on the Wii U takes only the Wii U's A for it, and shows only now
+/// and then that it does (tried 25 December 2026). In the others player 2 is
+/// in once there is a Skylander for them, and no game answers them before a
+/// level.
+export function joinWords(visit: Visit, button: string | null): string | null {
+  if (visit.way === "two" && visit.console === "wiiu" && /trap team/i.test(visit.title)) {
+    return button && t("In the game, press {button} when it shows Join Game.", { button });
+  }
+  if (!hostPutsSecond(visit)) return null;
+  return t("Your buttons work once {host} is in a level and has put a second Skylander on.", { host: visit.host ?? t("Your friend") });
 }
 
 /// What the host has on the portal, in a line. `none` when this player has no

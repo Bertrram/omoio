@@ -5,9 +5,9 @@ import "./styles/visit.css";
 import { visitAnswer, visitAskTurn, visitDuel, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOpen, visitPictures, type PadFamily } from "./api";
 import { MARK } from "./components/icons";
 import { capFace } from "./components/padArt";
-import { nameOf } from "./components/padNames";
+import { keyboardLayout, keyNames, nameOf, type KeyLayout } from "./components/padNames";
 import { duelPage, duelSays, type DuelPage } from "./coop/toyDuel";
-import { figureMenu, HOME_FIRST, hostPuts, MENU, NONE, type FigureMenu, type Figures } from "./coop/toyFigures";
+import { figureMenu, HOME_FIRST, hostPuts, joinWords, MENU, NONE, type FigureMenu, type Figures } from "./coop/toyFigures";
 import { Hand } from "./coop/hand";
 import { link } from "./coop/link";
 import type { Duel, FromHost, ToPage } from "./coop/types";
@@ -30,6 +30,8 @@ const GONE = 3_000;
 const WAITS = 60_000;
 /// How long a note stays, and how long until the host can be asked again.
 const NOTE = 4_000;
+/// For what the player has to do something about later.
+const READ = 10_000;
 const ASK_AGAIN = 30_000;
 /// A held direction goes on through the card, as in the menus over a game.
 const REPEAT_AFTER = 380;
@@ -55,6 +57,9 @@ const noteBox = find<HTMLElement>(".visit-note");
 let visit: Visit = { ...start, front: document.hasFocus() };
 let family: PadFamily | null = null;
 let opener = "";
+/// What the right face button is on, and what the keys print here.
+let east: string | null = null;
+let keys: KeyLayout = null;
 /// How long a lost line is waited for in a game, once Omoio has said.
 let waits = WAITS;
 let noteUntil = 0;
@@ -75,7 +80,8 @@ const line = link(video, last, audio, hand, {
     if (!visit.picture) {
       firstPicture = performance.now();
       change({ picture: true });
-      note(turnNote(visit));
+      const joins = joinWords(visit, eastName());
+      note(turnNote(visit, joins), joins ? READ : NOTE);
     }
     if (now < height) note(t("Lower picture quality, to keep up"));
     height = now;
@@ -107,6 +113,7 @@ function told(message: ToPage) {
     case "hands":
       family = message.family ?? family;
       opener = message.opener;
+      east = message.east;
       change({ pad: message.family !== null });
       drawBar();
       break;
@@ -158,7 +165,7 @@ function heard(word: FromHost, text: string) {
   if (visit.ended !== before.ended && visit.ended) end(visit.ended);
   if (visit.turn !== before.turn) {
     askedAt = -Infinity;
-    if (visit.picture) note(turnNote(visit));
+    if (visit.picture) note(turnNote(visit, null));
   }
   // The card's first line is now another, and a press on its way to the old
   // one must not land on it.
@@ -276,10 +283,10 @@ function draw() {
 }
 
 /// Says `words` for a moment, at the foot of the picture.
-function note(words: string) {
+function note(words: string, stays = NOTE) {
   noteBox.textContent = words;
   noteBox.classList.add("shown");
-  noteUntil = performance.now() + NOTE;
+  noteUntil = performance.now() + stays;
 }
 
 // ---- the card ----
@@ -308,8 +315,8 @@ function openCard(first?: Pick, leaving = false) {
   inner.setAttribute("aria-label", title);
   inner.append(node("h1", "visit-card-title", title));
   if (leaving) inner.append(node("p", "visit-card-line", `${leaveWords(visit)}${figures.mine.length > 0 ? ` ${HOME_FIRST}` : ""}`));
-  const puts = leaving ? null : hostPuts(visit);
-  if (puts) inner.append(node("p", "visit-card-line", puts));
+  const says = leaving || visit.phase === "waiting" ? [] : [hostPuts(visit), joinWords(visit, eastName())];
+  for (const words of says) if (words) inner.append(node("p", "visit-card-line", words));
   const rows = lines.map(([, words], at) => {
     const row = node("button", "visit-line", words);
     row.onclick = (event) => {
@@ -403,6 +410,13 @@ function closeCard() {
 function named(place: string): string {
   if (!family || family === "keyboard") return place === "South" ? "Enter" : "Esc";
   return nameOf(family, place);
+}
+
+/// What the right face button is called in the game, which on the keyboard is
+/// another key than the one that closes the card.
+function eastName(): string | null {
+  if (!family || !east) return null;
+  return family === "keyboard" ? (keyNames(east, keys)[0] ?? null) : nameOf(family, east);
 }
 
 function select(at: number) {
@@ -540,6 +554,7 @@ window.setInterval(async () => {
   if (!(await line.sound().catch(() => true))) note(t("No sound from this game"));
 }, 1000);
 
+void keyboardLayout().then((layout) => (keys = layout));
 drawBar();
 draw();
 visitOpen(told)

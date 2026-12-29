@@ -26,6 +26,12 @@ export function toyLine(game: Game, friend: WithFriend, way: Way): string {
   return friend.figures ? THEIR_OWN[game.toy] : t("You put on the figures for both of you.");
 }
 
+/// Whether player 2 gets into this game only with a second Skylander on, and
+/// the host is the one to put it there.
+export function hostPutsSecond({ way, figures, title }: { way?: Way | null; figures: boolean; title?: string }): boolean {
+  return way === "two" && !figures && /skylanders/i.test(title ?? "");
+}
+
 /// The toy whose menu works over the running game, if one does.
 export async function toyMenu(): Promise<Toy | null> {
   const [skylanders, other, note] = await Promise.all([

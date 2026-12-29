@@ -138,8 +138,9 @@ export type ToPage =
   /// The menu button: the card opens, or closes.
   | { t: "menu" }
   /// What is in the player's hands, null once the controller is out, and the
-  /// place of the menu button on it.
-  | { t: "hands"; family: PadFamily | null; opener: string }
+  /// place of the menu button on it. `east` is what the right face button is
+  /// on: a place on the pad, or keys separated by spaces.
+  | { t: "hands"; family: PadFamily | null; opener: string; east: string | null }
   /// The figures in the game, and this player's own among them by their files
   /// here: without a slot while on the way in, `leaving` on the way home.
   /// `said` is what came of the last thing asked.
