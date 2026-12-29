@@ -667,6 +667,19 @@ fn what_cant_be_sent_is_said_and_the_game_goes_on() {
     assert!(one.state().step == Step::Playing);
 }
 
+#[test]
+fn the_line_is_noted_every_half_minute_and_when_the_picture_changes_size() {
+    let line = |lost, mended| rate::Line { lost, mended, delay_up_us: 0, kbps: 0 };
+    let began = Instant::now();
+    let at = |ms| began + Duration::from_millis(ms);
+    let mut noted = Noted::default();
+    assert_eq!(noted.hear(&line(0.5, 0.0), 720, at(0)), Some(0.5), "the first says what it begins with");
+    assert_eq!(noted.hear(&line(0.0, 0.0), 720, at(100)), None);
+    assert_eq!(noted.hear(&line(0.25, 0.25), 720, at(30_000)), Some(0.25), "both kinds, over all reports");
+    assert_eq!(noted.hear(&line(0.0, 0.0), 540, at(31_000)), Some(0.0));
+    assert_eq!(noted.hear(&line(0.0, 0.0), 540, at(60_900)), None);
+}
+
 /// The picture ends on the host's side, with the friend still there.
 fn picture_ends(one: &mut Try, trouble: Trouble) {
     let epoch = one.epoch();

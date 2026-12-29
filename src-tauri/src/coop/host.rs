@@ -23,7 +23,7 @@ use crate::core::console::Console;
 use crate::core::coop::address::{NoWay, GIVE_UP};
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
 use crate::core::coop::pad::FriendPad;
-use crate::core::coop::rate::{Rate, Setting};
+use crate::core::coop::rate::{self, Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, DuelShown, Line, Problem, Step, Who};
 use crate::core::coop::turns::{Turn, Turns, Way, TAKEN_BACK_AFTER};
 use crate::core::coop::words::{self, Bytes16, Bytes256, FromFriend, FromHost, Phase, Why, VERSION};
@@ -58,6 +58,9 @@ const HOME_IN_STOPPING: Duration = Duration::from_millis(1_500);
 const PICTURE_AGAIN_IN: Duration = Duration::from_secs(3);
 const PICTURE_TRIES: u32 = 3;
 const PICTURE_LASTED: Duration = Duration::from_secs(60);
+
+/// How often the log says how the line to the friend does.
+const LINE_NOTED: Duration = Duration::from_secs(30);
 
 /// How often the thread looks at what time alone changes.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
@@ -203,6 +206,34 @@ struct Linked {
     told_turn: Option<Turn>,
     asked: Option<Instant>,
     slow: bool,
+    noted: Noted,
+}
+
+/// What the friend's side reported of the line since the log last said it.
+#[derive(Default)]
+struct Noted {
+    since: Option<Instant>,
+    reports: u32,
+    /// The shares lost in each, added up.
+    lost: f32,
+    height: u16,
+}
+
+impl Noted {
+    /// Hears a report, and gives what is to be said when it is time: every
+    /// half minute, and when the picture's size changes.
+    fn hear(&mut self, line: &rate::Line, height: u16, now: Instant) -> Option<f32> {
+        self.reports += 1;
+        self.lost += line.lost + line.mended;
+        let long = now.saturating_duration_since(*self.since.get_or_insert(now)) >= LINE_NOTED;
+        let other = std::mem::replace(&mut self.height, height) != height;
+        if !long && !other {
+            return None;
+        }
+        let lost = self.lost / self.reports as f32;
+        *self = Noted { since: Some(now), height, ..Noted::default() };
+        Some(lost)
+    }
 }
 
 /// The picture and sound that are sent.
@@ -559,6 +590,7 @@ impl<P: Parts> Host<P> {
             told_turn: None,
             asked: None,
             slow: false,
+            noted: Noted::default(),
         }));
     }
 
@@ -583,6 +615,16 @@ impl<P: Parts> Host<P> {
                 let ms = now.saturating_duration_since(linked.since).as_millis() as u64;
                 let setting = linked.rate.hear(line, ms);
                 self.parts.send(setting, linked.rate.total_kbps());
+                if let (Some(lost), Game::On { .. }) = (linked.noted.hear(&line, setting.height, now), self.game) {
+                    let delay = self.state.delay_ms.map_or("not known".into(), |ms| format!("{ms} ms"));
+                    crate::omoio_log::line(&format!(
+                        "a friend's line: {} kbit/s for all, {} of it the picture at {} lines, {:.1}% lost or mended, the friend's delay {delay}",
+                        linked.rate.total_kbps(),
+                        setting.video_kbps,
+                        setting.height,
+                        lost * 100.0
+                    ));
+                }
             }
             Heard::Bye => self.left(),
             // On its way since before they were let in again.

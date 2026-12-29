@@ -12,7 +12,7 @@ use super::encode::{makers, Encoded, Encoder, Maker, Nv12, Shape, Told};
 use super::peer::Out;
 use super::{Running, Trouble};
 use crate::core::coop::rate::Setting;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -72,6 +72,11 @@ const CLOSES: Duration = Duration::from_millis(500);
 /// stands still gives none either.
 const STANDS: Duration = Duration::from_secs(3);
 const STANDS_AGAIN: Duration = Duration::from_secs(30);
+
+/// How often the log says how many pictures there were and how large, and the
+/// shortest time that is worth saying it of.
+const TALLY: Duration = Duration::from_secs(30);
+const TALLY_LEAST: Duration = Duration::from_secs(1);
 
 /// How the picture is doing, for both players to be told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,6 +255,8 @@ struct Links {
     setting: Arc<Mutex<Setting>>,
     out: Arc<dyn Out>,
     wake: Sender<Wake>,
+    /// The bytes of the pictures the encoders gave since the last tally.
+    made: Arc<AtomicU64>,
 }
 
 impl Links {
@@ -266,6 +273,7 @@ impl Links {
                 Told::Ready => Wake::Ready(turn),
                 Told::Failed => Wake::Failed(turn),
                 Told::Picture { bytes, at_us, key } => {
+                    links.made.fetch_add(bytes.len() as u64, Ordering::Relaxed);
                     links.out.video(Encoded { bytes, at_us, key, k: links.setting().k });
                     Wake::Made(turn)
                 }
@@ -286,6 +294,9 @@ struct Work {
     begun: Instant,
     failures: u32,
     fresh: Fresh,
+    /// Since when the pictures are counted, and how many the encoder was given.
+    counted: Instant,
+    given: u32,
     makers: std::vec::IntoIter<Maker>,
     maker: Maker,
     /// `None` only while another is started.
@@ -330,7 +341,7 @@ impl Work {
     ) -> Result<Work, Trouble> {
         let (wake, woken) = channel();
         let grab = Grab::start(window, wake.clone()).map_err(|_| Trouble::NoCapture)?;
-        let links = Links { setting, out, wake };
+        let links = Links { setting, out, wake, made: Arc::default() };
         let had_card = makers.iter().any(|maker| maker.card);
         let mut makers = makers.into_iter();
         let (maker, encoder) = makers
@@ -346,6 +357,8 @@ impl Work {
             begun: now,
             failures: 0,
             fresh: Fresh::new(now),
+            counted: now,
+            given: 0,
             makers,
             maker,
             encoder: Some(encoder),
@@ -387,6 +400,9 @@ impl Work {
         }
         let wake = self.woken.recv_timeout(wait).ok();
         self.hear(wake)?;
+        if self.counted.elapsed() >= TALLY {
+            self.tally();
+        }
         while has_hung(Instant::now(), self.owing, self.ready == 0 && (self.waiting.is_some() || self.last.is_some()), self.silent) {
             // What it said may wait behind something else when this thread was
             // held up.
@@ -444,6 +460,23 @@ impl Work {
         Ok(())
     }
 
+    /// Writes how many pictures there were since the last time, which tells a
+    /// PC that is too slow from a line that is.
+    fn tally(&mut self) {
+        let took = self.counted.elapsed();
+        let Some(encoder) = self.encoder.as_ref().filter(|_| took >= TALLY_LEAST) else { return };
+        let tally = Tally {
+            took,
+            captured: std::mem::take(&mut self.grab.came),
+            given: std::mem::take(&mut self.given),
+            bytes: self.links.made.swap(0, Ordering::Relaxed),
+            asked_kbps: self.links.setting().video_kbps,
+            height: encoder.shape().height,
+        };
+        self.counted = Instant::now();
+        crate::omoio_log::line(&format!("a friend's picture: {}", tally.words()));
+    }
+
     fn tell(&mut self, view: View) {
         if self.view != Some(view) {
             self.view = Some(view);
@@ -497,6 +530,7 @@ impl Work {
         if given.is_err() {
             return self.start_encoder(Change::Failed);
         }
+        self.given += 1;
         (self.ready, self.silent) = (self.ready - 1, now);
         self.owing.get_or_insert(now);
         // Counted on from when this one was due, since a game's pictures don't
@@ -534,6 +568,8 @@ impl Work {
     /// Starts this encoder anew, or the next one when this one may not be or
     /// won't start.
     fn start_encoder(&mut self, why: Change) -> Result<(), Trouble> {
+        // What was counted is the old one's, and of the old size.
+        self.tally();
         let (worked, before) = (self.encoder_began.elapsed(), encoder_name(&self.maker));
         let log = |then: &str| crate::omoio_log::line(&format!("a friend's picture: {before} {then}, {why:?} after {} s", worked.as_secs()));
         // The one before it has to be gone: both would be the same one.
@@ -567,6 +603,34 @@ impl Work {
         self.whole_at = Some(now);
         self.waiting = self.waiting.take().or(self.last.take().map(|last| last.shot));
         self.look()
+    }
+}
+
+/// What there was of the picture in some time, for the log.
+struct Tally {
+    took: Duration,
+    /// How many new pictures Windows gave, and how many went to the encoder,
+    /// with those that were shown again.
+    captured: u32,
+    given: u32,
+    bytes: u64,
+    /// What the encoder is to use now.
+    asked_kbps: u32,
+    height: u32,
+}
+
+impl Tally {
+    fn words(&self) -> String {
+        let secs = self.took.as_secs_f64();
+        format!(
+            "{:.0} s with {:.0} new pictures a second, {:.0} to the encoder, {:.0} kbit/s from it of {} asked, {} lines",
+            secs,
+            f64::from(self.captured) / secs,
+            f64::from(self.given) / secs,
+            self.bytes as f64 * 8.0 / 1000.0 / secs,
+            self.asked_kbps,
+            self.height
+        )
     }
 }
 
@@ -642,6 +706,8 @@ struct Grab {
     /// The size of the pictures the pool makes.
     size: SizeInt32,
     turner: Option<Turner>,
+    /// How many pictures came since the last tally.
+    came: u32,
 }
 
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
@@ -742,7 +808,7 @@ impl Grab {
         let _ = session.SetIsBorderRequired(false);
         let _ = session.SetMinUpdateInterval(TimeSpan { Duration: 10_000 });
         session.StartCapture().map_err(failed("starting the capture"))?;
-        Ok(Grab { window, device, context, for_capture, pool, session, _item: item, size, turner: None })
+        Ok(Grab { window, device, context, for_capture, pool, session, _item: item, size, turner: None, came: 0 })
     }
 
     /// What the graphics card it is captured with is called, for the log.
@@ -761,6 +827,7 @@ impl Grab {
         let mut newest = None;
         while let Ok(frame) = self.pool.TryGetNextFrame() {
             let at_us = frame.SystemRelativeTime()?.Duration as u64 / 10;
+            self.came += 1;
             newest = Some(Shot { frame, part: RECT::default(), at_us });
         }
         if let Some(shot) = &mut newest {
@@ -1079,6 +1146,12 @@ mod tests {
         // that stands still for good is said all the same.
         assert_eq!(fresh.stands(at(20_000)), None);
         assert_eq!(fresh.stands(at(36_000)), Some(Duration::from_millis(26_984)));
+    }
+
+    #[test]
+    fn the_log_says_how_many_pictures_there_were() {
+        let tally = Tally { took: Duration::from_secs(30), captured: 1_790, given: 900, bytes: 9_000_000, asked_kbps: 5_300, height: 720 };
+        assert_eq!(tally.words(), "30 s with 60 new pictures a second, 30 to the encoder, 2400 kbit/s from it of 5300 asked, 720 lines");
     }
 
     #[test]
