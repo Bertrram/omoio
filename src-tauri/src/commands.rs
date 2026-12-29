@@ -2535,7 +2535,10 @@ pub async fn install_update(
     if installed == update.version {
         return note_update(&file, &title_id, installed);
     }
-    let published = rpcs3::updates::available(&title_id).await?;
+    // Stop is heard here too: Sony's server can take half a minute to be
+    // given up on.
+    let asking = rpcs3::updates::available(&title_id);
+    let published = crate::net::or_cancelled(&cancel, asking).await.ok_or("cancelled")??;
     let steps = rpcs3::updates::steps(&published, &installed, &update.version)?;
 
     // Updating is the moment saves are worth keeping: a save written by the

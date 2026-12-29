@@ -215,7 +215,7 @@ fn pinned_client() -> Result<reqwest::Client, String> {
         .with_custom_certificate_verifier(std::sync::Arc::new(PinnedKey { provider }))
         .with_no_client_auth();
 
-    reqwest::Client::builder()
+    crate::net::with_limits(reqwest::Client::builder())
         .use_preconfigured_tls(config)
         .user_agent(super::USER_AGENT)
         .build()
@@ -855,6 +855,17 @@ mod tests {
             expected,
             "the checksum should cover everything but the last {FOOTER} bytes"
         );
+    }
+
+    /// reqwest names the limit only when there is one.
+    #[test]
+    fn sony_is_given_up_on_as_soon_as_any_other_server() {
+        let limit = |client: reqwest::Client| {
+            let told = format!("{client:?}");
+            told.split("read_timeout: ").nth(1).map(|rest| rest.split([',', ' ']).next().unwrap().to_string())
+        };
+        assert!(limit(crate::net::client()).is_some());
+        assert_eq!(limit(pinned_client().unwrap()), limit(crate::net::client()));
     }
 
     /// Talks to Sony. This is the only check that the pin, the handshake and
