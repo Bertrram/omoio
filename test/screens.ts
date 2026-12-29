@@ -28,8 +28,10 @@ import { openUpdates } from "../src/components/updatesSheet";
 import * as friend from "../src/coop/session";
 import { watchForOffline } from "../src/offline";
 import { whileStarting } from "../src/starts";
-import { figureMenu, hostPuts, type Figures } from "../src/coop/toyFigures";
-import { after, over, start } from "../src/coop/visitWords";
+import { figureMenu, hostPuts, joinWords, type Figures } from "../src/coop/toyFigures";
+import { after, over, start, turnNote } from "../src/coop/visitWords";
+import type { CoopState } from "../src/coop/types";
+import { stripSays } from "../src/coop/words";
 import { pressAsk } from "../src/menu/ask";
 import { notify } from "../src/menu/notices";
 import { borrow, here, host, page as modePage, reload, turnTo, type Host, type Pick } from "../src/modes/host";
@@ -2640,6 +2642,33 @@ test("A friend whose game takes no figures of theirs is told who puts them on", 
   check(hostPuts(visit)!.startsWith("Mia puts the figures on for both of you."), "who puts them on");
   check(hostPuts({ ...visit, figures: true }) === null, "they have a menu for it");
   check(hostPuts({ ...visit, title: "Tekken 6" }) === null, "a game without figures");
+});
+
+test("A friend is told how player 2 gets into a Skylanders game", async () => {
+  const of = (console: Console, title: string, figures: boolean) => {
+    const met = after(start, { t: "welcome", v: 1, pc: "", name: "Mia", console, title_id: "", title });
+    return after(after(met, { t: "plays", way: "two", figures }), { t: "phase", now: "playing" });
+  };
+  const trapTeam = of("wiiu", "Skylanders Trap Team", true);
+  check(turnNote(trapTeam, joinWords(trapTeam, "Circle")) === "You are player 2. In the game, press Circle when it shows Join Game.", "the button by its name");
+  check(joinWords(trapTeam, null) === null, "no button to name");
+  const giants = of("ps3", "Skylanders Giants", false);
+  check(joinWords(giants, "B")!.startsWith("In the story, your buttons work once Mia is in a level"), "nothing they press works yet");
+  for (const other of [of("wiiu", "Skylanders Giants", true), of("ps3", "Tekken 6", false), of("ps3", "LEGO Dimensions", false), { ...giants, way: "turns" as const }]) {
+    check(joinWords(other, "B") === null, `${other.title}, ${other.way}`);
+  }
+  for (const title of ["Skylanders SuperChargers", "Skylanders Imaginators"]) {
+    check(joinWords(of("ps3", title, false), "B")!.startsWith("In the story, "), `${title} has races too`);
+  }
+  const racing = of("wii", "Skylanders SuperChargers Racing", false);
+  check(turnNote(racing, joinWords(racing, "B")) === "You are player 2. Press a button to join in.", "races only, with no level to wait for");
+  check(turnNote(of("ps3", "Tekken 6", false), null) === "You are player 2. Press a button to join in.", "any button does");
+
+  const ready = { ...NOBODY_THERE, side: "host", step: "ready", way: "two", name: "Mia", title: "Skylanders Giants" } as CoopState;
+  const strip = (more: object) => stripSays({ ...ready, ...more }, { ...ready, ...more, step: "playing" }, undefined)!.text;
+  check(strip({}) === "Mia is here as player 2. If only one Skylander is on, put one on for them.", strip({}));
+  check(strip({ console: "wii", title: "Skylanders SuperChargers Racing" }) === "Mia is here as player 2.", "races only");
+  check(strip({ figures: true }) === "Mia is here as player 2.", "they bring their own");
 });
 
 test("A villain on the Skylanders page says whether its quest is done and where it is", async () => {

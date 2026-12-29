@@ -1,3 +1,4 @@
+import type { Console } from "../api";
 import type { FromHost, Phase, Turn, Way, Why } from "./types";
 import { t } from "../language";
 import { clock } from "./words";
@@ -11,6 +12,7 @@ export interface Visit {
   /// Names as they may be shown, once the host has said them.
   host: string | null;
   title: string;
+  console: Console | null;
   way: Way | null;
   /// This player can bring what they have saved into the game.
   figures: boolean;
@@ -35,6 +37,7 @@ export interface Visit {
 export const start: Visit = {
   host: null,
   title: "",
+  console: null,
   way: null,
   figures: false,
   turn: "host",
@@ -54,7 +57,7 @@ export const start: Visit = {
 export function after(visit: Visit, word: FromHost): Visit {
   switch (word.t) {
     case "welcome":
-      return { ...visit, met: true, host: shownText(word.name, 24) || t("Friend"), title: shownText(word.title, 120) };
+      return { ...visit, met: true, host: shownText(word.name, 24) || t("Friend"), title: shownText(word.title, 120), console: word.console };
     case "plays":
       return word.way === "two" || word.way === "turns" ? { ...visit, way: word.way, figures: word.figures === true } : visit;
     case "phase":
@@ -140,9 +143,10 @@ export function turnWords(visit: Visit): string {
   return visit.turn === "friend" ? t("Your turn") : t("{host} has the controller", { host: visit.host ?? t("Your friend") });
 }
 
-/// What is said for a moment when the turn changes or play begins.
-export function turnNote(visit: Visit): string {
-  if (visit.way === "two") return t("You are player 2. Press a button to join in.");
+/// What is said for a moment when the turn changes or play begins. `joins` is
+/// how player 2 gets into this game, where that takes more than any button.
+export function turnNote(visit: Visit, joins: string | null): string {
+  if (visit.way === "two") return joins ? `${t("You are player 2.")} ${joins}` : t("You are player 2. Press a button to join in.");
   return visit.turn === "friend" ? t("Your turn") : t("{host} has the controller.", { host: visit.host ?? t("Your friend") });
 }
 

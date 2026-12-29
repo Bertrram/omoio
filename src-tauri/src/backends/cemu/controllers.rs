@@ -755,9 +755,10 @@ fn seat_in(dir: &Path, gamepad: Option<usize>, pro_first: bool, alone: bool) -> 
 /// channel free, in the order of its files (`InputManager::set_controller`,
 /// src/input/InputManager.cpp, v2.6-2), so player 2 is on channel 1 when
 /// player 1 is a Pro Controller and on channel 0 when they have the GamePad.
-/// Unless told otherwise Trap Team is the one game where it is 1, and the one
-/// where a second player's buttons were reported dead (Discord, Zero and
-/// Spruceee).
+/// Unless told otherwise Trap Team is the one game where it is 1. Player 2 is
+/// heard there all the same (tried 25 December 2026): their buttons were
+/// reported dead because only the Wii U's A answers Join Game. With player 2
+/// on the GamePad the game doesn't hear them.
 pub fn seats_told(gamepad: Option<usize>, connected: usize) -> String {
     let mut channels = 0..;
     let mut seats: Vec<String> = (0..connected)

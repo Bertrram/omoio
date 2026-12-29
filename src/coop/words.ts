@@ -1,4 +1,5 @@
 import type { CoopState, Driver, Turn, Way, WithFriend } from "./types";
+import { putSecond } from "./toySecond";
 import { number, saidAs, t } from "../language";
 
 /// What Omoio says about playing with a friend, for every kind of game. Why
@@ -152,8 +153,8 @@ export const PRESS = t("Press a button");
 export const PAD_READY = t("Ready");
 export const KEYS = t("Keyboard and mouse");
 export const TRY_PAD = t("Press a button. It lights up here.");
-export const TRY_KEYS = t("You play on the keyboard and mouse. Press a key you play with, and it lights up here.");
-export const PLUG_IN = t("Plug in a controller, then press a button on it.");
+export const TRY_KEYS = t("You play on the keyboard and mouse. Press a key you play with, and it lights up here. To play on a controller, press a button on it.");
+export const PLUG_IN = t("Plug in a controller, then press a button on it. Or press a key to play on the keyboard and mouse.");
 export const NO_PAD = t("No controller plugged in");
 
 export function turnsLines(state: CoopState): string[] {
@@ -242,6 +243,8 @@ export function stripSays(was: CoopState, now: CoopState, left: number | undefin
   if (now.problem && now.problem.text !== was.problem?.text) return { text: saidAs(now.problem.text, "person"), stays: false };
   if (was.step === "waiting") return { text: t("{name} is back.", { name }), stays: false };
   if (was.step !== "playing") {
+    const second = putSecond(now, name);
+    if (second) return { text: second, stays: false };
     return {
       text: now.way === "turns" ? (now.name ? t("You have the controller. Press [button] to give it to {name}.", { name: now.name }) : t("You have the controller. Press [button] to give it to your friend.")) : t("{name} is here as player 2.", { name }),
       stays: false,

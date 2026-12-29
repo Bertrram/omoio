@@ -323,6 +323,14 @@ fn play(pad: Pad, mut feed: Feed, stop: &AtomicBool, says: impl Fn(Option<Out>))
     let mut comes_back = ComesBack::new(slot, beside, Instant::now());
     let mut last = Instant::now();
     let mut taken_at = last;
+    // Whether each is written down, for a report of a friend the game doesn't
+    // hear. That the driver took a press doesn't say that RPCS3 read it.
+    let mut noted = [false; 2];
+    let mut note = |at: usize, what: &str| {
+        if noted.get_mut(at).is_some_and(|noted| !std::mem::replace(noted, true)) {
+            omoio_log::line(&format!("The friend's controller: {what}"));
+        }
+    };
     while !stop.load(Ordering::Relaxed) {
         if ASLEEP.load(Ordering::SeqCst) {
             pad = None;
@@ -349,9 +357,16 @@ fn play(pad: Pad, mut feed: Feed, stop: &AtomicBool, says: impl Fn(Option<Out>))
         let now = Instant::now();
         let state = feed.step(now, now.saturating_duration_since(last).as_secs_f32());
         last = now;
-        let state = if dsu::in_game() { state } else { PadState::rest() };
+        let in_game = dsu::in_game();
+        if state.is_pressed() && !in_game {
+            note(0, "a press on it was held back, since the game isn't in front");
+        }
+        let state = if in_game { state } else { PadState::rest() };
         if plugged.plug.send(&state) {
             taken_at = now;
+            if state.is_pressed() {
+                note(1, "a press on it went to the driver");
+            }
         } else if now.saturating_duration_since(taken_at) > SHOWS_WITHIN {
             omoio_log::line("The friend's controller has gone: the driver takes nothing for it");
             says(Some(Out::Gone));
