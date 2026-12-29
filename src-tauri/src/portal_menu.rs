@@ -1166,13 +1166,17 @@ pub fn characters(
         });
     let read = || {
         *READ_FOR.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pid);
-        backend.portal_characters(pid, game)
+        let read = backend.portal_characters(pid, game);
+        crate::omoio_log::line(&how_it_read(&own, &read));
+        read
     };
     let (listed, keep) = backends::kept_or_read(kept, &version, read, |a, b| a.name == b.name);
     if let Some(keep) = keep.filter(|keep| !keep.items.is_empty()) {
         let kept = Kept { version, whole: keep.whole, all_answered: keep.whole, characters: keep.items };
         if let Ok(text) = serde_json::to_string(&kept) {
-            let _ = replace(&file, text);
+            if let Err(why) = replace(&file, text) {
+                crate::omoio_log::line(&format!("portal: couldn't keep {own}: {why}"));
+            }
         }
     }
     if lists {
@@ -1186,6 +1190,16 @@ pub fn characters(
         Ok(others) => Ok(merge([listed, others].into_iter())),
         Err(_) if !listed.is_empty() => Ok(listed),
         Err(why) => Err(why),
+    }
+}
+
+/// What the log says of a read of a maker's list. One cut short offers only
+/// some of the figures, which a player sees as Skylanders missing.
+fn how_it_read(file: &str, read: &Result<Listed<Character>, String>) -> String {
+    match read {
+        Ok(Listed { items, whole: true }) => format!("portal: read {} figures for {file}, the whole list", items.len()),
+        Ok(Listed { items, .. }) => format!("portal: read {} figures for {file}, not the whole list", items.len()),
+        Err(why) => format!("portal: couldn't read the figures for {file}: {why}"),
     }
 }
 
@@ -2266,6 +2280,14 @@ mod tests {
         // Let go: nothing, even with a note still there.
         assert!(!key_went_down(true, false, true));
         assert!(!key_went_down(false, false, false));
+    }
+
+    #[test]
+    fn the_log_tells_a_whole_figure_list_from_one_cut_short() {
+        let read = |whole| Ok(Listed { items: vec![Character { name: "Wash Buckler".into(), id: 1015, variant: 0 }], whole });
+        assert_eq!(how_it_read("characters-ps3.json", &read(true)), "portal: read 1 figures for characters-ps3.json, the whole list");
+        assert!(how_it_read("characters-ps3.json", &read(false)).contains("1 figures for characters-ps3.json, not the whole"));
+        assert!(how_it_read("characters-ps3.json", &Err("No answer.".into())).ends_with(": No answer."));
     }
 
     #[test]
