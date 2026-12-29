@@ -11,7 +11,7 @@
 //! both are there and only one of them was player 1's: a press on a pad takes
 //! it from the keyboard, and a key takes it from a pad.
 
-use crate::core::pad_layout::{Pad, Player};
+use crate::core::pad_layout::Player;
 use std::collections::HashMap;
 
 /// The bits of what is held that are buttons. The one above them is anything
@@ -93,6 +93,7 @@ impl InHand {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::pad_layout::Pad;
 
     fn on(device: &str) -> Player {
         Player::on(Pad { device: device.to_string(), ..Pad::none() })
