@@ -25,6 +25,7 @@ use crate::backends::qt::{
 use super::figure_list;
 use crate::backends::Listed;
 use crate::core::figures::{self, Character};
+use crate::core::traps;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -372,13 +373,14 @@ fn check(slot: usize) -> Result<(), String> {
 /// figure's name where Dolphin says "Unknown (Id:212 Var:12302)"
 /// (`UpdateSlotNames`). Cemu and RPCS3 make most plain figures with variant
 /// 0, which Dolphin doesn't know either: such a one has Dolphin's own name
-/// for the plain figure.
+/// for the plain figure. A trap has the name on its box, as the menu offers
+/// it (`figures::offers`).
 fn shown(name: &str) -> String {
     if name == "None" || name.is_empty() {
         return String::new();
     }
-    let Some((id, variant)) = unknown(name) else { return name.to_string() };
     let names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some((id, variant)) = unknown(name) else { return on_its_box(&names, name).unwrap_or(name).to_string() };
     plain_name(&names, id, variant).or_else(|| figures::unlisted_name(id, variant).map(as_dolphin_writes)).unwrap_or_else(|| name.to_string())
 }
 
@@ -392,6 +394,12 @@ fn as_dolphin_writes(name: String) -> String {
         "Eye Brawl" => "Eye-Brawl".to_string(),
         _ => name,
     }
+}
+
+/// The name on the box of the trap Dolphin calls `name`. No other figure in
+/// its list has a trap's name (`list_skylanders`, 2609a).
+fn on_its_box(names: &[Character], name: &str) -> Option<&'static str> {
+    names.iter().find(|figure| figure.name == name).and_then(|figure| traps::box_name(figure.id, figure.variant))
 }
 
 /// Dolphin's figures by name, for `shown`.
@@ -1054,6 +1062,22 @@ mod tests {
         assert_eq!(unknown("Unknown (Id:16 Var:6145)"), Some((16, 0x1801)));
     }
 
+    #[test]
+    fn a_trap_on_the_portal_has_the_name_the_menu_offers_it_by() {
+        let list = vec![
+            Character { name: "Air Hourglass".into(), id: 212, variant: 0x300E },
+            Character { name: "Water Jughead (Legendary)".into(), id: 211, variant: 0x3406 },
+            Character { name: "Spyro".into(), id: 16, variant: 0 },
+        ];
+        assert_eq!(on_its_box(&list, "Spyro"), None);
+        assert_eq!(on_its_box(&list, "Air Snake"), None, "not in the list yet");
+        let on = |name: &str| on_its_box(&list, name).unwrap_or(name).to_string();
+        let portal: Vec<String> = list.iter().map(|figure| on(&figure.name)).collect();
+        assert_eq!(portal, ["Tempest Timer", "Legendary Flood Flask", "Spyro"]);
+        let offered = figures::offers(list, Some(figures::Game::TrapTeam), crate::core::console::Console::Wii);
+        assert_eq!(offered.into_iter().map(|each| each.character.name).collect::<Vec<_>>(), portal);
+    }
+
     /// Reads the whole list and makes a swapper's halves, a trap, a vehicle
     /// and a plain figure numbered as Cemu numbers it. Needs a Dolphin
     /// running as the test below does, but no figure and no game, with its
@@ -1088,7 +1112,7 @@ mod tests {
             let started = Instant::now();
             let after = create(pid, slot, listed, &folder.join(format!("{slot}.sky"))).unwrap();
             println!("{name} took {:?}", started.elapsed());
-            assert_eq!(after[slot], name);
+            assert_eq!(after[slot], shown(name));
         }
         let plain = Character { name: "Jet-Vac".into(), id: 100, variant: 0x0000 };
         assert_eq!(create(pid, 5, &plain, &folder.join("plain.sky")).unwrap()[5], "Jet-Vac");

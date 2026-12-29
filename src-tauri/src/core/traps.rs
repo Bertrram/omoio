@@ -1,6 +1,6 @@
 //! The names on the traps' boxes. Dolphin's list names a trap by its element
-//! and shape, "Air Hourglass" for the one sold as Tempest Timer, so the menu
-//! finds a trap by both.
+//! and shape, "Air Hourglass" for the one sold as Tempest Timer, and the
+//! menu shows the name on the box.
 
 /// Id, variant and name, from Cemu's list (Skylander.cpp, v2.6) with the
 /// variants it has wrong put right (`figures::game_variant`). Dolphin's has

@@ -41,7 +41,7 @@
 "Played" means that version was played in Omoio, not that its whole story was finished. Ratings come from the emulators' own compatibility lists.
 
 - Spyro's Adventure: Wii. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested.
-- Giants: PS3. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck, and the European disc has patches against one cause, see below. Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now.
+- Giants: PS3. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck. From 0.6.1, the European and the American disc get the same two patches against one cause, see below. Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now.
 - SWAP Force: Wii U. Played with the portal menu, and as both host and friend, and in duels, on one PC. PS3: played with the portal menu too. Wii: has the menu, not tested.
 - Trap Team: Wii U. Played with the portal menu and its villains. Player 2 joins with a button first, see below. PS3: has the menu, but the game runs poorly in RPCS3. Wii: has the menu, not tested.
 - SuperChargers: Wii U. Played with the portal menu. Rated Perfect in Cemu. PS3: has the menu, not tested. Wii: a different game, SuperChargers Racing, which has the menu, not tested.
@@ -49,7 +49,7 @@
 
 ## What isn't working, and what to do
 
-- Giants on PS3: some players get stuck after a level or after changing figures. One cause is found: the game can wait forever for a load that is already over. On the European disc, version 01.00, Omoio turns on two small patches of its own. With the game held to two processors, it came in 6 times out of 6 with them, and once in 5 without. It wasn't tested right after a level, and the American disc has no patches yet. If you get stuck, close the game and start it again, and if the save won't load, put back an older copy under Saved games.
+- Giants on PS3: some players get stuck after a level or after changing figures. One cause is found: the game can wait forever for a load that is already over. Omoio turns on two small patches of its own: on the European disc, version 01.00, and from 0.6.1 on the American one too. On the European disc, with the game held to two processors, it came in 6 times out of 6 with them, and once in 5 without. It wasn't tested right after a level, and we haven't tested the American disc. The patches may not stop it for everyone. If you get stuck, close the game and start it again, and if the save won't load, put back an older copy under Saved games.
 - In Trap Team on Wii, a villain you catch shows in Omoio's menu once its trap is off the portal. Not tested.
 - In Trap Team on Wii U, player 2 joins with a button first: when the game shows Join Game, press B on an Xbox controller, or Circle on a PlayStation one, and then put the second figure on. Leave Who has the GamePad on its default there.
 - Giants on Wii U: it closed as it started for some players. 0.5.1 starts it with player 1's controller only, which should help, but one player has seen a white screen since, and the cause isn't found.

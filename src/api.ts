@@ -368,8 +368,8 @@ export function onGameFullscreen(handler: (on: boolean) => void): Promise<Unlist
 }
 
 /// Once a game has started, when its emulator couldn't find a player's
-/// controller, or a run's figure couldn't be saved. The message is worded for
-/// the person playing.
+/// controller, a run's figure couldn't be saved, or a toy's menu couldn't be
+/// opened. The message is worded for the person playing.
 export function onPadNotFound(handler: (message: string) => void): Promise<UnlistenFn> {
   return listen<string>("pad-not-found", (event) => handler(said(event.payload)));
 }
@@ -2011,8 +2011,6 @@ export interface Offer extends Character {
   edition: Edition | null;
   /// A special edition that looks like the ordinary figure in the game.
   same_look: boolean;
-  /// The name on a trap's box, which Dolphin's list calls something else.
-  box_name: string | null;
 }
 
 /// The special editions: made for a day of the year, Legendary, with a look

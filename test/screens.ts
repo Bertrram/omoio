@@ -26,6 +26,7 @@ import { renderTitlebar } from "../src/components/titlebar";
 import { row } from "../src/components/settingRow";
 import { openUpdates } from "../src/components/updatesSheet";
 import * as friend from "../src/coop/session";
+import { watchForOffline } from "../src/offline";
 import { whileStarting } from "../src/starts";
 import { figureMenu, hostPuts, type Figures } from "../src/coop/toyFigures";
 import { start } from "../src/coop/visitWords";
@@ -1301,9 +1302,9 @@ test("Imaginators on the PS3 keeps a saved crystal under Saved and says why the 
 /// first list it gets.
 const MADE: Partial<Offer>[] = [
   { name: "Fiesta", game: "superchargers", id: 3400, variant: 0x4100, kind: "character", element: "undead", class: "supercharger" },
-  { name: "Air Hourglass", box_name: "Tempest Timer", game: "trapteam", id: 212, variant: 0x300e, kind: "trap", element: "air" },
-  { name: "Water Log Holder", box_name: "Wet Walter", game: "trapteam", id: 211, variant: 0x3002, kind: "trap", element: "water" },
-  { name: "Water Tiki", box_name: "Tidal Tiki", game: "trapteam", id: 211, variant: 0x3001, kind: "trap", element: "water" },
+  { name: "Tempest Timer", game: "trapteam", id: 212, variant: 0x300e, kind: "trap", element: "air" },
+  { name: "Wet Walter", game: "trapteam", id: 211, variant: 0x3002, kind: "trap", element: "water" },
+  { name: "Tidal Tiki", game: "trapteam", id: 211, variant: 0x3001, kind: "trap", element: "water" },
   { name: "Land Trophy", game: "superchargers", id: 3501, variant: 0x4000, kind: "trophy", terrain: "land", unlocks: { villains: ["Someone"], tracks: ["Somewhere"] } },
   { name: "Blast Zone (Bottom)", game: "swapforce", id: 1004, variant: 0x2000, kind: "character", element: "fire", half: "bottom" },
   { name: "Blast Zone (Top)", game: "swapforce", id: 2004, variant: 0x2000, kind: "character", element: "fire", half: "top" },
@@ -1327,7 +1328,7 @@ test("SuperChargers Racing says what its pieces do there, and offers no game mod
   const field = menu.querySelector<HTMLInputElement>(".portal-search-field")!;
   field.value = "tempest";
   field.dispatchEvent(new Event("input"));
-  check(menu.querySelector(".portal-item")?.textContent?.includes("Air Hourglass") === true, "a trap is found by the name on its box");
+  check(menu.querySelector(".portal-item")?.textContent?.includes("Tempest Timer") === true, "a trap is found by its name");
 });
 
 test("With only the game's own figures, those from earlier games are in a tab of their own", async () => {
@@ -1349,7 +1350,7 @@ test("With only the game's own figures, those from earlier games are in a tab of
   open(menu, "Favourites");
   check(tiles(menu) === "My Bash", `a favourite from an earlier game is there too: ${tiles(menu)}`);
   open(menu, EARLIER);
-  check(tiles(menu) === "My Bash,My Spyro,Wildfire,Snap Shot,Legendary Jawbreaker,Air Hourglass,Water Log Holder,Water Tiki,Blast Zone,Wash Buckler", tiles(menu));
+  check(tiles(menu) === "My Bash,My Spyro,Wildfire,Snap Shot,Legendary Jawbreaker,Tempest Timer,Tidal Tiki,Wet Walter,Blast Zone,Wash Buckler", tiles(menu));
   const heads = [...menu.querySelectorAll(".portal-grid .portal-shelf-head b")].map((head) => head.textContent).join();
   check(heads === "Saved,Trap Team,SWAP Force", heads);
 
@@ -1366,7 +1367,7 @@ test("With only the game's own figures, those from earlier games are in a tab of
     return { names: [...on], path: "C:/Wildfire.sky" };
   });
   menu.querySelector<HTMLButtonElement>(".portal-item.sel")!.click();
-  await until(() => tiles(menu) === "My Bash,Wildfire,My Spyro,Snap Shot,Legendary Jawbreaker,Air Hourglass,Water Log Holder,Water Tiki,Blast Zone,Wash Buckler", "it among the saved ones");
+  await until(() => tiles(menu) === "My Bash,Wildfire,My Spyro,Snap Shot,Legendary Jawbreaker,Tempest Timer,Tidal Tiki,Wet Walter,Blast Zone,Wash Buckler", "it among the saved ones");
   check(picked() === "Wildfire", `${picked()} is picked after`);
   menu.querySelector<HTMLButtonElement>(".portal-search-open")!.click();
   const field = menu.querySelector<HTMLInputElement>(".portal-search-field")!;
@@ -1498,7 +1499,7 @@ async function villainsTab(figures: Partial<Figure>[], on = ["", "", "", ""]) {
 test("A villain in no trap gets a new one with one press, and only one", async () => {
   const figures: Partial<Figure>[] = [water("Full one", { empty: false, holds: { villain: 1014, variant: false, evolved: false } })];
   const { menu, portal, card, hinted, press } = await villainsTab(figures);
-  check(card().includes("Water TikiNew Water trap") && hinted(), card());
+  check(card().includes("Tidal TikiNew Water trap") && hinted(), card());
   let makes = 0;
   answer("portal_create", ({ slot, character }) => {
     makes += 1;
@@ -1510,7 +1511,7 @@ test("A villain in no trap gets a new one with one press, and only one", async (
   await until(() => notice().includes("isn't caught yet"), "what a press on the villain says");
   check(makes === 0 && !portal.some(Boolean), "looking at a villain puts nothing on");
   await press();
-  await until(() => notice().includes("Water Tiki is on the portal"), "the trap on the portal");
+  await until(() => notice().includes("Tidal Tiki is on the portal"), "the trap on the portal");
   await until(() => card().includes("Empty Water trapOn the portal"), "the card saying it is on");
   check(!hinted() && !menu.querySelector(".portal-card-action"), "nothing more to press");
   await press();
@@ -1554,11 +1555,11 @@ test("A trap that filled up since it was shown stays off, and one that can't be 
   figures[0] = water("My flask", { empty: false });
   await press();
   check(!portal.some(Boolean) && notice().includes("Your traps have changed"), `${portal} ${notice()}`);
-  check(card().includes("Water TikiNew Water trap"), card());
-  const other = await villainsTab([], ["Water Tiki", "", "", ""]);
+  check(card().includes("Tidal TikiNew Water trap"), card());
+  const other = await villainsTab([], ["Tidal Tiki", "", "", ""]);
   check(other.card().includes("can't tell if it is empty") && !other.hinted(), other.card());
   await other.press();
-  check(other.portal.join() === "Water Tiki,,,", `${other.portal}`);
+  check(other.portal.join() === "Tidal Tiki,,,", `${other.portal}`);
 });
 
 test("Moving on while an available trap goes on keeps the new place, and the trap is the pressed villain's", async () => {
@@ -1652,10 +1653,10 @@ test("A villain moved to another trap shows only in the one it was moved to", as
 
 test("A friend's trap stays, and a game mode with new figures uses only traps of its own", async () => {
   answer("portal_guests", () => [{ slot: 1, id: 212, variant: 0x300e }]);
-  const friends = await villainsTab([water("My flask")], ["", "Mia's Air Hourglass", "", ""]);
+  const friends = await villainsTab([water("My flask")], ["", "Mia's Tempest Timer", "", ""]);
   check(friends.card().includes("A friend's trap is on the portal") && !friends.hinted(), friends.card());
   await friends.press();
-  check(friends.portal.join() === ",Mia's Air Hourglass,,", `${friends.portal}`);
+  check(friends.portal.join() === ",Mia's Tempest Timer,,", `${friends.portal}`);
 
   answer("portal_guests", () => []);
   const run = {
@@ -1667,10 +1668,10 @@ test("A friend's trap stays, and a game mode with new figures uses only traps of
   const now = () => ({ run, slots, others: [], unread: 0 });
   answer("run_here", now);
   answer("run_pictures", () => []);
-  const traps = [water("Water Tiki", { variant: 0x3001, empty: false })];
+  const traps = [water("Tidal Tiki", { variant: 0x3001, empty: false })];
   answer("run_traps", () => traps);
   const { portal, card, press } = await villainsTab([water("My flask")]);
-  check(card().includes("Water Log HolderNew Water trap"), card());
+  check(card().includes("Wet WalterNew Water trap"), card());
   answer("run_put_other", ({ character, slot }) => {
     slots = [[slot, character.id, character.name]];
     traps.push(water(character.name, { variant: character.variant }));
@@ -1678,7 +1679,7 @@ test("A friend's trap stays, and a game mode with new figures uses only traps of
     return { names: [...portal], here: now(), note: null };
   });
   await press();
-  await until(() => card().includes("Water Log HolderEmpty Water trapOn the portal"), "the mode's own trap on");
+  await until(() => card().includes("Wet WalterEmpty Water trapOn the portal"), "the mode's own trap on");
   check(!called.includes("portal_load") && !called.includes("portal_create"), "none of the player's own");
   answer("run_here", () => ({ run: null, slots: [], others: [], unread: 0 }));
   send("portal-menu", { open: false, family: "keyboard" });
@@ -2662,6 +2663,73 @@ test("A villain on the Skylanders page says whether its quest is done and where 
   check(left.includes("QuestNot done in this trap") && left.includes("Switch to the villain there"), left);
   const loose = open("Kaos");
   check(loose.includes("Quest is inSkylanders Academy") && !loose.includes("done") && !loose.includes("Chapter") && !loose.includes("Given by"), loose);
+});
+
+test("A game whose drive comes back is no longer Offline, without a restart", async () => {
+  const game = (available: boolean) => ({ ...OWNED, set_up: true, available }) as Game;
+  const reads = () => called.filter((command) => command === "list_games").length;
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const clock = performance.now.bind(performance);
+  let later = 0;
+  performance.now = () => clock() + later;
+  const comeBack = async () => {
+    later += 6000;
+    window.dispatchEvent(new Event("focus"));
+    await settled();
+  };
+  try {
+    store.setPlaying(null);
+    store.setBigPicture({ on: false, suspended: false });
+    let there = false;
+    answer("list_games", () => [game(there)]);
+    watchForOffline();
+
+    store.setGames([game(true)]);
+    await comeBack();
+    check(reads() === 0, "looked with every game there");
+
+    const shown = [game(false)];
+    store.setGames(shown);
+    await comeBack();
+    check(reads() === 1 && store.get().games === shown, "a list that says the same isn't shown again");
+    window.dispatchEvent(new Event("focus"));
+    await settled();
+    check(reads() === 1, "looked twice within a few seconds");
+
+    there = true;
+    store.setPlaying({ ...OWNED } as unknown as Parameters<typeof store.setPlaying>[0]);
+    await comeBack();
+    check(reads() === 1, "looked while a game runs");
+    store.setPlaying(null);
+    await comeBack();
+    check(reads() === 2 && store.get().games![0].available, "it can be played again");
+
+    store.setGames([game(false)]);
+    later += 6000;
+    store.setBigPicture({ on: true, suspended: false });
+    await settled();
+    check(reads() === 3 && store.get().games![0].available, "and in Big Picture, as it opens");
+    store.setGames([game(false)]);
+    await comeBack();
+    check(reads() === 3, "looked from under Big Picture");
+
+    store.setBigPicture({ on: false, suspended: false });
+    let say!: (games: Game[]) => void;
+    answer("list_games", () => new Promise<Game[]>((resolve) => (say = resolve)));
+    const other = (there: boolean) => ({ ...game(there), title_id: "BLES00000" });
+    store.setGames([game(false), other(false)]);
+    await comeBack();
+    check(reads() === 4, "looks again");
+    const found = [game(true), other(false)];
+    store.setGames(found);
+    say([game(false), other(true)]);
+    await settled();
+    check(store.get().games === found, "a slow look put its old list over a newer one");
+  } finally {
+    performance.now = clock;
+    store.setBigPicture({ on: false, suspended: false });
+    store.setGames([]);
+  }
 });
 
 const results: { name: string; failed?: string }[] = [];
