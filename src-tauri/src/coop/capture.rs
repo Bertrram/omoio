@@ -28,7 +28,7 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
-use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
@@ -36,7 +36,7 @@ use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDe
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowLongPtrW, GWL_EXSTYLE,
+    GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowLongPtrW, GWL_EXSTYLE,
     WS_EX_APPWINDOW,
 };
 
@@ -66,6 +66,12 @@ const WORKED: Duration = Duration::from_secs(30);
 
 /// How long the end of a capture is waited for. It takes a few milliseconds.
 const CLOSES: Duration = Duration::from_millis(500);
+
+/// How long Windows gives no new picture of a window that is shown before the
+/// log says so, and the least time between two times it does. A game that
+/// stands still gives none either.
+const STANDS: Duration = Duration::from_secs(3);
+const STANDS_AGAIN: Duration = Duration::from_secs(30);
 
 /// How the picture is doing, for both players to be told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +112,39 @@ fn same_again(why: Change, worked: Duration, finished: bool) -> bool {
 fn has_hung(now: Instant, owing: Option<Instant>, starved: bool, silent: Instant) -> bool {
     let long = |since: Instant| now.saturating_duration_since(since) > HUNG;
     owing.is_some_and(long) || starved && long(silent)
+}
+
+/// When Windows last gave a new picture. The one before goes again and again
+/// meanwhile, so to the friend and to the rest of this file nothing is wrong.
+struct Fresh {
+    since: Instant,
+    /// The log has said that it stands still, and when it last did.
+    stands: bool,
+    said: Option<Instant>,
+}
+
+impl Fresh {
+    fn new(now: Instant) -> Fresh {
+        Fresh { since: now, stands: false, said: None }
+    }
+
+    /// For how long there has been no new picture, when that is to be said.
+    fn stands(&mut self, now: Instant) -> Option<Duration> {
+        let long = now.saturating_duration_since(self.since);
+        let lately = self.said.is_some_and(|said| now.saturating_duration_since(said) < STANDS_AGAIN);
+        if self.stands || lately || long < STANDS {
+            return None;
+        }
+        (self.stands, self.said) = (true, Some(now));
+        Some(long)
+    }
+
+    /// A new one came, or none can while the window isn't shown. For how long
+    /// there was none, when that was said.
+    fn came(&mut self, now: Instant) -> Option<Duration> {
+        let since = std::mem::replace(&mut self.since, now);
+        std::mem::take(&mut self.stands).then(|| now.saturating_duration_since(since))
+    }
 }
 
 /// Sends the picture of `window` to `out` as `setting` says, which may change
@@ -242,6 +281,7 @@ struct Work {
     /// When capture was last begun anew, and how often in a row.
     begun: Instant,
     failures: u32,
+    fresh: Fresh,
     makers: std::vec::IntoIter<Maker>,
     maker: Maker,
     /// `None` only while another is started.
@@ -301,6 +341,7 @@ impl Work {
             grab,
             begun: now,
             failures: 0,
+            fresh: Fresh::new(now),
             makers,
             maker,
             encoder: Some(encoder),
@@ -356,7 +397,13 @@ impl Work {
     fn hear(&mut self, wake: Option<Wake>) -> Result<(), Trouble> {
         match wake {
             Some(Wake::Frame) => match self.grab.newest() {
-                Ok(newest) => self.waiting = newest.or(self.waiting.take()),
+                Ok(Some(newest)) => {
+                    self.waiting = Some(newest);
+                    if let Some(long) = self.fresh.came(Instant::now()) {
+                        crate::omoio_log::line(&format!("a friend's picture: Windows gives new pictures again, after {} s without", long.as_secs()));
+                    }
+                }
+                Ok(None) => {}
                 Err(why) => {
                     failed("the next picture")(why);
                     self.begin_again()?
@@ -378,6 +425,12 @@ impl Work {
             return Err(Trouble::GameClosed);
         }
         let hidden = away(self.window);
+        if hidden {
+            self.fresh.came(Instant::now());
+        } else if let Some(long) = self.fresh.stands(Instant::now()) {
+            let about = format!("{}, {}", place_of(self.window), self.grab.card());
+            crate::omoio_log::line(&format!("a friend's picture: no new one from Windows for {} s, {about}", long.as_secs()));
+        }
         self.tell(match self.maker.card {
             _ if hidden => View::Hidden,
             true => View::Sent,
@@ -509,6 +562,34 @@ impl Work {
         self.waiting = self.waiting.take().or(self.last.take().map(|last| last.shot));
         self.look()
     }
+}
+
+/// Where `window` is on its screen, for the log. A graphics card may give the
+/// screen itself to a window that fits it exactly (`covering` in session.rs).
+fn place_of(window: isize) -> String {
+    let window = HWND(window as *mut _);
+    let mut at = RECT::default();
+    let mut about = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let front = unsafe {
+        let _ = GetWindowRect(window, &mut at);
+        let _ = GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut about);
+        GetForegroundWindow() == window
+    };
+    place_words(at, about.rcMonitor, front)
+}
+
+fn place_words(at: RECT, screen: RECT, front: bool) -> String {
+    let size = |of: RECT| format!("{}x{}", of.right - of.left, of.bottom - of.top);
+    let full = at.left <= screen.left && at.top <= screen.top && at.right >= screen.right && at.bottom >= screen.bottom;
+    format!(
+        "window {} at {},{}, screen {}, {}full screen, {}in front",
+        size(at),
+        at.left - screen.left,
+        at.top - screen.top,
+        size(screen),
+        if full { "" } else { "not " },
+        if front { "" } else { "not " }
+    )
 }
 
 /// What the log calls an encoder. A PC with two graphics cards has one of each.
@@ -651,6 +732,15 @@ impl Grab {
         let _ = session.SetMinUpdateInterval(TimeSpan { Duration: 10_000 });
         session.StartCapture().map_err(failed("starting the capture"))?;
         Ok(Grab { window, device, context, for_capture, pool, session, _item: item, size, turner: None })
+    }
+
+    /// What the graphics card it is captured with is called, for the log.
+    fn card(&self) -> String {
+        let about = self.device.cast::<IDXGIDevice>().and_then(|card| unsafe { card.GetAdapter()?.GetDesc() });
+        about.map_or_else(
+            |why| format!("a graphics card that doesn't say its name: {why}"),
+            |about| String::from_utf16_lossy(&about.Description).trim_end_matches('\0').into(),
+        )
     }
 
     /// The newest picture since the last call. The ones before it are let go.
@@ -960,6 +1050,31 @@ mod tests {
         assert!(!has_hung(at(60_000), None, false, began), "there was nothing to give it");
         let new = began + (STARTS - HUNG);
         assert!(!has_hung(at(5_000), None, true, new) && has_hung(at(5_001), None, true, new), "a new one may take longer");
+    }
+
+    #[test]
+    fn a_picture_that_stands_still_is_said_once_and_so_is_its_end() {
+        let began = Instant::now();
+        let at = |ms| began + Duration::from_millis(ms);
+        let mut fresh = Fresh::new(began);
+        assert_eq!(fresh.stands(at(2_999)), None);
+        assert_eq!(fresh.came(at(2_999)), None, "that is nothing to say");
+        assert_eq!(fresh.stands(at(5_998)), None, "counted from the last one");
+        assert_eq!(fresh.stands(at(6_000)), Some(Duration::from_millis(3_001)));
+        assert_eq!(fresh.stands(at(60_000)), None, "once");
+        assert_eq!(fresh.came(at(9_000)), Some(Duration::from_millis(6_001)));
+        assert_eq!(fresh.came(at(9_016)), None);
+        // A menu that moves only now and then doesn't fill the log, but one
+        // that stands still for good is said all the same.
+        assert_eq!(fresh.stands(at(20_000)), None);
+        assert_eq!(fresh.stands(at(36_000)), Some(Duration::from_millis(26_984)));
+    }
+
+    #[test]
+    fn the_log_says_how_the_window_fits_the_screen() {
+        let screen = rect(1920, 0, 3840, 1080);
+        assert_eq!(place_words(rect(1920, 0, 3840, 1081), screen, true), "window 1920x1081 at 0,0, screen 1920x1080, full screen, in front");
+        assert_eq!(place_words(rect(2000, 40, 3280, 760), screen, false), "window 1280x720 at 80,40, screen 1920x1080, not full screen, not in front");
     }
 
     /// Keeps what a capture sends.
