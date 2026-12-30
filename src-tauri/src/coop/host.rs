@@ -875,6 +875,13 @@ impl<P: Parts> Host<P> {
                 let name = linked.name.clone();
                 self.parts.figures(&name, Job::Put { ask, trip, figure });
             }
+            FromFriend::Make { ask, id, variant } if self.about.figures => {
+                if !matches!(self.game, Game::On { .. }) {
+                    return self.parts.say(&FromHost::No { ask, why: Why::GameEnded });
+                }
+                let name = linked.name.clone();
+                self.parts.figures(&name, Job::Make { ask, id, variant });
+            }
             FromFriend::Off { trip } if self.brought => {
                 let name = linked.name.clone();
                 self.parts.figures(&name, Job::Off { trip });

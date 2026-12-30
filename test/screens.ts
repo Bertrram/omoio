@@ -3,7 +3,7 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
-import type { Console, Figure, Game, Listing, Mode, ModesSetup, Offer, Run, RunMember } from "../src/api";
+import type { Console, Figure, Game, Listing, Mode, ModesSetup, Offer, OfferedFigure, OwnFigure, Run, RunMember } from "../src/api";
 import { askOverBigPicture, playAsked, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import "../src/styles/modes.css";
 import type { Kit, Screen } from "../src/bigpicture/kit";
@@ -28,7 +28,7 @@ import { openUpdates } from "../src/components/updatesSheet";
 import * as friend from "../src/coop/session";
 import { watchForOffline } from "../src/offline";
 import { whileStarting } from "../src/starts";
-import { figureMenu, hostPuts, joinWords, type Figures } from "../src/coop/toyFigures";
+import { figureMenu, hostPuts, joinWords, Offers, type Figures } from "../src/coop/toyFigures";
 import { after, over, start, turnNote } from "../src/coop/visitWords";
 import type { CoopState } from "../src/coop/types";
 import { stripSays } from "../src/coop/words";
@@ -2629,12 +2629,95 @@ test("A game mode is set to two players when two play, and can be changed", asyn
 test("A friend with no figures of their own reads who puts one on", async () => {
   answer("visit_figures", () => []);
   const now: Figures = { t: "figures", on: [], mine: [], said: null };
-  const menu = figureMenu(now, { host: "Mia" }, () => {}, () => {});
+  const menu = figureMenu(now, { host: "Mia" }, [], (place) => place, () => {}, () => {});
   onScreen(menu.box);
   await until(() => menu.box.textContent!.includes("none for this game yet"), "what the menu is for");
   check(menu.box.textContent!.includes("Mia puts one on for you"), menu.box.textContent!);
   check(!menu.box.textContent!.includes("Then yours can go on"), "it says two things at once");
   check(menu.does() === "", "a button that does nothing is offered");
+});
+
+const offered = (id: number, name: string, element: string, more = {}) => ({ id, variant: 0, name, element, kind: "character", half: null, same_look: false, picture: null, ...more }) as OfferedFigure;
+
+test("A friend picks any Skylander, and one saved already isn't made again", async () => {
+  const bash = { path: "C:/figures/Bash.sky", name: "Bash", id: 4, variant: 0, element: "earth", kind: "character", picture: null } as OwnFigure;
+  let saved: OwnFigure[] = [];
+  const asked: string[] = [];
+  answer("visit_figures", () => saved);
+  answer("visit_make", ({ character }: any) => void asked.push(`make ${character.name}`));
+  answer("visit_put", ({ path }: any) => void asked.push(`put ${path}`));
+  answer("visit_off", ({ path }: any) => void asked.push(`off ${path}`));
+  const now: Figures = { t: "figures", on: [], mine: [], said: null };
+  const menu = figureMenu(now, { host: "Mia" }, [], (place) => place, () => {}, () => {});
+  onScreen(menu.box);
+  await until(() => menu.box.textContent!.includes("none for this game yet"), "the saved ones");
+  check(Boolean(menu.box.querySelector<HTMLElement>(".visit-nav")!.hidden), "tabs with nothing in them");
+
+  menu.offer([offered(4, "Bash", "earth"), offered(6, "Terrafin", "earth"), offered(0, "Whirlwind", "air"), offered(1000, "Blast Zone (Bottom)", "fire", { half: "bottom" }), offered(6, "Old Terrafin", "earth", { variant: 9, same_look: true })]);
+  const labels = () => [...menu.box.querySelectorAll(".visit-tab")].map((each) => each.textContent).join();
+  const names = () => [...menu.box.querySelectorAll(".visit-tile-name")].map((each) => each.textContent).join();
+  check(labels() === "Saved,Air,Earth,Swappers", labels());
+  check(names() === "Whirlwind", `it opens where there is something to pick: ${names()}`);
+  menu.press("RB");
+  check(names() === "Bash,Terrafin", names());
+  check(menu.does() === "Put on", menu.does());
+  menu.press("South");
+  await until(() => asked.length === 1, "the first");
+  check(asked[0] === "make Bash", asked.join());
+
+  // On its way it can't be asked for twice.
+  menu.told({ ...now, making: [4, 0] });
+  check(menu.box.querySelector(".sel .visit-tile-state")!.textContent === "Going on", "that it is on its way");
+  menu.press("South");
+  // It is saved now, and out.
+  saved = [bash];
+  menu.told({ ...now, mine: [{ path: bash.path, slot: 1, leaving: false }] });
+  await until(() => menu.does() === "Take off", "that it is on");
+  menu.press("South");
+  await until(() => asked.length === 2, "the second");
+  check(asked[1] === `off ${bash.path}`, asked.join());
+  menu.told(now);
+  menu.press("South");
+  await until(() => asked.length === 3, "the third");
+  check(asked[2] === `put ${bash.path}`, asked.join());
+});
+
+test("A friend can pick from the host's list when it comes before the game is on", async () => {
+  const asked: string[] = [];
+  answer("visit_offers", ({ console, title, list }: any) => {
+    asked.push(`${console}, ${title}: ${list.map((one: any) => one.name).join()}`);
+    return list.map((one: any) => offered(one.id, one.name, "earth"));
+  });
+  const part = (part: number, id: number, name: string) => ({ t: "characters" as const, part, of: 2, list: [{ name, id, variant: 0 }] });
+  const visit = after(start, { t: "welcome", v: 1, pc: "", name: "Mia", console: "wiiu", title_id: "", title: "Skylanders Trap Team" });
+  check(visit.phase === "waiting", "the game isn't on yet");
+  const offers = new Offers();
+  check(!(await offers.hear(part(1, 4, "Bash"), visit)), "half the list isn't it");
+  check(await offers.hear(part(2, 6, "Terrafin"), visit), "the whole list");
+  check(asked.join("; ") === "wiiu, Skylanders Trap Team: Bash,Terrafin", asked.join("; "));
+  check(offers.all.map((one) => one.name).join() === "Bash,Terrafin", "both can be picked");
+});
+
+test("A friend finds a Skylander by typing, and goes back from it", async () => {
+  answer("visit_figures", () => []);
+  const now: Figures = { t: "figures", on: [], mine: [], said: null };
+  const menu = figureMenu(now, { host: "Mia" }, [offered(4, "Bash", "earth"), offered(6, "Old Terrafin", "earth", { variant: 9, same_look: true })], (place) => place, () => {}, () => {});
+  onScreen(menu.box);
+  // A sheet an earlier test left open holds the page behind it.
+  document.getElementById("app")!.inert = false;
+  await until(() => menu.does() === "Put on", "something to pick");
+  check(!menu.back(), "nothing to go back from");
+  check(menu.types(new KeyboardEvent("keydown", { key: "t" })), "a letter begins a search");
+  const field = menu.box.querySelector<HTMLInputElement>(".visit-search")!;
+  check(document.activeElement === field, "the letter goes in the box");
+  field.value = "terra";
+  field.oninput!(new Event("input") as InputEvent);
+  check(menu.box.querySelector(".visit-tile-name")!.textContent === "Old Terrafin", "a special edition is found");
+  check(document.activeElement === field, "typing goes on");
+  check(!menu.types(new KeyboardEvent("keydown", { key: "Enter" })), "Enter puts it on");
+  check(menu.back(), "out of the search");
+  check(!field.value, "and nothing is typed any more");
+  check(!menu.back(), "and then out of the menu");
 });
 
 test("A friend whose game takes no figures of theirs is told who puts them on", async () => {
@@ -2654,7 +2737,9 @@ test("A friend is told how player 2 gets into a Skylanders game", async () => {
   check(joinWords(trapTeam, null) === null, "no button to name");
   const giants = of("ps3", "Skylanders Giants", false);
   check(joinWords(giants, "B")!.startsWith("In the story, your buttons work once Mia is in a level"), "nothing they press works yet");
-  for (const other of [of("wiiu", "Skylanders Giants", true), of("ps3", "Tekken 6", false), of("ps3", "LEGO Dimensions", false), { ...giants, way: "turns" as const }]) {
+  const own = of("wiiu", "Skylanders Swap Force", true);
+  check(joinWords(own, "B")!.endsWith("your own Skylander is on. Choose one in the portal menu."), "they pick it themselves");
+  for (const other of [of("ps3", "Tekken 6", false), of("ps3", "LEGO Dimensions", false), { ...giants, way: "turns" as const }]) {
     check(joinWords(other, "B") === null, `${other.title}, ${other.way}`);
   }
   for (const title of ["Skylanders SuperChargers", "Skylanders Imaginators"]) {

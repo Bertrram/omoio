@@ -7,7 +7,7 @@ import { MARK } from "./components/icons";
 import { capFace } from "./components/padArt";
 import { keyboardLayout, keyNames, nameOf, type KeyLayout } from "./components/padNames";
 import { duelPage, duelSays, type DuelPage } from "./coop/toyDuel";
-import { figureMenu, HOME_FIRST, hostPuts, joinWords, MENU, NONE, type FigureMenu, type Figures } from "./coop/toyFigures";
+import { figureMenu, HOME_FIRST, hostPuts, joinWords, MENU, NONE, Offers, type FigureMenu, type Figures } from "./coop/toyFigures";
 import { Hand } from "./coop/hand";
 import { link } from "./coop/link";
 import { Still } from "./coop/still";
@@ -72,6 +72,7 @@ let firstPicture = 0;
 let soundKnown = false;
 let figures: Figures = NONE;
 let duel: Duel | null = null;
+let offers = new Offers();
 
 const hand = new Hand();
 const line = link(video, last, audio, hand, {
@@ -169,6 +170,11 @@ function toldDuel(now: Duel | null) {
 
 function heard(word: FromHost, text: string) {
   visitHeard(text).catch(() => {});
+  if (word.t === "characters") {
+    const to = offers;
+    void to.hear(word, visit).then((whole) => whole && to === offers && card?.menu?.offer(to.all));
+    return;
+  }
   const before = visit;
   visit = after(visit, word);
   if (visit.ended !== before.ended && visit.ended) end(visit.ended);
@@ -212,6 +218,7 @@ function rest() {
   noteBox.classList.remove("shown");
   figures = NONE;
   duel = null;
+  offers = new Offers();
   soundKnown = false;
   waits = WAITS;
   noteUntil = askedAt = -Infinity;
@@ -366,7 +373,7 @@ function openMenu() {
     cap.hidden = does.hidden = words === "";
     does.textContent = words;
   };
-  const menu = figureMenu(figures, visit, drawn, note);
+  const menu = figureMenu(figures, visit, offers.all, named, drawn, note);
   const hints = node("p", "visit-hints");
   hints.append(cap, does, node("kbd", "visit-cap", named("East")), t("Back"));
   inner.append(node("h1", "visit-card-title", MENU), menu.box, hints);
@@ -417,7 +424,7 @@ function closeCard() {
 }
 
 function named(place: string): string {
-  if (!family || family === "keyboard") return place === "South" ? "Enter" : "Esc";
+  if (!family || family === "keyboard") return KEY_NAMES[place];
   return nameOf(family, place);
 }
 
@@ -474,7 +481,7 @@ function press(place: string) {
     if (place === "East") openCard("duel");
     else card.duel.press(place);
   } else if (card?.menu) {
-    if (place === "East") openCard("own");
+    if (place === "East") card.menu.back() || openCard("own");
     else card.menu.press(place);
   } else if (place === "Up" || place === "Down") select((card?.at ?? 0) + (place === "Up" ? -1 : 1));
   else if (place === "South") pick();
@@ -501,11 +508,13 @@ function readCard() {
   held = down;
 }
 
-const KEYS: Record<string, string> = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Enter: "South", Escape: "East" };
+const KEYS: Record<string, string> = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Enter: "South", Escape: "East", PageUp: "LB", PageDown: "RB" };
+const KEY_NAMES: Record<string, string> = { South: "Enter", East: "Esc", LB: t("Page Up"), RB: t("Page Down") };
 
 document.addEventListener("keydown", (event) => {
   // Windows' own, such as Alt with F4.
   if (event.altKey) return;
+  if (card?.menu?.types(event)) return;
   // Every other key is the game's, or the card's. None may load the page
   // again, print it or search it.
   event.preventDefault();

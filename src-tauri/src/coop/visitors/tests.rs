@@ -62,6 +62,9 @@ pub(crate) struct Trouble {
     pub fails: Option<u8>,
     /// How many times more a figure isn't let go of.
     pub holds_on: usize,
+    /// What the emulator can make, and why it doesn't after all.
+    pub makes: Vec<Character>,
+    pub cant_make: Option<Why>,
 }
 
 impl Fake {
@@ -116,6 +119,14 @@ impl Portal for Fake {
             self.take(slot);
         }
         Ok(())
+    }
+    fn characters(&self) -> Vec<Character> {
+        self.trouble().makes.clone()
+    }
+    fn make(&mut self, character: &Character, file: &Path) -> Result<(), Why> {
+        assert!(!file.exists(), "over a file that is there");
+        std::fs::write(file, made(character.id, character.variant)).unwrap();
+        self.trouble().cant_make.map_or(Ok(()), Err)
     }
     fn all(&self) -> Vec<Slot> {
         let all = self.0.lock().unwrap();
@@ -550,4 +561,70 @@ fn one_that_may_be_on_comes_off_again_with_what_it_earned() {
     }
     assert_eq!(one.portal.all().len(), 1);
     assert!(one.said().first() == Some(&version(1, 2, true, &played(&figure, 3))));
+}
+
+fn character(id: u16) -> Character {
+    Character { name: format!("Figure {id}"), id, variant: 0 }
+}
+
+#[test]
+fn a_new_figure_is_made_for_the_friend_and_nothing_of_it_stays() {
+    let mut one = Try::new("makes");
+    one.portal.trouble().makes = vec![character(4), character(18)];
+    one.wait(0);
+    assert!(one.said() == [FromHost::Characters { part: 1, of: 1, list: vec![character(4), character(18)] }]);
+    one.wait(5_000);
+    assert!(one.said().is_empty(), "told once");
+
+    one.visitors.make(1, 18, 0, one.now);
+    assert!(one.said() == [FromHost::Made { ask: 1, figure: bytes(made(18, 0)) }]);
+    assert!(one.all_files().is_empty(), "it is the friend's alone");
+    assert_eq!(one.portal.all().len(), 1, "and goes on once they put it on");
+
+    // Putting it on right after isn't too fast, and another one is.
+    one.visitors.put(2, trip(2), bytes(made(18, 0)), one.now);
+    assert_eq!(one.answer(), Ok(1));
+    one.visitors.make(3, 4, 0, one.now);
+    assert!(one.said() == [FromHost::No { ask: 3, why: Why::TooFast }]);
+
+    // On a new connection the friend is told again.
+    one.visitors.again();
+    one.wait(0);
+    assert!(one.said().iter().any(|word| matches!(word, FromHost::Characters { .. })));
+}
+
+#[test]
+fn only_what_the_friend_was_told_of_is_made() {
+    let mut one = Try::new("makes-only");
+    one.portal.trouble().makes = vec![character(4)];
+    one.visitors.make(1, 4, 0, one.now);
+    one.wait(1_000);
+    one.said();
+    one.visitors.make(2, 5, 0, one.now);
+    one.wait(1_000);
+    one.visitors.make(3, 4, 7, one.now);
+    one.wait(1_000);
+    one.portal.trouble().cant_make = Some(Why::DuelOn);
+    one.visitors.make(4, 4, 0, one.now);
+    let no = |ask, why| FromHost::No { ask, why };
+    assert!(one.said() == [no(2, Why::NotAFigure), no(3, Why::NotAFigure), no(4, Why::DuelOn)]);
+    assert!(one.all_files().is_empty(), "half a figure stays behind");
+}
+
+#[test]
+fn a_long_list_fits_in_what_a_friend_reads() {
+    let mut one = Try::new("makes-many");
+    let long = |id| Character { name: "\"".repeat(LONGEST_NAME), id, variant: u16::MAX };
+    one.portal.trouble().makes = (0..150).map(long).chain([Character { name: "x".repeat(LONGEST_NAME + 1), id: 4, variant: 0 }]).collect();
+    one.wait(0);
+    let said = one.said();
+    assert_eq!(said.len(), 3);
+    let mut heard = 0;
+    for (at, word) in (1..).zip(&said) {
+        let FromHost::Characters { part, of, list } = word else { panic!("not the list") };
+        assert_eq!((*part, *of), (at, 3));
+        heard += list.len();
+        assert!(crate::core::coop::words::from_host(&serde_json::to_string(word).unwrap()).is_some());
+    }
+    assert_eq!(heard, 150);
 }

@@ -1409,6 +1409,8 @@
   "{name} changed this save while it was copied. Close {name}, then press Look again.": {},
   "{name} didn't connect in time. Ask for a new code.": {},
   "{name} didn't go on. Try again.": {},
+  "What came wasn't a new {name}, so it wasn't saved. Try again.": {},
+  "Couldn't save {name}. Check that this PC has room.": {},
   "{name} didn't let you in, or the game is over. Ask for a new code to play again.": {},
   "{name} doesn't work in this game.": {},
   "{name} ended it for you.": {},

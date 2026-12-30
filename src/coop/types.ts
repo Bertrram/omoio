@@ -147,8 +147,9 @@ export type ToPage =
   | { t: "hands"; family: PadFamily | null; opener: string; east: string | null }
   /// The figures in the game, and this player's own among them by their files
   /// here: without a slot while on the way in, `leaving` on the way home.
-  /// `said` is what came of the last thing asked.
-  | { t: "figures"; on: Slot[]; mine: { path: string; slot: number | null; leaving: boolean }[]; said: string | null }
+  /// `said` is what came of the last thing asked, and `making` the id and
+  /// variant of a new one that is on its way.
+  | { t: "figures"; on: Slot[]; mine: { path: string; slot: number | null; leaving: boolean }[]; said: string | null; making?: [number, number] }
   /// A line that is gone is waited for this long from now on, and the player
   /// can come back after it without a new code.
   | { t: "waits"; seconds: number }
