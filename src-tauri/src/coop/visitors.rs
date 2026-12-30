@@ -43,6 +43,11 @@ const APART: Duration = Duration::from_millis(250);
 /// follows each counts for itself.
 const MAKES_APART: Duration = Duration::from_secs(1);
 
+/// How long one that had to be put on to be made stays on. Four halves made so
+/// in Trap Team on the PS3 came off again with nothing written to them (30
+/// December 2026).
+const SEEN: Duration = Duration::from_millis(300);
+
 /// How many characters go in one word, which with the longest names stays
 /// well under what a friend reads at once, and how long a name may be there.
 const IN_A_PART: usize = 60;
@@ -104,11 +109,13 @@ pub(super) trait Portal: Send {
     fn holds(&self, slot: usize, file: &Path) -> bool;
     /// Takes `file` off `slot`, unless it is off already.
     fn off(&mut self, slot: usize, file: &Path) -> Result<(), String>;
-    /// Every character the running emulator can make a figure of without
-    /// putting it on, that the game takes. Empty while that isn't known.
+    /// Every character the running emulator can make a figure of that the game
+    /// takes. Empty while that isn't known.
     fn characters(&self) -> Vec<Character>;
-    /// Has the emulator make one into `file`, which isn't there yet.
-    fn make(&mut self, character: &Character, file: &Path) -> Result<(), Why>;
+    /// Has the emulator make one into `file`, which isn't there yet, and leave
+    /// it off the portal. Gives the slot it may still be in, when it was put on
+    /// to be made and the emulator didn't let go of it.
+    fn make(&mut self, character: &Character, file: &Path) -> Result<Option<usize>, Why>;
     /// All that is on the portal.
     fn all(&self) -> Vec<Slot>;
 }
@@ -168,6 +175,9 @@ pub(super) struct Visitors<P> {
     versions: u32,
     last_put: Option<Instant>,
     last_made: Option<Instant>,
+    /// New ones that were never handed over and may still be on the portal,
+    /// with their slot and when it was last asked for.
+    stuck: Vec<(usize, PathBuf, Instant)>,
     /// The characters the friend was told of on this connection, the only ones
     /// made for them.
     offered: Vec<Character>,
@@ -180,7 +190,7 @@ pub(super) struct Visitors<P> {
 
 impl<P: Portal> Visitors<P> {
     pub fn new(portal: P, folder: PathBuf, friend: String, say: Box<dyn Fn(&FromHost) + Send>) -> Visitors<P> {
-        Visitors { portal, folder, friend, say, all: Vec::new(), versions: 0, last_put: None, last_made: None, offered: Vec::new(), asked: None, told: None }
+        Visitors { portal, folder, friend, say, all: Vec::new(), versions: 0, last_put: None, last_made: None, stuck: Vec::new(), offered: Vec::new(), asked: None, told: None }
     }
 
     pub fn put(&mut self, ask: u32, trip: Bytes16, figure: Bytes1024, now: Instant) {
@@ -219,12 +229,42 @@ impl<P: Portal> Visitors<P> {
         let character = self.offered.iter().find(|one| (one.id, one.variant) == (id, variant)).cloned().ok_or(Why::NotAFigure)?;
         let file = self.folder.join(name().map_err(|_| Why::Failed)?);
         let made = self.portal.make(&character, &file);
+        // A trap of the friend's own may have made way for it.
+        self.look_off(now);
+        if let Ok(Some(slot)) = made {
+            self.stuck.push((slot, file, now));
+            return Err(Why::Failed);
+        }
         let figure = read_at(&file);
         // One the emulator wrote before it ran into a problem goes too. What
         // can't be deleted now is as Omoio starts, since nobody is owed it.
         let _ = std::fs::remove_file(&file);
         made?;
-        figure.ok_or(Why::Failed)
+        let figure = figure.ok_or(Why::Failed)?;
+        // Where it was on for a moment the game may have begun to write to it.
+        // The friend's Omoio takes only one that nobody has played with.
+        if !figure_data::is_new(&figure.0) {
+            crate::omoio_log::line("a friend's own: the game wrote to the new figure while it was made, so it wasn't handed over");
+            return Err(Why::Failed);
+        }
+        Ok(figure)
+    }
+
+    /// Asks again for what the emulator didn't let go of after it made it.
+    fn take_off_stuck(&mut self, now: Instant) {
+        let portal = &mut self.portal;
+        self.stuck.retain_mut(|(slot, file, last)| {
+            if now.saturating_duration_since(*last) < ASK_SELDOM {
+                return true;
+            }
+            *last = now;
+            let off = portal.off(*slot, file).is_ok();
+            if off {
+                // It is nobody's. What can't be deleted is as Omoio starts.
+                let _ = std::fs::remove_file(file);
+            }
+            !off
+        });
     }
 
     /// Tells the friend which characters there are, once that is known. A
@@ -382,6 +422,7 @@ impl<P: Portal> Visitors<P> {
     /// Sends home what the game has written since the last look.
     pub fn look(&mut self, now: Instant) {
         self.look_off(now);
+        self.take_off_stuck(now);
         for at in 0..self.all.len() {
             let Some(one) = self.all.get_mut(at) else { continue };
             match one.place {
@@ -471,7 +512,7 @@ impl<P: Portal> Visitors<P> {
     /// Whether nothing is on the portal, and with `hears`, whether the friend
     /// has said so of every last version too.
     pub fn is_home(&self, hears: bool) -> bool {
-        self.all.iter().all(|one| one.is_off() && (!hears || one.place == Place::Late || (one.last_said.is_some() && one.has == one.version)))
+        (hears || self.stuck.is_empty()) && self.all.iter().all(|one| one.is_off() && (!hears || one.place == Place::Late || (one.last_said.is_some() && one.has == one.version)))
     }
 
     fn tell_portal(&mut self) {
@@ -680,16 +721,47 @@ impl Portal for Real {
         offers.into_iter().map(|offer| offer.character).filter(|one| self.reads(one.id, one.variant)).collect()
     }
 
-    fn make(&mut self, character: &Character, file: &Path) -> Result<(), Why> {
+    /// RPCS3 and Dolphin make one only by putting it on, in a window of their
+    /// own out of sight, as for the host's menu. While that has the front the
+    /// game hears no controller, which is about a second.
+    fn make(&mut self, character: &Character, file: &Path) -> Result<Option<usize>, Why> {
         let (backend, pid) = crate::commands::running_emulator(&self.app).map_err(|_| Why::GameEnded)?;
         if portal_lock::with(pid, |portal| portal.lent.is_some()) {
             return Err(Why::DuelOn);
         }
         let asked = Instant::now();
-        let made = backend.portal_make(pid, character, file);
-        let how = if matches!(made, Ok(true)) { "made" } else { "couldn't make" };
+        let made = match backend.portal_make(pid, character, file) {
+            Ok(true) => Ok(None),
+            Err(_) => Err(Why::Failed),
+            // It could when the friend was told so.
+            Ok(false) if !backend.portal_makes(pid) => Err(Why::Failed),
+            Ok(false) => {
+                let (id, variant) = (character.id, character.variant);
+                let placed = Placed { owner: Owner::Friend, file: file.to_path_buf(), id, variant, kind: figures::kind(id) };
+                // Taking it off in a window takes longer than this by itself,
+                // and the sooner it is off the less the game does with it.
+                let seen = if backend.portal_is_quiet(pid) { SEEN } else { Duration::ZERO };
+                let made = portal_lock::friend_makes(
+                    pid,
+                    &self.friend,
+                    placed,
+                    seen,
+                    || backend.portal_figures(pid),
+                    |slot| backend.portal_clear(pid, slot),
+                    |slot| backend.portal_create(pid, slot, character, file),
+                );
+                crate::portal_menu::take_front(&self.app);
+                self.changed();
+                made
+            }
+        };
+        let how = match &made {
+            Ok(None) => "made".to_string(),
+            Ok(Some(slot)) => format!("made and still on slot {slot}, so it comes off again:"),
+            Err(why) => format!("couldn't make ({why:?})"),
+        };
         crate::omoio_log::line(&format!("a friend's own: {how} figure {} {:#06x}, after {} ms", character.id, character.variant, asked.elapsed().as_millis()));
-        if matches!(made, Ok(true)) { Ok(()) } else { Err(Why::Failed) }
+        made
     }
 
     fn all(&self) -> Vec<Slot> {

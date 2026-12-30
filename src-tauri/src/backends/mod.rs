@@ -346,7 +346,9 @@ pub trait EmulatorBackend: Sync {
         Ok(false)
     }
 
-    /// Whether `portal_make` can make one in the emulator running as `pid`.
+    /// Whether the emulator running as `pid` can make a figure for a friend
+    /// (coop/visitors.rs): with `portal_make`, or with `portal_create` and
+    /// taking it off again.
     fn portal_makes(&self, _pid: u32) -> bool {
         false
     }

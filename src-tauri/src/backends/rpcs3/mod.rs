@@ -602,6 +602,13 @@ impl super::EmulatorBackend for Rpcs3 {
         portal::is_quiet(pid)
     }
 
+    /// In its figure maker's window, as for the host's menu: its portal
+    /// server has only `status`, `load` and `remove`
+    /// (`SkylanderPortalIPC.cpp`, RPCS3/rpcs3 master, read 30 December 2026).
+    fn portal_makes(&self, _pid: u32) -> bool {
+        true
+    }
+
     fn toy_places(&self, pid: u32, toy: crate::core::toys::Toy) -> Result<Vec<String>, String> {
         match toy {
             crate::core::toys::Toy::Infinity => infinity::places(pid),

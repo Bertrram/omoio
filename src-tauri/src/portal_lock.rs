@@ -117,6 +117,27 @@ impl Portal {
         self.slots.at(slot).is_some() || self.on.get(slot).is_some_and(|name| !name.is_empty())
     }
 
+    /// The slot a friend's figure goes in, once what has to make way for it is
+    /// off.
+    fn room_for(
+        &mut self,
+        friend: &str,
+        kind: Kind,
+        read: impl FnOnce() -> Result<Vec<String>, String>,
+        clear: impl Fn(usize) -> Result<Vec<String>, String>,
+    ) -> Result<usize, Why> {
+        if self.lent.is_some() {
+            return Err(Why::DuelOn);
+        }
+        self.friend = friend.to_string();
+        let on = self.read(read).map_err(|_| Why::Failed)?;
+        let choice = self.slots.choose(Owner::Friend, kind, &on)?;
+        for slot in choice.off_first {
+            self.clear(slot, || clear(slot)).map_err(|_| Why::Failed)?;
+        }
+        Ok(choice.slot)
+    }
+
     fn is_friends(&self, slot: usize) -> bool {
         self.slots.at(slot).is_some_and(|placed| placed.owner == Owner::Friend)
     }
@@ -214,16 +235,7 @@ pub fn friend_puts(
     load: impl FnOnce(usize) -> Result<Vec<String>, String>,
 ) -> Result<On, Why> {
     with(pid, |portal| {
-        if portal.lent.is_some() {
-            return Err(Why::DuelOn);
-        }
-        portal.friend = friend.to_string();
-        let on = portal.read(read).map_err(|_| Why::Failed)?;
-        let choice = portal.slots.choose(Owner::Friend, placed.kind, &on)?;
-        for slot in choice.off_first {
-            portal.clear(slot, || clear(slot)).map_err(|_| Why::Failed)?;
-        }
-        let slot = choice.slot;
+        let slot = portal.room_for(friend, placed.kind, read, &clear)?;
         let names = portal.put(slot, placed, || load(slot));
         if names.is_ok_and(|names| names.get(slot).is_some_and(|name| !name.is_empty())) {
             return Ok(On { slot, sure: true });
@@ -234,6 +246,34 @@ pub fn friend_puts(
             Ok(_) => Err(Why::Failed),
             Err(_) => Ok(On { slot, sure: false }),
         }
+    })
+}
+
+/// Makes a figure for the friend in an emulator that can only do so by putting
+/// it on, and takes it off again. The slot is held all the while, so nothing
+/// of the host's goes in it. `create` has the emulator make it in a slot, and
+/// the game gets `seen` to notice it, so it hears of it leaving too
+/// (portal_ipc.rs, `SETTLE`). Gives the slot it may still be in, when the
+/// emulator didn't let go of it.
+pub fn friend_makes(
+    pid: u32,
+    friend: &str,
+    placed: Placed,
+    seen: Duration,
+    read: impl FnOnce() -> Result<Vec<String>, String>,
+    clear: impl Fn(usize) -> Result<Vec<String>, String>,
+    create: impl FnOnce(usize) -> Result<Vec<String>, String>,
+) -> Result<Option<usize>, Why> {
+    with(pid, |portal| {
+        let slot = portal.room_for(friend, placed.kind, read, &clear)?;
+        let made = portal.put(slot, placed, || create(slot));
+        if made.is_ok() {
+            std::thread::sleep(seen);
+        }
+        if portal.clear(slot, || clear(slot)).is_err() {
+            return Ok(Some(slot));
+        }
+        made.map(|_| None).map_err(|_| Why::Failed)
     })
 }
 
@@ -398,6 +438,51 @@ pub(crate) mod tests {
         assert!(after(1, 2) < HALVES_APART);
         assert!(after(1, 3) >= HALVES_APART);
         assert!(after(4, 5) >= HALVES_APART, "through windows");
+    }
+
+    #[test]
+    fn a_figure_made_for_a_friend_is_off_again_and_takes_nobodys_place() {
+        let _alone = alone();
+        let pid = std::process::id() ^ 3;
+        let emulator = Mutex::new(vec!["Spyro".to_string(), String::new(), String::new()]);
+        let on = || emulator.lock().unwrap().clone();
+        let fill = |slot: usize, name: &str| {
+            let mut on = emulator.lock().unwrap();
+            assert_eq!(on[slot], "", "slot {slot} is taken");
+            on[slot] = name.to_string();
+            Ok::<_, String>(on.clone())
+        };
+        let clear = |slot: usize| {
+            emulator.lock().unwrap()[slot].clear();
+            Ok(on())
+        };
+        let new = |id: u16| Placed { owner: Owner::Friend, file: "new".into(), id, variant: 0, kind: figures::kind(id) };
+        let make = |id: u16, create: &dyn Fn(usize) -> Result<Vec<String>, String>| friend_makes(pid, "Mia", new(id), Duration::ZERO, || Ok(on()), clear, create);
+
+        assert_eq!(make(4, &|slot| fill(slot, "Bash")), Ok(None));
+        assert_eq!(on(), ["Spyro", "", ""]);
+        assert!(with(pid, |portal| portal.slots.at(1).is_none()), "nothing is noted there either");
+
+        // It went on, and only the answer went wrong.
+        assert_eq!(make(4, &|slot| fill(slot, "Bash").and(Err("no answer".into()))), Err(Why::Failed));
+        assert_eq!(on(), ["Spyro", "", ""]);
+
+        // The friend's own trap makes way, and the host's doesn't.
+        with(pid, |portal| portal.put(1, new(210), || fill(1, "Trap"))).unwrap();
+        assert_eq!(make(211, &|slot| fill(slot, "Other trap")), Ok(None));
+        assert_eq!(on(), ["Spyro", "", ""]);
+        with(pid, |portal| portal.put(1, Placed { owner: Owner::Host, ..new(210) }, || fill(1, "Trap"))).unwrap();
+        assert_eq!(make(211, &|_| panic!("made")), Err(Why::HostsTrap));
+
+        // One the emulator keeps is still known to be there.
+        let kept = friend_makes(pid, "Mia", new(4), Duration::ZERO, || Ok(on()), |_| Err("busy".into()), |slot| fill(slot, "Bash"));
+        assert_eq!(kept, Ok(Some(2)));
+        assert!(with(pid, |portal| portal.slots.at(2).is_some()));
+        assert_eq!(make(5, &|_| panic!("made")), Err(Why::PortalFull));
+        clears(pid, 0, || clear(0)).unwrap();
+        assert_eq!(make(5, &|_| panic!("made")), Err(Why::HostFirst));
+        with(pid, |portal| portal.lent = Some(1));
+        assert_eq!(make(5, &|_| panic!("made")), Err(Why::DuelOn));
     }
 
     /// The emulator takes the figure and its answer doesn't come, or the read

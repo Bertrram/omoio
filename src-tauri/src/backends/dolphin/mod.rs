@@ -534,6 +534,11 @@ impl super::EmulatorBackend for Dolphin {
         portal::create(pid, slot, character, file)
     }
 
+    /// In its Customize window, as for the host's menu.
+    fn portal_makes(&self, _pid: u32) -> bool {
+        true
+    }
+
     /// The figures of the game running, named as Dolphin's list names them:
     /// the whole list read at once. Where it isn't the list Omoio knows, the
     /// first two games' figures are asked about one by one in its Customize
