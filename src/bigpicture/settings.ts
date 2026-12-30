@@ -336,7 +336,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
           await setCopySavesAfterPlay(next);
           settings.copy_saves_after_play = next;
         },
-        t("Omoio keeps the newest 10 for each game. Copies you make yourself are never removed.")
+        t("Omoio keeps the newest 10 for each game, and the last one from each of the latest 4 days you played it. Copies you make yourself are never removed.")
       ),
       switchRow(
         "gen:fps",

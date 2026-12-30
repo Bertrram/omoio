@@ -764,6 +764,12 @@ export async function renderController(): Promise<View> {
     doubt.textContent = text;
     content.append(doubt);
   }
+  if (view.dropping) {
+    const loose = document.createElement("div");
+    loose.className = "note plain";
+    loose.textContent = t("Windows has lost a controller several times since Omoio opened. Try another cable or another USB port, and charge it if it is wireless. If it goes when you press the button for the portal menu, choose another button on the game's page.");
+    content.append(loose);
+  }
   const steam = document.createElement("div");
   steam.className = "note plain";
   content.append(steam);

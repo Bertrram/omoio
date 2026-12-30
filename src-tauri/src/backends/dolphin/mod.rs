@@ -857,6 +857,7 @@ impl super::EmulatorBackend for Dolphin {
             let own = ini::read(&user.join("Config").join("DSUClient.ini")).unwrap_or_default();
             command.args(controllers::friends_server(&own, crate::dsu::PORT));
         }
+        crate::omoio_log::line(&settings::sound_line(&ini::read(&user.join("Config").join("Dolphin.ini")).unwrap_or_default()));
         if toy.is_some() {
             command.env("QT_QPA_PLATFORM", portal::QT_PLATFORM);
         } else {
