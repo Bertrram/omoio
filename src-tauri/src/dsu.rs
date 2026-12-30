@@ -55,6 +55,7 @@ use crate::core::coop::pad::FriendPad;
 use crate::core::coop::turns::{Turns, Way};
 use crate::core::pad_layout::Player;
 use crate::core::pad_state::LetGo;
+use crate::core::tilt::StickTilt;
 use crate::keyboard_pad::{self, Aim, Snapshot};
 use crate::raw_input;
 use std::collections::VecDeque;
@@ -246,6 +247,8 @@ pub fn read_request(packet: &[u8]) -> Option<Request> {
 
 struct Running {
     slots: Vec<u8>,
+    /// The slot of `Source::Tilt`, if it is one of them.
+    tilt: Option<u8>,
     stop: Arc<AtomicBool>,
     thread: std::thread::JoinHandle<()>,
 }
@@ -271,6 +274,9 @@ pub enum Source {
     Friend(Arc<FriendPad>),
     /// The host and a friend, passing one pad between them.
     Turns(Arc<Mutex<Turns>>, HostPad, Arc<FriendPad>),
+    /// Only the motion of a pad on this PC that has none of its own, leaned
+    /// with its right stick. The emulator reads its buttons itself.
+    Tilt(Player, StickTilt),
 }
 
 /// What the host plays on when their pad goes through Omoio.
@@ -315,6 +321,19 @@ pub fn seats(players: &[Player], seating: Option<&Seating>, aim: Option<Aim>) ->
         seats.push((FRIEND_SLOT, Source::Friend(seating.friend.clone())));
     }
     seats
+}
+
+/// Adds to `seats` a pad that leans with player 1's right stick, for a game
+/// where only they play, on the GamePad, and some of it is played by tilting
+/// that. Only for an Xbox pad: Cemu reads the motion of a PlayStation or
+/// Switch one itself, and the mouse tilts a keyboard player's
+/// (`Aim::Tilt`).
+pub fn add_tilt(seats: &mut Vec<(u8, Source)>, players: &[Player]) {
+    let first = players.first().filter(|first| first.pad.handler == "XInput");
+    let free = (0..SLOTS).rev().find(|slot| seats.iter().all(|(taken, _)| taken != slot));
+    if let (Some(first), Some(slot)) = (first, free) {
+        seats.push((slot, Source::Tilt(first.clone(), StickTilt::default())));
+    }
 }
 
 /// What a `Feed` asks of this PC, so that a test can answer instead.
@@ -404,23 +423,21 @@ impl Feed {
                 return PadState::rest();
             }
             Source::Friend(friend) => friend.state(now),
+            Source::Tilt(_, tilt) if hushed => {
+                tilt.level();
+                return PadState::rest();
+            }
+            Source::Tilt(player, tilt) => {
+                let [.., across, up] =
+                    own_pad(player, &self.senses, &mut self.host_gate, &mut self.look_again, now).sticks;
+                let motion = tilt.step(across, up, dt);
+                return PadState { accel: motion.accel, gyro: motion.gyro, ..PadState::rest() };
+            }
             Source::Turns(turns, host, friend) => {
                 let host = match host {
                     HostPad::Keyboard(pad) => pad.step(&(self.senses.keys)(), dt, (self.senses.typing)()),
                     HostPad::Local(player) => {
-                        let looks = self.look_again.is_none_or(|at| now >= at);
-                        let found = (looks && (self.senses.in_game)()).then(|| (self.senses.local)(player));
-                        self.look_again = match found {
-                            Some(None) => Some(now + LOOK_AGAIN),
-                            _ => self.look_again.filter(|_| !looks),
-                        };
-                        match found.flatten() {
-                            Some(state) => self.host_gate.play(&state),
-                            None => {
-                                self.host_gate.shut();
-                                PadState::rest()
-                            }
-                        }
+                        own_pad(player, &self.senses, &mut self.host_gate, &mut self.look_again, now)
                     }
                 };
                 let mut turns = turns.lock().unwrap_or_else(PoisonError::into_inner);
@@ -428,6 +445,24 @@ impl Feed {
             }
         };
         self.gate.play(&state)
+    }
+}
+
+/// The host's own pad while the game has the front, with what is held as it
+/// comes to the game out of it until let go, and at rest otherwise.
+fn own_pad(player: &Player, senses: &Senses, gate: &mut LetGo, look_again: &mut Option<Instant>, now: Instant) -> PadState {
+    let looks = look_again.is_none_or(|at| now >= at);
+    let found = (looks && (senses.in_game)()).then(|| (senses.local)(player));
+    *look_again = match found {
+        Some(None) => Some(now + LOOK_AGAIN),
+        _ => look_again.filter(|_| !looks),
+    };
+    match found.flatten() {
+        Some(state) => gate.play(&state),
+        None => {
+            gate.shut();
+            PadState::rest()
+        }
     }
 }
 
@@ -457,6 +492,13 @@ pub fn port(slot: u8) -> Option<u16> {
     running.as_ref().is_some_and(served).then_some(PORT)
 }
 
+/// The slot and port of the pad leaned with player 1's right stick
+/// (`add_tilt`), while it is served.
+pub fn tilt() -> Option<(u8, u16)> {
+    let slot = RUNNING.lock().unwrap().as_ref()?.tilt?;
+    Some((slot, port(slot)?))
+}
+
 /// Whether any pad is served now.
 pub fn is_serving() -> bool {
     RUNNING.lock().unwrap().as_ref().is_some_and(|running| !running.thread.is_finished())
@@ -470,6 +512,7 @@ pub fn is_serving() -> bool {
 pub fn start(seats: Vec<(u8, Source)>) -> Result<(), String> {
     stop();
     let slots: Vec<u8> = seats.iter().map(|&(slot, _)| slot).collect();
+    let tilt = seats.iter().find(|(_, source)| matches!(source, Source::Tilt(..))).map(|&(slot, _)| slot);
     let twice = slots.iter().enumerate().any(|(at, slot)| slots[..at].contains(slot));
     let keyboards = seats.iter().filter(|(_, source)| Feed::has_keyboard(source)).count();
     if slots.is_empty() || twice || keyboards > 1 || slots.iter().any(|&slot| slot >= SLOTS) {
@@ -486,7 +529,7 @@ pub fn start(seats: Vec<(u8, Source)>) -> Result<(), String> {
     let stop = Arc::new(AtomicBool::new(false));
     let stopping = stop.clone();
     let thread = std::thread::spawn(move || serve(&socket, seated, &stopping));
-    *RUNNING.lock().unwrap() = Some(Running { slots, stop, thread });
+    *RUNNING.lock().unwrap() = Some(Running { slots, tilt, stop, thread });
     Ok(())
 }
 
@@ -1367,6 +1410,35 @@ mod tests {
     }
 
     #[test]
+    fn the_right_stick_leans_the_gamepad_and_nothing_else_of_the_pad_is_sent() {
+        let mut feed = Feed::new(Source::Tilt(Player::on(crate::pads::xinput_slot(0)), StickTilt::default()), PRETEND);
+        let mut now = Instant::now();
+        let mut play = |feed: &mut Feed| {
+            let steps = (0..100).map(|_| {
+                now += EVERY;
+                feed.step(now, 0.004)
+            });
+            steps.last().unwrap()
+        };
+        LOCAL.set(Some(holding(1 << 14)));
+        assert_eq!(play(&mut feed), PadState::rest(), "Cemu reads the buttons itself");
+        LOCAL.set(Some(PadState { sticks: [0, 0, 255, 128], ..holding(1) }));
+        let leaned = play(&mut feed);
+        assert!(leaned.accel[0] > 0.6, "right side down: {leaned:?}");
+        assert_eq!((leaned.buttons, leaned.sticks), (0, [128; 4]));
+        MENU.set(true);
+        assert_eq!(play(&mut feed), PadState::rest(), "level behind a menu");
+        MENU.set(false);
+        assert_eq!(play(&mut feed), PadState::rest(), "and until the stick is let go");
+        LOCAL.set(Some(PadState::rest()));
+        play(&mut feed);
+        LOCAL.set(Some(PadState { sticks: [128, 128, 0, 128], ..PadState::rest() }));
+        assert!(play(&mut feed).accel[0] < -0.6);
+        IN_GAME.set(false);
+        assert_eq!(play(&mut feed), PadState::rest(), "level once the game is left");
+    }
+
+    #[test]
     fn who_is_served_goes_by_the_way_they_play() {
         let named = |seats: Vec<(u8, Source)>| -> Vec<(u8, &'static str)> {
             seats
@@ -1377,6 +1449,7 @@ mod tests {
                         Source::Friend(_) => "friend",
                         Source::Turns(_, HostPad::Keyboard(_), _) => "turns on the keyboard",
                         Source::Turns(_, HostPad::Local(_), _) => "turns on a pad",
+                        Source::Tilt(..) => "tilt",
                     };
                     (*slot, what)
                 })
@@ -1396,6 +1469,14 @@ mod tests {
         assert_eq!(named(seats(&[pad(), keys()], Some(&turns), aim)), [(0, "turns on a pad")]);
         assert_eq!(named(seats(&[keys(), pad()], Some(&turns), None)), [(0, "turns on the keyboard")]);
         assert_eq!(named(seats(&[], Some(&turns), aim)), [(0, "turns on a pad")]);
+        let tilting = |players: &[Player]| {
+            let mut all = seats(players, None, aim);
+            add_tilt(&mut all, players);
+            named(all)
+        };
+        assert_eq!(tilting(&[pad(), pad()]), [(3, "tilt")]);
+        assert_eq!(tilting(&[pad(), keys()]), [(0, "keyboard"), (3, "tilt")]);
+        assert_eq!(tilting(&[keys(), pad()]), [(0, "keyboard")], "the mouse tilts for the keyboard");
         for (seating, slot) in [(&two, FRIEND_SLOT), (&turns, SLOT)] {
             assert_eq!(slot_for(seating.way), slot);
         }

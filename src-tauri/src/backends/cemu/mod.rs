@@ -1812,7 +1812,7 @@ impl super::EmulatorBackend for Cemu {
         packs::apply(app);
         // Cemu asks for a served pad only as it starts.
         let aim = crate::keyboard_pad::Aim::for_game(mouse_aim(app, game).as_deref(), &game.title);
-        super::friend::serve_pads(app, &game.title_id, Some(aim))
+        super::friend::serve_pads(app, &game.title_id, Some(aim), gamepad_only(app, game))
     }
 
     /// Cemu's main window, once its title says a game is loading or running.

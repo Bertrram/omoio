@@ -515,7 +515,7 @@ impl super::EmulatorBackend for Dolphin {
             }
         }
         // Dolphin reads the keyboard and mouse itself.
-        super::friend::serve_pads(app, &game.title_id, None)
+        super::friend::serve_pads(app, &game.title_id, None, false)
     }
 
     fn portal_figures(&self, pid: u32) -> Result<Vec<String>, String> {

@@ -23,13 +23,14 @@ const NOT_SERVED: &str = "Omoio couldn't put your friend's controller in the gam
 /// Serves the pads Omoio plays for the game about to start, before its
 /// emulator does: a friend's, one passed between two, and the keyboard and
 /// mouse for an emulator that doesn't read them itself, turning what `aim`
-/// says (`dsu::seats`). `controllers::before_launch` runs after this and
+/// says (`dsu::seats`). With `tilts` player 1's right stick also leans the
+/// GamePad (`dsu::add_tilt`). `controllers::before_launch` runs after this and
 /// writes the players' files, which name the pads being served. Any served
 /// for the game before stop.
 ///
 /// Only a friend's pad is worth stopping a start for: a keyboard player whose
 /// pad can't be served plays on the emulator's own keyboard controller.
-pub fn serve_pads(app: &AppHandle, title_id: &str, aim: Option<Aim>) -> Result<(), String> {
+pub fn serve_pads(app: &AppHandle, title_id: &str, aim: Option<Aim>, tilts: bool) -> Result<(), String> {
     dsu::stop();
     let seating = coop::seating(app);
     if seating.is_none() && aim.is_none() {
@@ -40,7 +41,11 @@ pub fn serve_pads(app: &AppHandle, title_id: &str, aim: Option<Aim>) -> Result<(
         // they are about to be seated on.
         pads::rescan();
     }
-    let seats = dsu::seats(&controllers::about_to_play(app, title_id), seating.as_ref(), aim);
+    let players = controllers::about_to_play(app, title_id);
+    let mut seats = dsu::seats(&players, seating.as_ref(), aim);
+    if tilts && seating.is_none() {
+        dsu::add_tilt(&mut seats, &players);
+    }
     if seats.is_empty() {
         return Ok(());
     }
@@ -49,7 +54,11 @@ pub fn serve_pads(app: &AppHandle, title_id: &str, aim: Option<Aim>) -> Result<(
             crate::omoio_log::line(&format!("A friend's pad isn't served: {why}"));
             Err(NOT_SERVED.to_string())
         }
-        _ => Ok(()),
+        Err(why) => {
+            crate::omoio_log::line(&format!("The pads Omoio plays aren't served: {why}"));
+            Ok(())
+        }
+        Ok(()) => Ok(()),
     }
 }
 
