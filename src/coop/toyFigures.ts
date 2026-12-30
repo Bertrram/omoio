@@ -1,12 +1,12 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { visitFigures, visitMake, visitOff, visitPut, type FigureKind, type OfferedFigure, type OwnFigure } from "../api";
+import { visitFigures, visitMake, visitOff, visitOffers, visitPut, type FigureKind, type OfferedFigure, type OwnFigure } from "../api";
 import { lines } from "../components/icons";
 import { centreHalf, image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "../menu/elements";
 import { KIND_MARKS } from "../menu/kinds";
 import { matches } from "../menu/search";
 import { needsSecond } from "./toySecond";
-import type { CoopState, ToPage } from "./types";
+import type { CoopState, FromHost, ToPage } from "./types";
 import type { Visit } from "./visitWords";
 import { list, said, t } from "../language";
 
@@ -33,6 +33,34 @@ export function brings(state: CoopState): boolean {
 export type Figures = Extract<ToPage, { t: "figures" }>;
 
 export const NONE: Figures = { t: "figures", on: [], mine: [], said: null };
+
+type Characters = Extract<FromHost, { t: "characters" }>;
+
+/// More than all the games together have, so a host can't fill this PC with them.
+const MOST_CHARACTERS = 6_000;
+
+/// The characters the host's emulator makes. The host says them once on a
+/// connection, in parts and in order, and that may be before the game is on
+/// here. So which game it is comes from the host's welcome, which is always
+/// before them.
+export class Offers {
+  private list: Characters["list"] = [];
+  /// Those this player can pick, with what Omoio knows of them.
+  all: OfferedFigure[] = [];
+
+  /// True once the whole list is there to pick from.
+  async hear({ part, of, list }: Characters, { console, title }: Pick<Visit, "console" | "title">): Promise<boolean> {
+    if (!Array.isArray(list) || (part !== 1 && this.list.length > MOST_CHARACTERS)) return false;
+    const now = part === 1 ? list : [...this.list, ...list];
+    this.list = now;
+    if (part !== of || !console) return false;
+    const all = await visitOffers(console, title, now).catch(() => []);
+    // Another list has begun.
+    if (this.list !== now) return false;
+    this.all = all;
+    return true;
+  }
+}
 
 /// Who puts the figures on, for a player who can bring none into this game.
 /// `null` where they can, before the game, and in a game without figures.

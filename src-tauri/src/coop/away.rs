@@ -26,6 +26,7 @@
 //! was sent is still among them.
 
 use super::visitors::listed;
+use crate::core::console::Console;
 use crate::core::coop::code::Fingerprint;
 use crate::core::coop::state::{Mine, ToPage};
 use crate::core::coop::words::{mark, Bytes, Bytes1024, Bytes16, Bytes32, FromFriend, FromHost, Slot, Why};
@@ -489,14 +490,16 @@ pub struct Offered {
 const MOST_OFFERED: usize = 4_000;
 const LONGEST_NAME: usize = 80;
 
-/// The characters in `list`, which a host sent, that this player can pick.
-pub fn offered(app: &AppHandle, list: Vec<Character>) -> Vec<Offered> {
-    let (Some(visiting), Ok(data)) = (super::visiting(app), data_dir(app)) else { return Vec::new() };
+/// The characters in `list`, which a host sent, that this player can pick in
+/// `title`. The list may come before the window is shown, so what is in the
+/// window (`visiting`) isn't asked which game it is.
+pub fn offered(app: &AppHandle, console: Console, title: &str, list: Vec<Character>) -> Vec<Offered> {
+    let Ok(data) = data_dir(app) else { return Vec::new() };
     let library = crate::core::library::Library::load(&data.join("library.json"));
     let (pictures, _) = crate::collection::pictures(&data, library.games());
-    let game = figures::game_from_title(&visiting.title);
+    let game = figures::game_from_title(title);
     let list = list.into_iter().take(MOST_OFFERED).filter(|one| one.name.len() <= LONGEST_NAME && !figures::file_safe(&one.name).is_empty()).collect();
-    figures::offers(list, game, visiting.console)
+    figures::offers(list, game, console)
         .into_iter()
         .map(|offer| Offered {
             picture: crate::collection::picture(&pictures, offer.character.id, offer.character.variant),

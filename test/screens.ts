@@ -28,7 +28,7 @@ import { openUpdates } from "../src/components/updatesSheet";
 import * as friend from "../src/coop/session";
 import { watchForOffline } from "../src/offline";
 import { whileStarting } from "../src/starts";
-import { figureMenu, hostPuts, joinWords, type Figures } from "../src/coop/toyFigures";
+import { figureMenu, hostPuts, joinWords, Offers, type Figures } from "../src/coop/toyFigures";
 import { after, over, start, turnNote } from "../src/coop/visitWords";
 import type { CoopState } from "../src/coop/types";
 import { stripSays } from "../src/coop/words";
@@ -2680,6 +2680,22 @@ test("A friend picks any Skylander, and one saved already isn't made again", asy
   menu.press("South");
   await until(() => asked.length === 3, "the third");
   check(asked[2] === `put ${bash.path}`, asked.join());
+});
+
+test("A friend can pick from the host's list when it comes before the game is on", async () => {
+  const asked: string[] = [];
+  answer("visit_offers", ({ console, title, list }: any) => {
+    asked.push(`${console}, ${title}: ${list.map((one: any) => one.name).join()}`);
+    return list.map((one: any) => offered(one.id, one.name, "earth"));
+  });
+  const part = (part: number, id: number, name: string) => ({ t: "characters" as const, part, of: 2, list: [{ name, id, variant: 0 }] });
+  const visit = after(start, { t: "welcome", v: 1, pc: "", name: "Mia", console: "wiiu", title_id: "", title: "Skylanders Trap Team" });
+  check(visit.phase === "waiting", "the game isn't on yet");
+  const offers = new Offers();
+  check(!(await offers.hear(part(1, 4, "Bash"), visit)), "half the list isn't it");
+  check(await offers.hear(part(2, 6, "Terrafin"), visit), "the whole list");
+  check(asked.join("; ") === "wiiu, Skylanders Trap Team: Bash,Terrafin", asked.join("; "));
+  check(offers.all.map((one) => one.name).join() === "Bash,Terrafin", "both can be picked");
 });
 
 test("A friend finds a Skylander by typing, and goes back from it", async () => {

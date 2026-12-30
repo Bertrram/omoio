@@ -6,6 +6,7 @@ use super::host::{Kind, Told as ToHost};
 use super::friend::Told as ToFriend;
 use super::{end, hold, invite, join, leave, page_opened, settings, state, Coop, NONE_ON};
 use crate::backends::Seat;
+use crate::core::console::Console;
 use crate::core::coop::code::{Fingerprint, Name, Place};
 use crate::core::coop::state::{CoopState, Stands, Step, ToPage, Who};
 use crate::core::coop::turns::{Turn, Way};
@@ -362,10 +363,16 @@ pub async fn visit_put(app: AppHandle, path: String) -> Result<(), String> {
 }
 
 /// Which of the characters the host named this player can pick, with what
-/// Omoio knows of each. The list comes from another PC.
+/// Omoio knows of each. The list comes from another PC, and so do the console
+/// and the title of its game.
 #[tauri::command]
-pub async fn visit_offers(app: AppHandle, list: Vec<crate::core::figures::Character>) -> Result<Vec<super::away::Offered>, String> {
-    aside(move || Ok(super::away::offered(&app, list))).await
+pub async fn visit_offers(
+    app: AppHandle,
+    console: Console,
+    title: String,
+    list: Vec<crate::core::figures::Character>,
+) -> Result<Vec<super::away::Offered>, String> {
+    aside(move || Ok(super::away::offered(&app, console, &title, list))).await
 }
 
 /// Asks for a new one of a character, which is saved here and put in the game.

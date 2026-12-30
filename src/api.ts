@@ -2960,9 +2960,9 @@ export interface OfferedFigure {
   picture: string | null;
 }
 
-/// Those in `list`, as the host named them, that this player can pick.
-export function visitOffers(list: { name: string; id: number; variant: number }[]): Promise<OfferedFigure[]> {
-  return invoke("visit_offers", { list });
+/// Those in `list`, as the host named them, that this player can pick in that game.
+export function visitOffers(console: Console, title: string, list: { name: string; id: number; variant: number }[]): Promise<OfferedFigure[]> {
+  return invoke("visit_offers", { console, title, list });
 }
 
 /// Gets a new one, saves it among this player's own and puts it on.

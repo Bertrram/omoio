@@ -2,12 +2,12 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import "./styles/tokens.css";
 import "./styles/elements.css";
 import "./styles/visit.css";
-import { visitAnswer, visitAskTurn, visitDuel, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOffers, visitOpen, visitPictures, visitStands, type OfferedFigure, type PadFamily } from "./api";
+import { visitAnswer, visitAskTurn, visitDuel, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOpen, visitPictures, visitStands, type PadFamily } from "./api";
 import { MARK } from "./components/icons";
 import { capFace } from "./components/padArt";
 import { keyboardLayout, keyNames, nameOf, type KeyLayout } from "./components/padNames";
 import { duelPage, duelSays, type DuelPage } from "./coop/toyDuel";
-import { figureMenu, HOME_FIRST, hostPuts, joinWords, MENU, NONE, type FigureMenu, type Figures } from "./coop/toyFigures";
+import { figureMenu, HOME_FIRST, hostPuts, joinWords, MENU, NONE, Offers, type FigureMenu, type Figures } from "./coop/toyFigures";
 import { Hand } from "./coop/hand";
 import { link } from "./coop/link";
 import { Still } from "./coop/still";
@@ -72,12 +72,7 @@ let firstPicture = 0;
 let soundKnown = false;
 let figures: Figures = NONE;
 let duel: Duel | null = null;
-/// More than all the games together have, so a host can't fill this PC with them.
-const MOST_CHARACTERS = 6_000;
-/// The characters the host's emulator makes, as far as they have come, and
-/// what Omoio knows of them.
-let characters: Extract<FromHost, { t: "characters" }>["list"] = [];
-let offers: OfferedFigure[] = [];
+let offers = new Offers();
 
 const hand = new Hand();
 const line = link(video, last, audio, hand, {
@@ -175,7 +170,11 @@ function toldDuel(now: Duel | null) {
 
 function heard(word: FromHost, text: string) {
   visitHeard(text).catch(() => {});
-  if (word.t === "characters") return void hearCharacters(word);
+  if (word.t === "characters") {
+    const to = offers;
+    void to.hear(word, visit).then((whole) => whole && to === offers && card?.menu?.offer(to.all));
+    return;
+  }
   const before = visit;
   visit = after(visit, word);
   if (visit.ended !== before.ended && visit.ended) end(visit.ended);
@@ -187,15 +186,6 @@ function heard(word: FromHost, text: string) {
   // one must not land on it.
   if (card && (visit.turn !== before.turn || visit.way !== before.way) && !card.leaving && !card.menu && !card.duel) openCard("back");
   draw();
-}
-
-/// The list comes in parts, in order, and once more on a new connection.
-async function hearCharacters({ part, of, list }: Extract<FromHost, { t: "characters" }>) {
-  if (!Array.isArray(list) || (part !== 1 && characters.length > MOST_CHARACTERS)) return;
-  characters = part === 1 ? list : [...characters, ...list];
-  if (part !== of) return;
-  offers = await visitOffers(characters).catch(() => []);
-  card?.menu?.offer(offers);
 }
 
 function change(what: Partial<Visit>) {
@@ -228,7 +218,7 @@ function rest() {
   noteBox.classList.remove("shown");
   figures = NONE;
   duel = null;
-  characters = offers = [];
+  offers = new Offers();
   soundKnown = false;
   waits = WAITS;
   noteUntil = askedAt = -Infinity;
@@ -383,7 +373,7 @@ function openMenu() {
     cap.hidden = does.hidden = words === "";
     does.textContent = words;
   };
-  const menu = figureMenu(figures, visit, offers, named, drawn, note);
+  const menu = figureMenu(figures, visit, offers.all, named, drawn, note);
   const hints = node("p", "visit-hints");
   hints.append(cap, does, node("kbd", "visit-cap", named("East")), t("Back"));
   inner.append(node("h1", "visit-card-title", MENU), menu.box, hints);
