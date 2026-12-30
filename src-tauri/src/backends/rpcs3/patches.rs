@@ -43,9 +43,16 @@ fn patch_url() -> String {
     format!("https://rpcs3.net/compatibility?patch&api=v1&v={PATCH_ENGINE_VERSION}")
 }
 
-/// The patches Omoio made itself, by the one game each file is for.
+/// Both discs of Giants have one program, so they share one file. RPCS3 reads
+/// every file there and skips a patch it has already read under that name,
+/// unless its version is higher (Utilities/bin_patch.cpp, `patch_engine::load`,
+/// 127867be), so of two files that name one disc each, only one would count.
+const GIANTS: &str = include_str!("own_patches/BLES01689_patch.yml");
+
+/// The patches Omoio made itself, by the game each file is for.
 const OWN: &[(&str, &str)] = &[
-    ("BLES01689", include_str!("own_patches/BLES01689_patch.yml")),
+    ("BLES01689", GIANTS),
+    ("BLUS30968", GIANTS),
     ("BLES02055", include_str!("own_patches/BLES02055_patch.yml")),
 ];
 
@@ -1283,10 +1290,10 @@ PPU-abc:
         assert!(old.is_empty());
     }
 
-    const GIANTS: &str = "BLES01689";
+    const EUROPEAN: &str = "BLES01689";
 
     fn giants(version: &str, on: &[[String; 5]]) -> Vec<Patch> {
-        in_text(own_text(GIANTS).unwrap(), GIANTS, version, on)
+        in_text(own_text(EUROPEAN).unwrap(), EUROPEAN, version, on)
     }
 
     #[test]
@@ -1304,13 +1311,27 @@ PPU-abc:
                 assert!(is_own(serial, &patch.hash, &patch.name));
             }
         }
-        let root = parse(own_text(GIANTS).unwrap()).unwrap();
+        let root = parse(own_text(EUROPEAN).unwrap()).unwrap();
         let changes = |name: &str| root["PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639"][name]["Patch"].as_vec().unwrap().len();
         assert_eq!(changes("Mark a load as running before it starts"), 10);
         assert_eq!(changes("Wake the SPUs again while waiting"), 1);
-        // The American disc has another program, whose addresses nobody has.
-        assert!(own_text("BLUS30968").is_none());
-        assert!(in_text(own_text(GIANTS).unwrap(), "BLUS30968", "01.00", &[]).is_empty());
+    }
+
+    #[test]
+    fn both_discs_of_giants_get_the_same_file_so_one_never_keeps_the_other_from_its_patches() {
+        // RPCS3 reads every file there and skips a patch it has already read
+        // under that name, unless its version is higher. For a player with
+        // both discs, the file read first has to name both.
+        let text = own_text(EUROPEAN).unwrap();
+        assert_eq!(own_text("BLUS30968"), Some(text));
+        for disc in [EUROPEAN, "BLUS30968"] {
+            let patches = in_text(text, disc, "01.00", &[]);
+            assert_eq!(patches.len(), 2, "{disc}");
+            // Omoio 0.6.0 left a file with 1.0 of them, for one disc only.
+            assert!(patches.iter().all(|patch| patch.applies && patch.version == "1.1"), "{disc}");
+        }
+        // Its first line, by which Omoio knows that file as its own to replace.
+        assert_eq!(text.lines().next(), Some("# Omoio's own patches for Skylanders Giants, BLES01689 01.00."));
     }
 
     #[test]
@@ -1343,7 +1364,7 @@ PPU-abc:
         let both = giants("01.00", &[]);
         assert!(both.iter().all(|patch| patch.applies && !patch.enabled));
         for patch in &both {
-            switch(&mut config, &entry_keys(patch, GIANTS, "01.00"), true);
+            switch(&mut config, &entry_keys(patch, EUROPEAN, "01.00"), true);
         }
         assert_eq!(on(&config, "01.00").len(), 2);
         // An update is another program, so neither fits it nor shows as on.
@@ -1352,10 +1373,10 @@ PPU-abc:
         assert!(!updated.applies && updated.on_because.is_none());
         assert_eq!(updated.needs.as_deref(), Some("Written for version 01.00."));
 
-        switch(&mut config, &entry_keys(&both[0], GIANTS, "01.00"), false);
+        switch(&mut config, &entry_keys(&both[0], EUROPEAN, "01.00"), false);
         assert_eq!(on(&config, "01.00"), [both[1].name.clone()]);
         let packs: Vec<_> = giants("01.00", &switched_on(&config)).into_iter().map(as_pack).collect();
-        assert!(packs.iter().all(|pack| pack.on_because.is_some() && pack.by == "by Omoio · v1.0"));
+        assert!(packs.iter().all(|pack| pack.on_because.is_some() && pack.by == "by Omoio · v1.1"));
     }
 
     #[test]
@@ -1364,7 +1385,7 @@ PPU-abc:
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("BLES01689_patch.yml");
-        let text = own_text(GIANTS).unwrap();
+        let text = own_text(EUROPEAN).unwrap();
         assert!(is_ours_to_write(&file, text), "nothing there");
         std::fs::write(&file, format!("{}\nVersion: 1.2\n", text.lines().next().unwrap())).unwrap();
         assert!(is_ours_to_write(&file, text), "from an earlier Omoio");

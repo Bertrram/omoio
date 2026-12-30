@@ -4,6 +4,11 @@
 # Omoio's own few instructions and where they go, nothing from the game.
 # Omoio writes this file again when it starts the game, so changes made here
 # are lost. Switch a patch off in Omoio, under Community packs, or in RPCS3.
+#
+# The American disc, BLUS30968 01.00, has the same program and gets this same
+# file under its own name. The first line stays as it is: Omoio knows the file
+# of an earlier version by it. With another change here, raise Patch Version,
+# or RPCS3 may keep to an older copy beside this one.
 Version: 1.2
 
 PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639:
@@ -14,8 +19,9 @@ PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639:
     Games:
       "Skylanders Giants":
         BLES01689: [ 01.00 ]
+        BLUS30968: [ 01.00 ]
     Author: Omoio
-    Patch Version: 1.0
+    Patch Version: 1.1
     Patch:
       - [ be32, 0x00146168, 0x39600001 ] # li r11,1
       - [ be32, 0x00146184, 0x608a0000 ] # mr r10,r4
@@ -33,7 +39,8 @@ PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639:
     Games:
       "Skylanders Giants":
         BLES01689: [ 01.00 ]
+        BLUS30968: [ 01.00 ]
     Author: Omoio
-    Patch Version: 1.0
+    Patch Version: 1.1
     Patch:
       - [ be32, 0x001d31dc, 0x408201ec ] # bne 0x1d33c8
