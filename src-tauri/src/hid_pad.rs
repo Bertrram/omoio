@@ -86,6 +86,26 @@ fn decode(layout: &Layout, values: &Values) -> (Vec<&'static str>, Pushed) {
     let mut held: Vec<&'static str> = Vec::new();
     let mut triggers = [0.0f32; 2];
     for &(place, part) in &layout.places {
+        // An older pad's d-pad may be two axes, resting in the middle. gilrs
+        // keeps one way of each and drops which half it is (`AxisMapping`,
+        // mapping/mod.rs, gilrs 0.11.2), so both are read from it. Every line
+        // in its list has left and up as the lower half.
+        let ways = match place {
+            "Left" | "Right" => Some(("Left", "Right")),
+            "Up" | "Down" => Some(("Up", "Down")),
+            _ => None,
+        };
+        if let (Some((lower, upper)), Part::Axis(at)) = (ways, part) {
+            let way = match axis(at) {
+                Some(value) if value < -0.5 => lower,
+                Some(value) if value > 0.5 => upper,
+                _ => continue,
+            };
+            if !held.contains(&way) {
+                held.push(way);
+            }
+            continue;
+        }
         let pulled = pull(part);
         match place {
             "LT" => triggers[0] = triggers[0].max(pulled),
@@ -468,6 +488,27 @@ mod tests {
         let (held, pushed) = at(255);
         assert_eq!((held, pushed.triggers), (vec!["LT"], [1.0, 0.0]));
         assert!(at(40).0.is_empty(), "barely pulled");
+    }
+
+    /// By Logitech Precision's line (`030000006d0400001ac2000000000000`):
+    /// `dpdown:+a1,dpleft:-a0,dpright:+a0,dpup:-a1`, of which gilrs keeps the
+    /// last of each axis.
+    #[test]
+    fn a_d_pad_on_two_axes_goes_both_ways_and_rests_in_the_middle() {
+        let kept = Layout::new([("South", 1), ("Right", 1 << 16), ("Up", 1 << 16 | 1)], [None; 4]);
+        let other = Layout::new([("South", 1), ("Left", 1 << 16), ("Down", 1 << 16 | 1)], [None; 4]);
+        for layout in [kept, other] {
+            let held = |x, y| {
+                let axes = [x, y].map(|raw| BYTE.part(raw)).to_vec();
+                decode(&layout, &Values { axes, ..Values::default() }).0
+            };
+            assert!(held(128, 127).is_empty());
+            assert_eq!(held(0, 127), ["Left"]);
+            assert_eq!(held(255, 127), ["Right"]);
+            assert_eq!(held(128, 0), ["Up"]);
+            assert_eq!(held(128, 255), ["Down"]);
+            assert_eq!(held(0, 255), ["Left", "Down"]);
+        }
     }
 
     #[test]
