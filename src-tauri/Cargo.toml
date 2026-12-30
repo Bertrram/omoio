@@ -51,7 +51,8 @@ sysinfo = "0.39"
 # (Core Audio), lists this PC's networks (IP Helper) and reads a pasted code
 # (the clipboard). See coop/. Globalization says which languages Windows
 # shows its menus in. See own_language.rs. Wait chains say what a stuck page
-# waits for. See page_watch.rs.
+# waits for. See page_watch.rs. The sound device's and each program's volume
+# say whether a game can be heard. See no_sound.rs.
 windows = { version = "0.62", features = [
     "Graphics_Capture",
     "Graphics_DirectX_Direct3D11",
@@ -67,6 +68,7 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
     "Win32_Media_KernelStreaming",
     "Win32_Media_MediaFoundation",
     "Win32_Media_Multimedia",

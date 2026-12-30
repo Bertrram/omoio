@@ -187,6 +187,17 @@ pub fn hold_the_cursor(dolphin_ini: &Path, keyboard: bool) -> std::io::Result<()
     ini::write(dolphin_ini, &after)
 }
 
+/// How Dolphin's own sound is set, for the log. Omoio never changes it, and
+/// Dolphin's log doesn't say. `[DSP]` has `Backend`, `Volume` and `Muted`,
+/// which its volume keys and its settings change (`MAIN_AUDIO_BACKEND`,
+/// `MAIN_AUDIO_VOLUME` and `MAIN_AUDIO_MUTED`, Core/Config/MainSettings.cpp
+/// lines 315 to 318, Dolphin 2609a, read 30 December 2026).
+pub fn sound_line(dolphin_ini: &str) -> String {
+    let set = |key: &str, standard: &str| ini::get(dolphin_ini, "DSP", key).unwrap_or_else(|| standard.to_string());
+    let muted = if set("Muted", "False").trim().eq_ignore_ascii_case("true") { ", muted" } else { "" };
+    format!("Dolphin: its own sound goes through {} at volume {}{muted}", set("Backend", "its default"), set("Volume", "100"))
+}
+
 /// A Hotkeys.ini with no keys at all, written once when Dolphin has none.
 /// Dolphin's own keys (`HotkeyManager::LoadDefaults`, Core/HotkeyManager.cpp)
 /// would do things in Omoio's place: Escape stops the game, Alt and Enter
@@ -295,6 +306,15 @@ mod tests {
     use super::*;
 
     const GB: u64 = 1 << 30;
+
+    #[test]
+    fn the_log_says_when_dolphin_itself_is_muted() {
+        assert_eq!(sound_line(""), "Dolphin: its own sound goes through its default at volume 100");
+        assert_eq!(
+            sound_line("[DSP]\r\nBackend = No Audio Output\r\nVolume = 40\r\nMuted = True\r\n"),
+            "Dolphin: its own sound goes through No Audio Output at volume 40, muted"
+        );
+    }
 
     #[test]
     fn the_scale_is_dolphins_own_suggestion_for_the_screen() {

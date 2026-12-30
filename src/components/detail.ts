@@ -49,7 +49,7 @@ import { modeLine } from "./modeLine";
 import { pickMode } from "./modesSheet";
 import { openPacks, packCount } from "./packsSheet";
 import { openSaves } from "./savesSheet";
-import { openSlow } from "./slowSheet";
+import { openHelp, SLOW, SOUND } from "./slowSheet";
 import { PLAY, startsWith } from "./startGame";
 import { hasTrophies, TROPHIES_UNREAD, trophyNote, trophyPicture, trophyProgress } from "../trophies";
 import { openToyGuide } from "./toyGuide";
@@ -346,6 +346,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
           <div class="d-list" id="detail-list">
             ${listRow("settings", "settings-2", t("Game settings"), t("Picture, sound and speed, for this game only"))}
             ${listRow("slow", "gauge", t("Runs slowly?"), t("What can make it lighter on this PC"))}
+            ${listRow("sound", "volume-2", t("No sound?"), t("Whether Windows lets this game be heard"))}
             ${listRow("language", "languages", t("Game language"), t("One choice for every game, in Settings"))}
             ${listRow("packs", "puzzle", t("Community packs"), t("Fixes and extras other players made"))}
             ${listRow("update", "refresh-cw", t("Game version"), t("Look for official updates"))}
@@ -403,6 +404,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     [offers.saves, "saves"],
     [offers.settings, "settings"],
     [offers.settings, "slow"],
+    [offers.settings, "sound"],
     [offers.packs, "packs"],
     [offers.language, "language"],
   ] as const) {
@@ -843,10 +845,11 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   });
   settingsRow.onclick = settingsTop.onclick = openSettings;
   body.querySelector<HTMLButtonElement>("#detail-slow")!.onclick = () =>
-    openSlow(game.title_id, openSettings, () => {
+    openHelp(SLOW, game.title_id, openSettings, () => {
       void showSettingsCount();
       if (offers.packs) void showPackCount();
     });
+  body.querySelector<HTMLButtonElement>("#detail-sound")!.onclick = () => openHelp(SOUND, game.title_id, openSettings, () => {});
 
   // One choice for every game, so the row shows it and opens it in Settings.
   const showLanguage = async () => {

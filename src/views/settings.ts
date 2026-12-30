@@ -112,7 +112,7 @@ async function generalPage(): Promise<HTMLElement[]> {
   const bigPicture = row(t("Open Omoio in Big Picture"), t("For a PC under a TV. It fills the screen and works with a controller."));
   bigPicture.right.append(toggle(settings.start_in_big_picture, setStartInBigPicture));
 
-  const copies = row(t("Copy saves after playing"), t("Omoio keeps the newest 10 for each game. Copies you make yourself are never removed."));
+  const copies = row(t("Copy saves after playing"), t("Omoio keeps the newest 10 for each game, and the last one from each of the latest 4 days you played it. Copies you make yourself are never removed."));
   copies.right.append(toggle(settings.copy_saves_after_play, setCopySavesAfterPlay));
 
   const frames = row(t("Show frames per second"), t("A small counter in the corner of the game. Counts from the next start. Not for 3DS games."), searchWords("fps framerate frame rate ## search words"));

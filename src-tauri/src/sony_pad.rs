@@ -371,6 +371,39 @@ fn over_bluetooth(path: &str) -> bool {
     path.to_lowercase().contains("00001124-0000-1000-8000-00805f9b34fb")
 }
 
+/// When pads read here stopped answering, until Omoio closes.
+static WENT: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether a pad keeps leaving Windows. One player asked why their controller
+/// disconnects when they press the PS button (Discord, absentlady, 25 December
+/// 2026). In their report a DualShock 4 on a cable leaves Windows and comes
+/// back 27 times, three of them with no game started, and Omoio sends
+/// these pads nothing.
+pub fn keeps_going() -> bool {
+    goes_often(&WENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+}
+
+/// Three times within ten minutes, which nobody does by hand. The numbers are
+/// Omoio's own judgement.
+fn goes_often(went: &[Instant]) -> bool {
+    went.windows(3).any(|three| three[2].duration_since(three[0]) <= std::time::Duration::from_secs(600))
+}
+
+/// For the log: a pad that stopped answering, and what was held on it last,
+/// which tells one that goes as a button is pressed from a loose cable.
+fn went(pad: Found, last: Option<&Heard>, why: &str, now: Instant) -> String {
+    let way = if pad.bluetooth { "Bluetooth" } else { "cable" };
+    let last = last.map_or("it had sent nothing".to_string(), |last| {
+        let held = if last.held.is_empty() { "nothing".to_string() } else { last.held.join(", ") };
+        format!(
+            "its last report was {} ms before, with {held} held, and its buttons last changed {} ms before",
+            now.saturating_duration_since(last.at).as_millis(),
+            now.saturating_duration_since(last.changed).as_millis()
+        )
+    });
+    format!("Pads: 054c:{:04x} {way} stopped answering ({why}): {last}", pad.product)
+}
+
 /// Starts looking for Sony's pads to read, once.
 pub fn watch() {
     imp::watch();
@@ -456,17 +489,28 @@ mod imp {
     fn read(path: String, mut file: std::fs::File, length: usize, mut decoder: Decoder) {
         use std::io::Read;
         let mut report = vec![0u8; length];
-        while let Ok(read) = file.read(&mut report) {
-            if read == 0 {
-                break;
-            }
+        let why = loop {
+            let read = match file.read(&mut report) {
+                Ok(0) => break "nothing more to read".to_string(),
+                Ok(read) => read,
+                // Windows' own number, such as 1167 for a device not connected.
+                Err(error) => break error.raw_os_error().map_or(error.kind().to_string(), |code| format!("Windows error {code}")),
+            };
             if let Some(found) = decoder.read(&report[..read]) {
                 if let Some(reading) = readings().lock().unwrap().iter_mut().find(|r| r.path == path) {
                     reading.last = Some(Heard::after(reading.last.as_ref(), found, Instant::now()));
                 }
             }
+        };
+        let mut readings = readings().lock().unwrap();
+        let gone = readings.iter().position(|r| r.path == path).map(|at| readings.remove(at));
+        drop(readings);
+        let now = Instant::now();
+        super::WENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(now);
+        if let Some(gone) = gone {
+            let pad = super::Found { product: gone.product, bluetooth: super::over_bluetooth(&path) };
+            crate::omoio_log::line(&super::went(pad, gone.last.as_ref(), &why, now));
         }
-        readings().lock().unwrap().retain(|r| r.path != path);
     }
 }
 
@@ -770,5 +814,30 @@ mod tests {
         assert_eq!((stick.changes, stick.changed), (0, start), "a stick is no button");
         let pressed = Heard::after(Some(&stick), report(vec!["Guide"]), later);
         assert_eq!((pressed.changes, pressed.changed, pressed.at), (1, later, later));
+    }
+
+    #[test]
+    fn the_log_says_what_was_held_as_a_pad_went() {
+        let start = Instant::now();
+        let after = |ms| start + std::time::Duration::from_millis(ms);
+        let pad = Found { product: 0x09CC, bluetooth: false };
+        assert_eq!(went(pad, None, "gone", start), "Pads: 054c:09cc cable stopped answering (gone): it had sent nothing");
+        let pressed = Heard::after(None, Report { held: vec!["Guide"], pushed: Pushed::default(), full: false }, start);
+        assert_eq!(
+            went(pad, Some(&pressed), "Windows error 1167", after(40)),
+            "Pads: 054c:09cc cable stopped answering (Windows error 1167): \
+             its last report was 40 ms before, with Guide held, and its buttons last changed 40 ms before"
+        );
+    }
+
+    #[test]
+    fn a_pad_taken_out_now_and_then_is_no_loose_cable() {
+        let start = Instant::now();
+        let at = |minutes: &[u64]| -> Vec<Instant> {
+            minutes.iter().map(|minute| start + std::time::Duration::from_secs(minute * 60)).collect()
+        };
+        assert!(!goes_often(&at(&[])) && !goes_often(&at(&[0, 1])));
+        assert!(!goes_often(&at(&[0, 6, 12, 18])));
+        assert!(goes_often(&at(&[0, 60, 61, 69])));
     }
 }

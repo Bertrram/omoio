@@ -1,17 +1,44 @@
-import { slowChange, slowSteps, type Slow } from "../api";
+import { slowChange, slowSteps, soundChange, soundSteps, type Slow } from "../api";
 import { store } from "../state";
 import { button, row, value } from "./settingRow";
 import { openSheet } from "./sheet";
 import { t } from "../language";
 
-/// "Runs slowly?" on a game's page: what is set now, one button for each
-/// thing that can be lighter, and one that puts it back. What there is
-/// to say is worked out in Rust (src-tauri/src/slow.rs), for Big Picture too.
-export function openSlow(titleId: string, openSettings: () => void, onChanged: () => void): void {
-  const { sheet, close } = openSheet(t("Runs slowly?"), () => close(), "wide");
+/// What a page of help for one game says itself. The rest is worked out in
+/// Rust, for Big Picture too.
+export interface Help {
+  title: string;
+  about: string;
+  failed: string;
+  steps: (titleId: string) => Promise<Slow>;
+  change: (titleId: string, id: string) => Promise<Slow>;
+}
+
+/// "Runs slowly?": what is set now, one button for each thing that can be
+/// lighter, and one that puts it back (src-tauri/src/slow.rs).
+export const SLOW: Help = {
+  title: t("Runs slowly?"),
+  about: t("Try one thing, play for a while, and come back if it didn't help."),
+  failed: t("Couldn't read this game's settings."),
+  steps: slowSteps,
+  change: slowChange,
+};
+
+/// "No sound?": whether Windows lets the game be heard
+/// (src-tauri/src/no_sound.rs).
+export const SOUND: Help = {
+  title: t("No sound?"),
+  about: t("What Windows says about the sound of this game."),
+  failed: t("Couldn't look at the sound."),
+  steps: soundSteps,
+  change: soundChange,
+};
+
+export function openHelp(help: Help, titleId: string, openSettings: () => void, onChanged: () => void): void {
+  const { sheet, close } = openSheet(help.title, () => close(), "wide");
   sheet.innerHTML = `
-    <div class="sheet-h">${t("Runs slowly?")}</div>
-    <div class="sheet-p">${t("Try one thing, play for a while, and come back if it didn't help.")}</div>
+    <div class="sheet-h">${help.title}</div>
+    <div class="sheet-p">${help.about}</div>
     <div class="sheet-p" data-part="running" hidden>${t("Changes take effect the next time the game starts.")}</div>
     <div class="settings-scroll slow-rows" data-part="rows"></div>
     <div class="sheet-foot">
@@ -31,7 +58,7 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
 
   /// `pressed` is the row whose button had the focus before it was drawn anew.
   function draw({ about, rows, note }: Slow, pressed?: string): void {
-    part("running").hidden = store.get().playing?.title_id !== titleId;
+    part("running").hidden = help !== SLOW || store.get().playing?.title_id !== titleId;
     let next = done;
     const lines = rows.map((each) => {
       const line = row(each.name, each.text);
@@ -46,7 +73,7 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
     const last = document.createElement("div");
     last.className = "sheet-p";
     last.textContent = note;
-    part("rows").replaceChildren(row(t("Short stutters"), about).row, ...lines, ...(note ? [last] : []));
+    part("rows").replaceChildren(...(about ? [row(t("Short stutters"), about).row] : []), ...lines, ...(note ? [last] : []));
     if (pressed) next.focus();
   }
 
@@ -60,7 +87,7 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
     const buttons = [...part("rows").querySelectorAll("button")];
     for (const each of buttons) each.disabled = true;
     try {
-      const slow = await slowChange(titleId, id);
+      const slow = await help.change(titleId, id);
       draw(slow, id);
       say(slow.said);
       onChanged();
@@ -71,10 +98,11 @@ export function openSlow(titleId: string, openSettings: () => void, onChanged: (
   }
 
   say(t("Looking at this game…"));
-  slowSteps(titleId)
+  help
+    .steps(titleId)
     .then((slow) => {
       draw(slow);
       say("");
     })
-    .catch((err) => say(typeof err === "string" ? err : t("Couldn't read this game's settings."), true));
+    .catch((err) => say(typeof err === "string" ? err : help.failed, true));
 }
