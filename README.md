@@ -103,7 +103,7 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
   Unpacked folders and .wua files work as they are, and disc images are read with
   your own keys.
 - For Wii and GameCube games, disc images play where they are, and so do a
-  disc's files unpacked into a folder. In a Wii game your pad is a Wii Remote
+  disc's files unpacked into a folder. In most Wii games your pad is a Wii Remote
   with a Nunchuk, and Dolphin's picture is sized for your screen. A game can be
   drawn with textures of your own. The five Skylanders games can be set to run
   at 60 frames a second or more. Spyro's Adventure held 60 on our PC, and the
@@ -605,7 +605,9 @@ four players. Every button is labelled with what it does on PS3, Wii U, Wii,
 GameCube and 3DS, and you change one by picking its label and pressing the new
 button. Big Picture has the same screen, used with the pad.
 
-A Wii game plays as a Wii Remote with a Nunchuk. The left stick is the
+Most Wii games play as a Wii Remote with a Nunchuk. Wii Sports, Wii Play and
+four games held sideways start without the Nunchuk, and you can choose it for
+any other game in its settings. With the Nunchuk, the left stick is the
 Nunchuk's stick, and the right stick moves the pointer. A and B are the bottom and right
 buttons, with B on the right trigger too. The Nunchuk's Z is the left button and
 the left trigger, C is the top button, and the right shoulder shakes the remote.

@@ -291,7 +291,7 @@ fn remote_option() -> Setting {
         name: "Wii Remote".to_string(),
         label: "Wii Remote".to_string(),
         hint: "How the game wants the remote held. Left on default, it is the remote and Nunchuk, which most games \
-               use. With Nunchuk shake, pressing the right stick shakes the Nunchuk. For a game played with the \
+               use, or the remote alone in the few Omoio knows want that. With Nunchuk shake, pressing the right stick shakes the Nunchuk. For a game played with the \
                remote alone, choose on its own, or sideways if you hold it like a gamepad: 2 is then on the \
                bottom button and 1 on the left one. The left stick is the D-pad in both."
             .to_string(),

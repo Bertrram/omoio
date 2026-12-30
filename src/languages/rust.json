@@ -402,7 +402,7 @@
   "Hong Kong and Taiwan": {},
   "How exactly shaders multiply. Cemu recommends on.": {},
   "How many times the console's own resolution the game is drawn at. Left on default, it is the one Omoio picked for your screen. If the picture has seams in it, try 1x. For lines in cutscenes, try Manual texture sampling.": {},
-  "How the game wants the remote held. Left on default, it is the remote and Nunchuk, which most games use. With Nunchuk shake, pressing the right stick shakes the Nunchuk. For a game played with the remote alone, choose on its own, or sideways if you hold it like a gamepad: 2 is then on the bottom button and 1 on the left one. The left stick is the D-pad in both.": {},
+  "How the game wants the remote held. Left on default, it is the remote and Nunchuk, which most games use, or the remote alone in the few Omoio knows want that. With Nunchuk shake, pressing the right stick shakes the Nunchuk. For a game played with the remote alone, choose on its own, or sideways if you hold it like a gamepad: 2 is then on the bottom button and 1 on the left one. The left stick is the D-pad in both.": {},
   "How the picture is stretched to your window.": {},
   "Hybrid ubershaders are on.": {},
   "If none of this helps, save a report under Logs in Omoio's settings on the desktop, and share it on Omoio's Discord.": {},
