@@ -68,6 +68,9 @@ pub(crate) struct Trouble {
     /// It makes one by putting it on in the friend's name, and the game writes
     /// this to it at once.
     pub made_on: Option<u8>,
+    /// One it made can't be read until it is off. This is what is in it then.
+    pub locks: bool,
+    pub locked: Option<Vec<u8>>,
     /// How long making one takes.
     pub takes: Duration,
 }
@@ -123,6 +126,9 @@ impl Portal for Fake {
         if self.holds(slot, file) {
             self.take(slot);
         }
+        if let Some(figure) = self.trouble().locked.take() {
+            std::fs::write(file, figure).unwrap();
+        }
         Ok(())
     }
     fn characters(&self) -> Vec<Character> {
@@ -136,7 +142,12 @@ impl Portal for Fake {
         if let Some(mark) = made_on {
             figure[0x80] = mark;
         }
-        std::fs::write(file, figure).unwrap();
+        if self.trouble().locks {
+            std::fs::write(file, []).unwrap();
+            self.trouble().locked = Some(figure.to_vec());
+        } else {
+            std::fs::write(file, figure).unwrap();
+        }
         if let Some(why) = self.trouble().cant_make {
             return Err(why);
         }
@@ -717,6 +728,29 @@ fn one_that_was_on_to_be_made_stays_on_for_its_owner() {
     one.wait(5_000);
     assert!(one.portal.all().len() == 1 && one.all_files().is_empty() && one.visitors.is_home(false));
     assert!(one.said().is_empty(), "nobody is owed it");
+}
+
+/// Dolphin's: it comes off to be read, and goes on again as its owner's.
+#[test]
+fn one_that_cant_be_read_while_it_is_on_comes_off_for_its_owner() {
+    let mut one = Try::new("makes-locked");
+    *one.portal.trouble() = Trouble { makes: vec![character(4)], made_on: Some(0), locks: true, ..Trouble::default() };
+    one.wait(0);
+    one.said();
+    one.visitors.make(1, 4, 0, one.now);
+    assert!(one.said() == [FromHost::Made { ask: 1, figure: bytes(made(4, 0)) }]);
+    assert!(one.portal.all().len() == 1 && one.all_files().is_empty());
+    one.put(2, &bytes(made(4, 0)));
+    assert_eq!(one.answer(), Ok(1));
+    assert!(one.portal.all().len() == 2 && one.files().len() == 1);
+
+    // Dolphin doesn't let go of it at first.
+    one.portal.trouble().holds_on = 1;
+    one.wait(2_000);
+    one.visitors.make(3, 4, 0, one.now);
+    assert!(one.said() == [FromHost::No { ask: 3, why: Why::Failed }]);
+    one.wait(5_000);
+    assert!(one.portal.all().len() <= 2 && one.files().len() <= 1, "only the friend's own is left");
 }
 
 /// One made through a window takes longer than two have to be apart.

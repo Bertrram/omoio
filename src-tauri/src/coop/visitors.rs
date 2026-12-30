@@ -222,7 +222,7 @@ impl<P: Portal> Visitors<P> {
     /// Makes a figure for the friend to keep. The emulator makes it, as it
     /// makes the host's own. It is nobody's here: it goes to the friend at
     /// once, who puts it on like any other of theirs. One that had to be on to
-    /// be made stays where it is meanwhile.
+    /// be made stays where it is meanwhile, if it can be read there.
     pub fn make(&mut self, ask: u32, id: u16, variant: u16, now: Instant) {
         let made = self.made(id, variant, now);
         (self.say)(&made.map_or_else(|why| FromHost::No { ask, why }, |figure| FromHost::Made { ask, figure }));
@@ -267,9 +267,16 @@ impl<P: Portal> Visitors<P> {
             return made.and(figure.ok_or(Why::Failed));
         };
         let Some(figure) = figure else {
-            crate::omoio_log::line("a friend's own: the new figure can't be read, so it wasn't handed over");
-            self.leave(slot, file, now);
-            return Err(Why::Failed);
+            // Dolphin lets nobody read one it made while it is on. It comes off
+            // for its owner to put on, like one they had. Spyro's Adventure
+            // takes that at once (six tries, 30 December 2026).
+            if self.portal.off(slot, &file).is_err() {
+                self.stuck.push((slot, file, now));
+                return Err(Why::Failed);
+            }
+            let figure = read_at(&file);
+            let _ = std::fs::remove_file(&file);
+            return figure.ok_or(Why::Failed);
         };
         self.new = Some(New { slot, file, figure: figure.clone(), since: now + began.elapsed() });
         Ok(figure)
