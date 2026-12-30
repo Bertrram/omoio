@@ -250,22 +250,21 @@ pub fn friend_puts(
 }
 
 /// Makes a figure for the friend in an emulator that can only do so by putting
-/// it on, and takes it off again. The slot is held all the while, so nothing
-/// of the host's goes in it. `create` has the emulator make it in a slot, and
-/// the game gets `seen` to notice it, so it hears of it leaving too
-/// (portal_ipc.rs, `SETTLE`). Gives the slot it may still be in, or get into,
-/// when the emulator didn't let go of it or it was never seen there: RPCS3
-/// closes its figure maker first, and while its window stands still a slot
-/// said to be empty may be filled a moment later.
+/// it on, and leaves it there. `create` has the emulator make it in a slot.
+/// Taken off and put on again while the game was still loading it, Trap Team on
+/// the PS3 asked for player one's Skylander, which was on all along (30
+/// December 2026). It isn't sure to be on when the emulator didn't let go of
+/// one that went wrong, or it was never seen there: RPCS3 closes its figure
+/// maker first, and while its window stands still a slot said to be empty may
+/// be filled a moment later.
 pub fn friend_makes(
     pid: u32,
     friend: &str,
     placed: Placed,
-    seen: Duration,
     read: impl Fn() -> Result<Vec<String>, String>,
     clear: impl Fn(usize) -> Result<Vec<String>, String>,
     create: impl FnOnce(usize) -> Result<Vec<String>, String>,
-) -> Result<Option<usize>, Why> {
+) -> Result<On, Why> {
     with(pid, |portal| {
         let slot = portal.room_for(friend, placed.kind, &read, &clear)?;
         let made = portal.put(slot, placed.clone(), || create(slot));
@@ -273,18 +272,18 @@ pub fn friend_makes(
         // missing.
         let on = if made.is_ok() { made.clone() } else { portal.read(&read) };
         let went_on = on.is_ok_and(|names| names.get(slot).is_some_and(|name| !name.is_empty()));
-        if made.is_ok() {
-            std::thread::sleep(seen);
+        if made.is_ok() && went_on {
+            return Ok(On { slot, sure: true });
         }
         if portal.clear(slot, || clear(slot)).is_err() {
-            return Ok(Some(slot));
+            return Ok(On { slot, sure: false });
         }
         if !went_on {
             // Noted still, so it is asked for again (`take_off_stuck`).
             portal.slots.put(slot, placed);
-            return Ok(Some(slot));
+            return Ok(On { slot, sure: false });
         }
-        made.map(|_| None).map_err(|_| Why::Failed)
+        Err(Why::Failed)
     })
 }
 
@@ -452,7 +451,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_figure_made_for_a_friend_is_off_again_and_takes_nobodys_place() {
+    fn a_figure_made_for_a_friend_stays_on_and_takes_nobodys_place() {
         let _alone = alone();
         let pid = std::process::id() ^ 3;
         let emulator = Mutex::new(vec!["Spyro".to_string(), String::new(), String::new()]);
@@ -468,18 +467,19 @@ pub(crate) mod tests {
             Ok(on())
         };
         let new = |id: u16| Placed { owner: Owner::Friend, file: "new".into(), id, variant: 0, kind: figures::kind(id) };
-        let make = |id: u16, create: &dyn Fn(usize) -> Result<Vec<String>, String>| friend_makes(pid, "Mia", new(id), Duration::ZERO, || Ok(on()), clear, create);
+        let make = |id: u16, create: &dyn Fn(usize) -> Result<Vec<String>, String>| friend_makes(pid, "Mia", new(id), || Ok(on()), clear, create);
 
-        assert_eq!(make(4, &|slot| fill(slot, "Bash")), Ok(None));
-        assert_eq!(on(), ["Spyro", "", ""]);
-        assert!(with(pid, |portal| portal.slots.at(1).is_none()), "nothing is noted there either");
+        assert_eq!(make(4, &|slot| fill(slot, "Bash")), Ok(On { slot: 1, sure: true }));
+        assert_eq!(on(), ["Spyro", "Bash", ""]);
+        assert!(with(pid, |portal| portal.is_friends(1)));
+        clears(pid, 1, || clear(1)).unwrap();
 
         // It went on, and only the answer went wrong.
         assert_eq!(make(4, &|slot| fill(slot, "Bash").and(Err("no answer".into()))), Err(Why::Failed));
         assert_eq!(on(), ["Spyro", "", ""]);
 
         // It is made and never seen on, and goes on once the slot was emptied.
-        assert_eq!(make(4, &|_| Ok(on())), Ok(Some(1)));
+        assert_eq!(make(4, &|_| Ok(on())), Ok(On { slot: 1, sure: false }));
         fill(1, "Bash").unwrap();
         let names = with(pid, |portal| portal.read(|| Ok(on()))).unwrap();
         assert_eq!(as_shown(names)[1], "Mia's Bash", "never the host's own");
@@ -488,14 +488,15 @@ pub(crate) mod tests {
 
         // The friend's own trap makes way, and the host's doesn't.
         with(pid, |portal| portal.put(1, new(210), || fill(1, "Trap"))).unwrap();
-        assert_eq!(make(211, &|slot| fill(slot, "Other trap")), Ok(None));
-        assert_eq!(on(), ["Spyro", "", ""]);
+        assert_eq!(make(211, &|slot| fill(slot, "Other trap")), Ok(On { slot: 1, sure: true }));
+        assert_eq!(on(), ["Spyro", "Other trap", ""]);
+        clears(pid, 1, || clear(1)).unwrap();
         with(pid, |portal| portal.put(1, Placed { owner: Owner::Host, ..new(210) }, || fill(1, "Trap"))).unwrap();
         assert_eq!(make(211, &|_| panic!("made")), Err(Why::HostsTrap));
 
         // One the emulator keeps is still known to be there.
-        let kept = friend_makes(pid, "Mia", new(4), Duration::ZERO, || Ok(on()), |_| Err("busy".into()), |slot| fill(slot, "Bash"));
-        assert_eq!(kept, Ok(Some(2)));
+        let kept = friend_makes(pid, "Mia", new(4), || Ok(on()), |_| Err("busy".into()), |slot| fill(slot, "Bash").and(Err("no answer".into())));
+        assert_eq!(kept, Ok(On { slot: 2, sure: false }));
         assert!(with(pid, |portal| portal.slots.at(2).is_some()));
         assert_eq!(make(5, &|_| panic!("made")), Err(Why::PortalFull));
         clears(pid, 0, || clear(0)).unwrap();
