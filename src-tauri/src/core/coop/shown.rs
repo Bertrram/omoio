@@ -33,9 +33,13 @@ pub const TRIED: &[(Console, &str, Way, &str)] = &[
 ];
 
 /// The consoles whose games a friend can bring their own figures to, in
-/// `Way::Two`. Each once a figure has gone to the host and come home with
-/// what it earned in a real game there.
-const OWN_FIGURES: &[Console] = &[Console::WiiU];
+/// `Way::Two`. On the Wii U a figure has gone to the host and come home with
+/// what it earned in SWAP Force and Imaginators, and a new one was made and
+/// went on in Trap Team (30 December 2026). On the PS3 and the Wii they go on
+/// and off as the figures lent for a duel do, which was tried in Giants and in
+/// Spyro's Adventure, and no friend's own had been tried there by 30 December
+/// 2026. Taking a console out here takes it out of every game on it.
+const OWN_FIGURES: &[Console] = &[Console::WiiU, Console::Ps3, Console::Wii];
 
 /// The games two friends can duel in, by console, in `Way::Two`. Each once a
 /// duel has been fought in it: the game took the figures Omoio lends, gave
@@ -149,6 +153,16 @@ mod tests {
         assert_eq!(ways(Console::WiiU, "Skylanders: Giants"), [Way::Turns]);
         assert_eq!(ways(Console::Ps3, "Skylanders: Giants"), [Way::Two, Way::Turns]);
         assert_eq!(ways(Console::WiiU, "Skylanders SWAP Force"), [Way::Two, Way::Turns]);
+    }
+
+    #[test]
+    fn a_friend_brings_figures_on_every_console_with_a_portal_menu() {
+        let figures = |console, title, portal| with_friend(console, title, portal).unwrap().figures;
+        assert!(figures(Console::Ps3, "Skylanders Trap Team", true));
+        assert!(figures(Console::Wii, "Skylanders Spyro's Adventure", true));
+        assert!(figures(Console::WiiU, "Skylanders - Swap Force", true));
+        assert!(!figures(Console::WiiU, "Skylanders Giants", true), "for one player");
+        assert!(!figures(Console::Ps3, "Tekken 6", false), "no portal");
     }
 
     #[test]
