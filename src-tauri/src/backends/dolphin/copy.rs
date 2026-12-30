@@ -51,7 +51,7 @@ const READER_FILES: [ReaderFiles; 1] = [ReaderFiles {
     files: &[
         "/misc/PvP_MainControl.arc",
         "/permanent/global.bld",
-        "/misc/Init_Setup.bld",
+        HATS,
         "/item/Item_Anvil.bld",
         "/item/Item_SecretStash.bld",
         "/item/Item_Regeneration.bld",
@@ -68,6 +68,11 @@ const READER_FILES: [ReaderFiles; 1] = [ReaderFiles {
     ],
     room: 300 << 20,
 }];
+
+/// The one the reader does without: a disc that lacks it still gives its
+/// pictures, and only its hats have no numbers. It has been seen on the PAL
+/// disc alone.
+const HATS: &str = "/misc/Init_Setup.bld";
 
 /// Every one of a game's files, for a game not in `READER_FILES`.
 const WHOLE: &[&str] = &["/"];
@@ -196,7 +201,7 @@ pub fn extract(
     };
     for (done, file) in files.iter().enumerate() {
         let finished = run(tool, disc, into, file, &|percent| tell(overall(done, files.len(), percent)), cancel)?;
-        if !finished || !copied(&copy, file) {
+        if *file != HATS && !(finished && copied(&copy, file)) {
             return Err(failed());
         }
         tell(overall(done + 1, files.len(), 0));
@@ -224,6 +229,7 @@ mod tests {
         assert_eq!(files.iter().filter(|file| file.starts_with("/item/Item_") && file.ends_with(".bld")).count(), 12);
         let room = room_for(spyro).unwrap();
         assert_eq!(files.last(), Some(&"/character"), "for the upgrades");
+        assert_eq!(files.iter().filter(|&&file| file == HATS).count(), 1, "the one that may be missing");
         assert!(room >= 30_969_088 + 229_775_588 && room < 400 << 20, "the files with a little to spare, not the game");
         // Every other game, and one Omoio can't tell, is copied whole.
         for other in [Some(figures::Game::Giants), Some(figures::Game::TrapTeam), None] {
