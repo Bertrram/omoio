@@ -37,6 +37,8 @@ pub(super) struct OwnPads {
     own: Option<Player>,
     others: Vec<Player>,
     looked: Option<Instant>,
+    /// Player 1's own has been pressed, so nothing is left to find out.
+    own_pressed: bool,
 }
 
 impl OwnPads {
@@ -49,9 +51,19 @@ impl OwnPads {
             self.looked = Some(Instant::now());
         }
         self.hand.hear(self.own.as_ref(), &self.others, buttons);
+        self.own_pressed |= self.own.as_ref().is_some_and(|own| buttons(own) != 0);
     }
 
     pub fn in_hand(&self) -> Option<&Player> {
         self.hand.holds(self.own.as_ref(), &self.others)
+    }
+
+    /// Whether they have pressed another pad than player 1's, and never that
+    /// one. Asks Windows nothing more once they have.
+    pub fn is_another(&mut self, players: impl FnOnce() -> Vec<Player>) -> bool {
+        if !self.own_pressed {
+            self.look(players, |_| true);
+        }
+        !self.own_pressed && self.in_hand().is_some_and(|player| Some(player) != self.own.as_ref())
     }
 }

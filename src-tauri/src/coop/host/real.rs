@@ -2,6 +2,7 @@
 //! network, WebRTC, and the capture of the game's picture and sound.
 
 use super::{About, Game, Host, Parts, Told};
+use crate::backends::rpcs3::overlay;
 use crate::coop::capture::{picture, View};
 use crate::coop::encode::Encoded;
 use crate::coop::meeting::{self, Press};
@@ -13,6 +14,7 @@ use crate::coop::lender::{self, Lend};
 use crate::coop::visitors::{self, Job};
 use crate::coop::{clock_us, hold, publish, Opened, Running, Sitting, Trouble, NO_ADDRESS};
 use crate::core::coop::code::{self, Fingerprint, Invite, Place, Reply};
+use crate::core::coop::links::Here;
 use crate::core::coop::packet::What;
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
@@ -68,6 +70,7 @@ pub(in crate::coop) fn start(
         pad: sitting.pad.clone(),
         in_hand: sitting.in_hand.clone(),
         tried: OwnPads::default(),
+        played: OwnPads::default(),
         short: kind == Kind::Short,
         about: about.clone(),
         figures: None,
@@ -231,8 +234,9 @@ struct Real {
     capture: Arc<Mutex<Capture>>,
     pad: Arc<FriendPad>,
     in_hand: Arc<Mutex<Option<String>>>,
-    /// The host's pads while the two try theirs.
+    /// The host's pads while the two try theirs, and in the game.
     tried: OwnPads,
+    played: OwnPads,
     short: bool,
     about: About,
     /// What looks after what the friend brings and says what is on the portal,
@@ -385,6 +389,7 @@ impl Parts for Real {
     }
 
     fn pad_held(&mut self) -> bool {
+        self.played = OwnPads::default();
         let (app, about) = (&self.app, &self.about);
         // One that is passed goes through Omoio, which can't read them all.
         let may = |player: &Player| about.way == Way::Two || crate::pads::can_pass(player);
@@ -395,6 +400,16 @@ impl Parts for Real {
             crate::omoio_log::line(&format!("with a friend, the host has {} ({})", player.pad.name, player.pad.device));
         }
         true
+    }
+
+    fn here(&mut self, window: isize) -> Here {
+        // The next time they try them, any of the host's can be chosen again.
+        self.tried = OwnPads::default();
+        Here {
+            in_front: !crate::session::deaf_behind(self.about.console) || overlay::front() == window,
+            asked: crate::pads::apart().is_some() || crate::dsu::is_asked_for(crate::dsu::slot_for(self.about.way)),
+            another: self.about.way == Way::Two && self.played.is_another(crate::controllers::given),
+        }
     }
 
     fn show(&mut self, state: &CoopState) {

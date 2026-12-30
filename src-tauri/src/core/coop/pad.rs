@@ -13,6 +13,7 @@
 //! Numbers are little-endian. It names no player: the host alone says whose
 //! pad this is. Turning isn't sent.
 
+use super::links::Comes;
 use crate::core::pad_state::{LetGo, PadState};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -57,6 +58,7 @@ fn read(packet: &[u8]) -> Option<(u32, bool, PadState)> {
 struct Heard {
     number: u32,
     at: Instant,
+    rest: bool,
     state: PadState,
 }
 
@@ -93,7 +95,7 @@ impl FriendPad {
             return false;
         }
         let state = if rest { PadState::rest() } else { state };
-        kept.last = Some(Heard { number, at: now, state });
+        kept.last = Some(Heard { number, at: now, rest, state });
         true
     }
 
@@ -119,6 +121,16 @@ impl FriendPad {
         match kept.last.as_ref().filter(|last| now.saturating_duration_since(last.at) < SILENCE).map(|last| last.state) {
             Some(state) => kept.gate.play(&state),
             None => PadState::rest(),
+        }
+    }
+
+    /// What comes of the pad at `now`, whether or not the game gets it.
+    pub fn comes(&self, now: Instant) -> Comes {
+        match self.kept().last.as_ref().filter(|last| now.saturating_duration_since(last.at) < SILENCE) {
+            None => Comes::Nothing,
+            Some(last) if last.rest => Comes::AtRest,
+            Some(last) if last.state.is_pressed() => Comes::Pressed,
+            Some(_) => Comes::Idle,
         }
     }
 
@@ -174,6 +186,24 @@ mod tests {
         let back = now + Duration::from_millis(400);
         pad.hear(&write(&holding(1), false, 2), back);
         assert_eq!(pad.state(back), holding(1));
+    }
+
+    #[test]
+    fn what_comes_is_told_apart_though_the_game_gets_none_of_it() {
+        let pad = FriendPad::default();
+        let now = Instant::now();
+        assert_eq!(pad.comes(now), Comes::Nothing);
+        pad.hush(true);
+        for (number, state, rest, comes) in [
+            (1, holding(1), false, Comes::Pressed),
+            (2, PadState::rest(), false, Comes::Idle),
+            (3, holding(1), true, Comes::AtRest),
+        ] {
+            pad.hear(&write(&state, rest, number), now);
+            assert_eq!(pad.comes(now), comes);
+            assert_eq!(pad.state(now), PadState::rest());
+        }
+        assert_eq!(pad.comes(now + SILENCE), Comes::Nothing);
     }
 
     #[test]

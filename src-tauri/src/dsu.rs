@@ -60,7 +60,7 @@ use crate::raw_input;
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, POINT, RECT, WAIT_OBJECT_0};
@@ -267,6 +267,9 @@ static IN_FRONT: AtomicBool = AtomicBool::new(false);
 static HEARD_AT: AtomicU64 = AtomicU64::new(0);
 static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
 
+/// The slots whose pad a program asks for now, a bit for each.
+static ASKED: AtomicU8 = AtomicU8::new(0);
+
 /// Longer than this since `hear` was last called, the game is taken as not
 /// in front: whatever watches the front has stopped.
 const HEARD_WITHIN: Duration = Duration::from_millis(250);
@@ -461,6 +464,11 @@ pub fn port(slot: u8) -> Option<u16> {
     let running = RUNNING.lock().unwrap();
     let served = |running: &Running| running.slots.contains(&slot) && !running.thread.is_finished();
     running.as_ref().is_some_and(served).then_some(PORT)
+}
+
+/// Whether the emulator asks for the pad served in `slot`.
+pub fn is_asked_for(slot: u8) -> bool {
+    is_serving() && ASKED.load(Ordering::Relaxed) & 1 << slot != 0
 }
 
 /// Whether any pad is served now.
@@ -761,6 +769,11 @@ impl Server {
         }
     }
 
+    /// The slots whose pad a program asked for lately, for `ASKED`.
+    fn asked_for(&self) -> u8 {
+        self.seats.iter().filter(|seat| !seat.clients.is_empty()).map(|seat| 1u8 << seat.slot).fold(0, |all, slot| all | slot)
+    }
+
     /// Every pad's next state, `dt` seconds after the last, given to `send`
     /// for each program that asked for it, or every pad at rest when `over`.
     fn play(&mut self, now: Instant, dt: f32, over: bool, mut send: impl FnMut(&[u8], SocketAddr)) {
@@ -816,6 +829,7 @@ fn serve(socket: &UdpSocket, seats: Vec<Seat>, stopping: &AtomicBool) {
         server.play(last, dt, over, |packet, to| {
             let _ = socket.send_to(packet, to);
         });
+        ASKED.store(server.asked_for(), Ordering::Relaxed);
         if over {
             return;
         }
@@ -1187,10 +1201,13 @@ mod tests {
         for ms in (0..3_000).step_by(500) {
             server.take(&ask(3), at(1), now + Duration::from_millis(ms), |_| answered += 1);
         }
-        assert_eq!((answered, server.seats[0].clients.len()), (0, 0));
+        assert_eq!((answered, server.seats[0].clients.len(), server.asked_for()), (0, 0, 0));
         // Every slot there is, for one that names none.
         server.take(&cemu_asks(DATA_MESSAGE, &[0; 8]), at(2), now, |_| {});
         assert_eq!(sent(&mut server, now), [(2, 1, 0)]);
+        assert_eq!(server.asked_for(), 1 << 1);
+        sent(&mut server, now + FORGET_AFTER);
+        assert_eq!(server.asked_for(), 0, "it doesn't ask any more");
     }
 
     #[test]

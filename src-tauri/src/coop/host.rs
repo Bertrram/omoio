@@ -22,6 +22,7 @@ use super::{hold, pad_out_says, unreadable, Trouble, INVITE_LASTS, KEPT_WITHOUT_
 use crate::core::console::Console;
 use crate::core::coop::address::{NoWay, GIVE_UP};
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
+use crate::core::coop::links::{Broken, Comes, Here, Links};
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{self, Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, DuelShown, Line, Problem, Step, Who};
@@ -157,6 +158,8 @@ pub(super) trait Parts: Send {
     /// Whether anything is held on the pad the host will play on, while the
     /// two try theirs. A press on another of theirs makes it that one.
     fn pad_held(&mut self) -> bool;
+    /// How the game in `window` stands towards the pads.
+    fn here(&mut self, window: isize) -> Here;
     fn show(&mut self, state: &CoopState);
     /// Lets go of the friend's connection, the picture and sound and what
     /// looks after their figures, and keeps only the way to them. The next
@@ -274,6 +277,11 @@ pub(super) struct Host<P> {
     /// The portal is still kept for the duel.
     kept: bool,
     lend_said: Option<String>,
+    links: Links,
+    /// What `links` was last found to be wrong.
+    broken: Option<Broken>,
+    /// The friend's pad is out of the game, which is said already.
+    pad_out: bool,
     ending: Option<Ending>,
 }
 
@@ -300,7 +308,7 @@ impl<P: Parts> Host<P> {
             duels: about.duels.is_some(),
             ..CoopState::default()
         };
-        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: Captured::default(), state, until: None, shown: None, brought: false, duel: Table::new(Side::Host), placing: None, lent: false, kept: false, lend_said: None, ending: None };
+        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: Captured::default(), state, until: None, shown: None, brought: false, duel: Table::new(Side::Host), placing: None, lent: false, kept: false, lend_said: None, links: Links::default(), broken: None, pad_out: false, ending: None };
         host.look(Instant::now());
         host
     }
@@ -378,6 +386,7 @@ impl<P: Parts> Host<P> {
                 }
                 if game == Game::NotOn {
                     self.captured = Captured::default();
+                    (self.links, self.pad_out) = (Links::default(), false);
                 }
                 self.game = game;
             }
@@ -391,6 +400,7 @@ impl<P: Parts> Host<P> {
                 }
             }
             Told::PadOut(out) => {
+                self.pad_out = out.is_some();
                 let name = self.state.name.as_deref();
                 let says = |out| pad_out_says(out, self.about.way, name);
                 if let Some(out) = out {
@@ -936,6 +946,7 @@ impl<P: Parts> Host<P> {
                     return;
                 }
                 if matches!(self.stage, Stage::Linked(_)) {
+                    self.look_at_links(now);
                     self.look_at_duel(now);
                 }
             }
@@ -948,6 +959,36 @@ impl<P: Parts> Host<P> {
             self.state.seconds_left = Some(seconds(until.saturating_duration_since(now)));
         }
         self.show();
+    }
+
+    /// Says which part of the way from a press to the game doesn't work, for
+    /// as long as it doesn't.
+    fn look_at_links(&mut self, now: Instant) {
+        let on = match self.game {
+            Game::On { window, phase: Phase::Playing, .. } if self.state.step == Step::Playing && !self.pad_out => Some(window),
+            _ => None,
+        };
+        let broken = if let Some(window) = on {
+            // A friend who waits for their turn has nothing to press.
+            let friend = if self.state.turn == Some(Turn::Host) { Comes::Idle } else { self.pad.comes(now) };
+            self.links.look(friend, self.parts.here(window), now)
+        } else {
+            self.links.look_away();
+            None
+        };
+        let friend = self.state.name.as_deref().unwrap_or("Your friend");
+        let says = |broken: Broken| broken.words(friend);
+        let said = self.state.problem.as_ref().map(|problem| &problem.text);
+        // The picture's own trouble takes its place, and then goes.
+        if let Some(broken) = broken.filter(|_| self.broken != broken || said.is_none()) {
+            if self.broken != Some(broken) {
+                crate::omoio_log::line(&format!("with a friend in the game, a press doesn't get to it: {broken:?}"));
+            }
+            self.state.problem = Some(Problem { text: says(broken), can: Vec::new() });
+        } else if broken.is_none() && self.broken.is_some_and(|before| said == Some(&says(before))) {
+            self.state.problem = None;
+        }
+        self.broken = broken;
     }
 
     fn look_at_friend(&mut self, now: Instant) {

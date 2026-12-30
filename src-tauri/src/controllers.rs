@@ -359,12 +359,15 @@ fn friends_pad(way: Way) -> Pad {
 /// The players the running game was started with, as its emulator was told.
 static GIVEN: Mutex<Vec<Player>> = Mutex::new(Vec::new());
 
+pub fn given() -> Vec<Player> {
+    GIVEN.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 /// The XInput slot player 2 of the running game waits on with nothing changed
 /// about its buttons, counted from zero. An emulator that hears a pad arrive
 /// hears one plugged in there as player 2's.
 pub fn player_two_waits_on() -> Option<usize> {
-    let given = GIVEN.lock().unwrap_or_else(PoisonError::into_inner);
-    waits_on(given.get(pad_layout::friends_place(Way::Two))?)
+    waits_on(given().get(pad_layout::friends_place(Way::Two))?)
 }
 
 fn waits_on(player: &Player) -> Option<usize> {

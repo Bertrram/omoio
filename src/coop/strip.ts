@@ -55,7 +55,8 @@ async function take(next: CoopState): Promise<void> {
   if (words) {
     await readFace();
     // Something newer came meanwhile.
-    if (now === next) show(words);
+    const problem = next.problem && next.problem.text !== was.problem?.text;
+    if (now === next) show(words, problem ? READ_MS : SHOWN_MS);
   } else if (shows?.stays) show(null);
 }
 
