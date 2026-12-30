@@ -734,12 +734,22 @@ fn only_the_new_figure_that_was_asked_for_is_saved() {
     assert!(is_loan(loan.0.as_slice()) && figure_data::number_ok(&loan.0));
     let mut broken = new.clone();
     broken.0[0] ^= 1;
-    for wrong in [bytes(made(7, 0)), bytes(made(6, 9)), played(&new, 5), loan, broken] {
+    for wrong in [bytes(made(7, 0)), bytes(made(6, 9)), loan, broken] {
         let Some(FromFriend::Make { ask, .. }) = trip.make(terrafin()) else { panic!("not asked") };
         assert!(trip.hear(&FromHost::Made { ask, figure: wrong }, "B").is_none());
         assert!(said(&trip).contains("wasn't a new Terrafin"));
     }
     assert_eq!(std::fs::read_dir(home.0.join("figures")).unwrap().filter(|entry| entry.as_ref().unwrap().path().is_file()).count(), 1);
+}
+
+/// A game that waits for a figure writes to it while it is made.
+#[test]
+fn a_new_figure_the_game_had_begun_on_is_saved_as_it_is() {
+    let (home, mut trip, _) = Home::new("new-begun");
+    let begun = played(&bytes(made(6, 0)), 5);
+    let Some(FromFriend::Make { ask, .. }) = trip.make(terrafin()) else { panic!("not asked") };
+    assert!(trip.hear(&FromHost::Made { ask, figure: begun.clone() }, "B").is_some());
+    assert!(std::fs::read(home.0.join("figures").join("Terrafin.sky")).unwrap() == begun.0.as_slice());
 }
 
 #[test]

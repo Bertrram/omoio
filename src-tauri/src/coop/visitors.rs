@@ -255,9 +255,10 @@ impl<P: Portal> Visitors<P> {
             self.stuck.push((slot, file, now));
             return Err(Why::Failed);
         }
-        // The game may have begun to write to one that is on, and the friend's
-        // Omoio takes only one that nobody has played with.
-        let figure = read_at(&file).filter(|figure| figure_data::is_new(&figure.0));
+        // The game may have begun to write to one that is on: a game that waits
+        // for a figure does at once. It goes to the friend as it is, and what
+        // is written next follows it home.
+        let figure = read_at(&file);
         let Ok(Some(On { slot, .. })) = made else {
             // One the emulator wrote before it ran into a problem goes too.
             // What can't be deleted now is as Omoio starts, since nobody is
@@ -266,7 +267,7 @@ impl<P: Portal> Visitors<P> {
             return made.and(figure.ok_or(Why::Failed));
         };
         let Some(figure) = figure else {
-            crate::omoio_log::line("a friend's own: the game wrote to the new figure as it was made, so it wasn't handed over");
+            crate::omoio_log::line("a friend's own: the new figure can't be read, so it wasn't handed over");
             self.leave(slot, file, now);
             return Err(Why::Failed);
         };

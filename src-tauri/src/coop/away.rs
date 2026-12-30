@@ -591,14 +591,13 @@ impl Trip {
     }
 
     /// Saves the new figure among this player's own, and sends it out like any
-    /// other of them.
+    /// other of them. The host's game may have written to it already.
     fn made(&mut self, ask: u32, figure: &Bytes1024) -> Option<FromFriend> {
         let (_, character) = self.making.take_if(|(asked, _)| *asked == ask)?;
         let name = &character.name;
         let bytes = &figure.0;
         let is_it = figure_data::number_ok(bytes)
             && !is_loan(bytes.as_slice())
-            && figure_data::is_new(bytes)
             && (figure_data::id(bytes), figure_data::variant(bytes)) == (character.id, character.variant);
         if !is_it {
             self.said = Some(format!("What came wasn't a new {name}, so it wasn't saved. Try again."));

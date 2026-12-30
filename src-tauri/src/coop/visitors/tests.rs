@@ -632,7 +632,6 @@ fn only_what_the_friend_was_told_of_is_made() {
 #[test]
 fn one_that_was_on_to_be_made_stays_on_for_its_owner() {
     let mut one = Try::new("makes-on");
-    let no = |ask| FromHost::No { ask, why: Why::Failed };
     *one.portal.trouble() = Trouble { makes: vec![character(4), character(211)], made_on: Some(0), ..Trouble::default() };
     one.wait(0);
     one.said();
@@ -685,17 +684,31 @@ fn one_that_was_on_to_be_made_stays_on_for_its_owner() {
     one.said();
     one.wait(11_000);
 
-    // The game had begun on it.
+    // The game had begun on it, and goes on.
     one.portal.trouble().made_on = Some(9);
     one.wait(2_000);
     one.visitors.make(4, 4, 0, one.now);
-    assert!(one.said() == [no(4)] && one.all_files().is_empty());
+    let begun = played(&bytes(made(4, 0)), 9);
+    assert!(one.said() == [FromHost::Made { ask: 4, figure: begun.clone() }]);
+    let there = one.portal.all();
+    one.game_writes(&played(&begun, 10));
+    one.put(13, &begun);
+    assert_eq!(one.answer(), Ok(1));
+    assert!(one.portal.all() == there, "never off in between");
+    one.wait(200);
+    one.wait(1_000);
+    assert!(one.said() == [version(13, 1, false, &played(&begun, 10))]);
+    one.visitors.off(&trip(13), one.now);
+    one.said();
+    one.have(13, 2);
+    one.said();
+    assert!(one.all_files().is_empty());
 
     // The emulator keeps it, and is asked until it lets go.
     one.portal.trouble().holds_on = 2;
     one.wait(2_000);
     one.visitors.make(5, 4, 0, one.now);
-    assert!(one.said() == [no(5)]);
+    assert!(one.said() == [FromHost::Made { ask: 5, figure: begun }]);
     assert_eq!(one.portal.all().len(), 2);
     one.visitors.end(false, one.now);
     assert!(!one.visitors.is_home(false), "not over while it is on");
