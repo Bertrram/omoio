@@ -2302,6 +2302,8 @@ export interface SkylanderHats {
   /// The games in the library with hats to read, newer than those read, the
   /// newest first. The next is for when that one can't be read.
   read_from: { title_id: string; title: string }[];
+  /// The newest left out of those because its disc image is encrypted.
+  locked: string | null;
 }
 
 export function skylanderHats(): Promise<SkylanderHats> {

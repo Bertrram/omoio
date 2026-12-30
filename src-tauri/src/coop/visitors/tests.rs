@@ -668,7 +668,7 @@ fn one_that_was_on_to_be_made_stays_on_for_its_owner() {
     one.portal.take(1);
     one.put(12, &bytes(made(4, 0)));
     assert_eq!(one.portal.all().len(), 2);
-    assert_eq!(one.all_files().len(), 1);
+    assert_eq!(one.files().len(), 1);
     one.visitors.off(&trip(12), one.now);
     one.have(12, 3);
     one.said();

@@ -78,7 +78,7 @@ const ALSO: [Exclude<FigureKind, "character"> | "villain", string, string][] = [
 
 let collection: SkylandersCollection | null = null;
 let entries: Entry[] = [];
-const NO_HATS: SkylanderHats = { hats: [], names: {}, read_from: [] };
+const NO_HATS: SkylanderHats = { hats: [], names: {}, read_from: [], locked: null };
 let hats: HatsFound = { hats: NO_HATS, collected: [] };
 /// The figures could not be read at all, which is not the same as none.
 let unread = false;
@@ -505,11 +505,11 @@ function drawHats(top: boolean): void {
     );
   }
   const parts: HTMLElement[] = [head];
-  const { read_from: sources, hats: read } = hats.hats;
+  const { read_from: sources, hats: read, locked } = hats.hats;
   const none = !read.some(({ picture }) => picture);
   if (!words) {
     if (sources.length > 0) parts.push(hatsRead(sources, none));
-    else if (none) parts.push(noHatPictures());
+    else if (none) parts.push(noHatPictures(locked));
   }
   const note = hatsNote(hats, game);
   if (note && all.length > 0) parts.push(node("p", "hats-note", note));
@@ -533,7 +533,7 @@ function drawRail(): void {
   const here = entries.filter(inGame);
   const listed = rowsOf(game);
   const had = hatsHad(listed);
-  const anyHats = listed.length > 0 || hats.hats.read_from.length > 0;
+  const anyHats = listed.length > 0 || hats.hats.read_from.length > 0 || hats.hats.locked !== null;
   // A villain in two traps is one villain caught.
   const count = (of: Section): [string, number] => {
     const all = here.filter((entry) => entry.section.includes(of));

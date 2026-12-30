@@ -408,6 +408,10 @@
   background: none;
   text-align: center;
 }
+/* A second one stands close under the first. */
+.hats-read.alone:not(.gone) ~ .hats-read.alone {
+  padding-top: 0;
+}
 .hats-read.alone h2 {
   margin-bottom: 6px;
   font-size: var(--fs-title);

@@ -32,6 +32,11 @@ export function figureRead(titleId: string): FigureRead {
   return reads.get(titleId) ?? IDLE;
 }
 
+/// Whether this game has been read, or tried, since Omoio started.
+export function wasTried(titleId: string): boolean {
+  return reads.has(titleId);
+}
+
 export function anyReading(): boolean {
   return [...reads.values()].some(({ running }) => running);
 }
@@ -63,7 +68,7 @@ export function pauseFigures(titleId: string): void {
   void stopFigurePictures();
 }
 
-/// Whether the next press makes the copy it was told of.
+/// Whether a button offers to make the copy.
 export function copyOffered({ copy }: FigureRead): boolean {
   return copy !== null && copy.free >= copy.need;
 }
@@ -125,10 +130,10 @@ export function readOnPage(titleId: string): void {
   void readFigures(titleId);
 }
 
-export async function readFigures(titleId: string): Promise<void> {
-  const last = figureRead(titleId);
-  if (last.running) return;
-  const copy = copyOffered(last);
+/// `copy` makes the temporary copy a game may need, which can be large and
+/// keeps the emulator busy. Only for a press on a button that says so.
+export async function readFigures(titleId: string, copy = false): Promise<void> {
+  if (figureRead(titleId).running) return;
   localStorage.removeItem(stopKey(titleId));
   const change = (next: Partial<FigureRead>) => {
     reads.set(titleId, { ...IDLE, ...next });
@@ -147,8 +152,10 @@ export async function readFigures(titleId: string): Promise<void> {
     change("pictures" in got ? { got: got.pictures } : { copy: got.copy });
     if ("pictures" in got) for (const reader of readers) reader();
   } catch (err) {
-    if (paused.has(titleId)) change({});
-    else change({ said: typeof err === "string" ? err : t("Couldn't read the pictures. Try again.") });
+    if (paused.has(titleId)) {
+      reads.delete(titleId);
+      tellReads();
+    } else change({ said: typeof err === "string" ? err : t("Couldn't read the pictures. Try again.") });
   } finally {
     paused.delete(titleId);
     void unlisten.then((stop) => stop());

@@ -617,7 +617,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
         draw();
       })
       .catch(() => {});
-    pictures.onclick = () => void (figureRead(game.title_id).running ? stopFigures(game.title_id) : readFigures(game.title_id));
+    pictures.onclick = () => void (figureRead(game.title_id).running ? stopFigures(game.title_id) : readFigures(game.title_id, copyOffered(figureRead(game.title_id))));
   }
   pressPlay = startsWith(play, note, game);
   body.querySelector(".playbar")!.after(modeLine(game, play, pressPlay, true));
