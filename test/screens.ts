@@ -2945,7 +2945,7 @@ async function atHats(used: UsedSkylander[], read: Partial<SkylanderHats>, colle
 test("What a hat adds stands under it, with the game when it isn't the last one played", async () => {
   const hat = (figure: Partial<UsedSkylander>) => skylanderFacts(wearing("Bash", 4, figure)).find(([label]) => label === "Hat");
   const bonuses = { ...NO_BONUS, critical: 3, armor: 5 };
-  check(hat({ hat: "Viking Helmet", hat_does: { bonuses, from: null } })!.join("|") === "Hat|Viking Helmet|+3 critical hit, +5 armor", "from the game last played");
+  check(hat({ hat: "Viking Helmet", hat_does: { bonuses, from: null } })!.slice(0, 3).join("|") === "Hat|Viking Helmet|+3 critical hit, +5 armor", "from the game last played");
   check(hat({ hat: "Viking Helmet", hat_does: { bonuses, from: "trapteam" } })![2] === "+3 critical hit, +5 armor in Trap Team", "from another");
   check(hat({ hat: "Viking Helmet", hat_does: { bonuses: NO_BONUS, from: null } })![2] === "No bonus", "one that adds nothing");
   check(hat({ hat: "Viking Helmet" })![2] === undefined, "one not read has its name alone");

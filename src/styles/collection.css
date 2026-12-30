@@ -353,20 +353,25 @@
   font-size: 13px;
 }
 .hats-note {
-  max-width: 76ch;
+  max-width: 96ch;
   margin-bottom: var(--s4);
   color: var(--mute);
   font-size: 13px;
   line-height: 1.45;
+  text-wrap: pretty;
 }
 /* No element's light. Lighter in the middle than the figures' ground, since
    many hats are black. */
-.hat-art {
+.hat-art,
+.fig-big.hat-art {
   --glow: var(--line2);
   color: var(--mute);
 }
 .fig-art.hat-art:not(.not) {
   background: radial-gradient(circle at 50% 50%, var(--glow), var(--raise) 78%);
+}
+.fig-art.hat-art.not {
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--glow) 60%, var(--panel)), var(--panel) 78%);
 }
 .hat-art img {
   width: 80%;
@@ -391,12 +396,17 @@
 .fig-art.hat-art.not > svg {
   color: var(--dim);
 }
+/* Room for the tails of a second line, which the tile's edge cuts off. */
+.hats .fig {
+  padding-bottom: 5px;
+}
 /* What it adds stays readable on two lines. */
 .hats .fig-facts {
+  flex: none;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  line-height: 1.35;
+  line-height: 1.4;
   white-space: normal;
 }
 /* The faces of the ones wearing it. */
