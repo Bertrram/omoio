@@ -253,24 +253,35 @@ pub fn friend_puts(
 /// it on, and takes it off again. The slot is held all the while, so nothing
 /// of the host's goes in it. `create` has the emulator make it in a slot, and
 /// the game gets `seen` to notice it, so it hears of it leaving too
-/// (portal_ipc.rs, `SETTLE`). Gives the slot it may still be in, when the
-/// emulator didn't let go of it.
+/// (portal_ipc.rs, `SETTLE`). Gives the slot it may still be in, or get into,
+/// when the emulator didn't let go of it or it was never seen there: RPCS3
+/// closes its figure maker first, and while its window stands still a slot
+/// said to be empty may be filled a moment later.
 pub fn friend_makes(
     pid: u32,
     friend: &str,
     placed: Placed,
     seen: Duration,
-    read: impl FnOnce() -> Result<Vec<String>, String>,
+    read: impl Fn() -> Result<Vec<String>, String>,
     clear: impl Fn(usize) -> Result<Vec<String>, String>,
     create: impl FnOnce(usize) -> Result<Vec<String>, String>,
 ) -> Result<Option<usize>, Why> {
     with(pid, |portal| {
-        let slot = portal.room_for(friend, placed.kind, read, &clear)?;
-        let made = portal.put(slot, placed, || create(slot));
+        let slot = portal.room_for(friend, placed.kind, &read, &clear)?;
+        let made = portal.put(slot, placed.clone(), || create(slot));
+        // After an error the emulator is asked, since only its answer may be
+        // missing.
+        let on = if made.is_ok() { made.clone() } else { portal.read(&read) };
+        let went_on = on.is_ok_and(|names| names.get(slot).is_some_and(|name| !name.is_empty()));
         if made.is_ok() {
             std::thread::sleep(seen);
         }
         if portal.clear(slot, || clear(slot)).is_err() {
+            return Ok(Some(slot));
+        }
+        if !went_on {
+            // Noted still, so it is asked for again (`take_off_stuck`).
+            portal.slots.put(slot, placed);
             return Ok(Some(slot));
         }
         made.map(|_| None).map_err(|_| Why::Failed)
@@ -465,6 +476,14 @@ pub(crate) mod tests {
 
         // It went on, and only the answer went wrong.
         assert_eq!(make(4, &|slot| fill(slot, "Bash").and(Err("no answer".into()))), Err(Why::Failed));
+        assert_eq!(on(), ["Spyro", "", ""]);
+
+        // It is made and never seen on, and goes on once the slot was emptied.
+        assert_eq!(make(4, &|_| Ok(on())), Ok(Some(1)));
+        fill(1, "Bash").unwrap();
+        let names = with(pid, |portal| portal.read(|| Ok(on()))).unwrap();
+        assert_eq!(as_shown(names)[1], "Mia's Bash", "never the host's own");
+        clears(pid, 1, || clear(1)).unwrap();
         assert_eq!(on(), ["Spyro", "", ""]);
 
         // The friend's own trap makes way, and the host's doesn't.

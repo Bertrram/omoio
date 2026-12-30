@@ -13,7 +13,7 @@ use crate::backends::{EmulatorBackend, SaveFolder};
 use crate::core::files::{self, free_space};
 use crate::core::library::Library;
 use crate::saves::{self, Backup};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -293,18 +293,9 @@ fn take(now: &dyn Fn() -> Vec<SaveFolder>, backups: &Path, free: Option<u64>, li
 /// tries at it in one evening would push out every copy of what was lost
 /// (Discord, cuetara, Giants on the Wii U, 30 December 2026).
 fn prune(backups: &Path, latest: u64, limits: &Limits) {
-    let (mut copies, mut together, mut days, mut day) = (0, 0, 0, None);
-    // Newest first, so the first of a day here is its last.
-    for copy in saves::list_in(backups).into_iter().filter(|copy| copy.automatic) {
-        copies += 1;
-        together += copy.bytes;
-        let of = Some(copy.made / 86_400);
-        let last_of_day = std::mem::replace(&mut day, of) != of;
-        days += usize::from(last_of_day);
-        let kept = copies <= limits.copies || (last_of_day && days <= limits.days);
-        if copy.made == latest || (kept && together <= limits.together) {
-            continue;
-        }
+    let copies: Vec<Backup> = saves::list_in(backups).into_iter().filter(|copy| copy.automatic).collect();
+    let kept = stays(&copies, latest, limits, local_day);
+    for copy in copies.iter().filter(|copy| !kept.contains(&copy.made)) {
         // Out of the list before it goes, so one removed only half is never
         // offered.
         let gone = saves::part_named(backups, copy.made);
@@ -312,6 +303,59 @@ fn prune(backups: &Path, latest: u64, limits: &Limits) {
             let _ = std::fs::remove_dir_all(&gone);
         }
     }
+}
+
+/// Which of `copies`, newest first, stay. The last ones of the latest days
+/// have the room first, since a large save's tries of one evening would fill
+/// it, and then the newest others. `day` is the day one was made on.
+fn stays(copies: &[Backup], latest: u64, limits: &Limits, day: impl Fn(u64) -> u64) -> BTreeSet<u64> {
+    let mut lasts: Vec<&Backup> = Vec::new();
+    for copy in copies {
+        if lasts.last().is_none_or(|last| day(last.made) != day(copy.made)) {
+            lasts.push(copy);
+        }
+    }
+    lasts.truncate(limits.days);
+    let mut kept = BTreeSet::from([latest]);
+    let mut together: u64 = copies.iter().filter(|copy| copy.made == latest).map(|copy| copy.bytes).sum();
+    let newest = copies.iter().take(limits.copies).collect();
+    for some in [lasts, newest] {
+        for copy in some {
+            if kept.contains(&copy.made) {
+                continue;
+            }
+            // What is older than one there is no room for goes too.
+            if together + copy.bytes > limits.together {
+                break;
+            }
+            together += copy.bytes;
+            kept.insert(copy.made);
+        }
+    }
+    kept
+}
+
+/// The player's own day at `made`, counted from 1970: in California a day by
+/// UTC changes in the afternoon, so an afternoon's play would count as two.
+fn local_day(made: u64) -> u64 {
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
+    /// From 1601, where Windows counts from.
+    const TO_1970: u64 = 11_644_473_600;
+    const A_SECOND: u64 = 10_000_000;
+    let local = || -> windows::core::Result<u64> {
+        let ticks = made.saturating_add(TO_1970).saturating_mul(A_SECOND);
+        let mut time = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+        let (mut utc, mut here) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+        unsafe {
+            FileTimeToSystemTime(&time, &mut utc)?;
+            SystemTimeToTzSpecificLocalTime(None, &utc, &mut here)?;
+            SystemTimeToFileTime(&here, &mut time)?;
+        }
+        let ticks = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+        Ok((ticks / A_SECOND).saturating_sub(TO_1970))
+    };
+    local().unwrap_or(made) / 86_400
 }
 
 /// Writes down what saves a game has as it starts and once it is over. A
@@ -517,6 +561,47 @@ mod tests {
         let made: Vec<u64> = tree.made().iter().map(|(made, _)| *made).collect();
         assert_eq!(made.len(), 4, "{made:?}");
         assert_eq!(made[2..], [103 * DAY + 20, 102 * DAY + 20]);
+    }
+
+    fn copy(made: u64, bytes: u64) -> Backup {
+        Backup { made, bytes, saves: 1, automatic: true, replaced: false, brought: false }
+    }
+
+    #[test]
+    fn earlier_days_have_the_room_before_an_evening_of_large_saves() {
+        const DAY: u64 = 86_400;
+        let utc = |made| made / DAY;
+        // Ten tries tonight, and one copy on each of three days before.
+        let large = |bytes: u64| -> Vec<Backup> {
+            let tonight = (0..10).rev().map(|nth| copy(9 * DAY + nth, bytes));
+            tonight.chain([8 * DAY, 7 * DAY, 6 * DAY].map(|made| copy(made, bytes))).collect()
+        };
+        let of = |bytes: u64| stays(&large(bytes), 9 * DAY + 9, &LIMITS, utc);
+        let kept = of(105 << 20);
+        assert_eq!(kept.len(), 9, "all there is room for");
+        assert!([8 * DAY, 7 * DAY, 6 * DAY].iter().all(|made| kept.contains(made)));
+        assert!(!kept.contains(&(9 * DAY)), "tonight's first makes way");
+
+        // The days alone are too much: the oldest goes.
+        let few = Limits { together: 3 << 20, ..LIMITS };
+        assert_eq!(stays(&large(1 << 20), 9 * DAY + 9, &few, utc), BTreeSet::from([9 * DAY + 9, 8 * DAY, 7 * DAY]));
+        let none = Limits { together: 0, ..LIMITS };
+        assert_eq!(stays(&large(1), 9 * DAY + 9, &none, utc), BTreeSet::from([9 * DAY + 9]), "never the latest");
+    }
+
+    #[test]
+    fn a_day_is_the_players_own() {
+        const HOUR: u64 = 3_600;
+        // From 14 to 18 in California, where it is midnight by UTC at 16.
+        let days: Vec<Backup> = (101..=105u64).rev().flat_map(|day| [18, 15].map(|hour: u64| copy((day * 24 + hour + 8) * HOUR, 1))).collect();
+        let one = Limits { copies: 1, ..LIMITS };
+        let kept = stays(&days, days[0].made, &one, |made| (made - 8 * HOUR) / (24 * HOUR));
+        assert_eq!(kept, (102..=105u64).map(|day| (day * 24 + 26) * HOUR).collect());
+
+        // Whatever the zone is here, it is the same day or the one beside it.
+        let noon = 20_000 * 24 * HOUR + 12 * HOUR;
+        assert!((19_999..=20_001).contains(&local_day(noon)));
+        assert_eq!(local_day(noon + 24 * HOUR), local_day(noon) + 1);
     }
 
     #[test]

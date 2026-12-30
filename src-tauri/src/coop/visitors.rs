@@ -26,7 +26,8 @@ use crate::core::portal_slots::{Owner, Placed};
 use crate::portal_lock::{self, On};
 use crate::session::Session;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::collections::VecDeque;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -39,8 +40,9 @@ const FOLDER: &str = "visitors";
 const MOST: usize = 16;
 const APART: Duration = Duration::from_millis(250);
 
-/// Two figures made for a friend are further apart than this. The put that
-/// follows each counts for itself.
+/// Two figures made for a friend are further apart than this, from one done to
+/// the next begun: making one through a window can take longer, and the game
+/// hears no controller meanwhile. The put that follows each counts for itself.
 const MAKES_APART: Duration = Duration::from_secs(1);
 
 /// How long one that had to be put on to be made stays on. Four halves made so
@@ -228,7 +230,9 @@ impl<P: Portal> Visitors<P> {
         self.last_made = Some(now);
         let character = self.offered.iter().find(|one| (one.id, one.variant) == (id, variant)).cloned().ok_or(Why::NotAFigure)?;
         let file = self.folder.join(name().map_err(|_| Why::Failed)?);
+        let began = Instant::now();
         let made = self.portal.make(&character, &file);
+        self.last_made = Some(now + began.elapsed());
         // A trap of the friend's own may have made way for it.
         self.look_off(now);
         if let Ok(Some(slot)) = made {
@@ -573,6 +577,19 @@ pub fn waits(app: &AppHandle) -> Option<String> {
     kept::waits(&folder(app)?)
 }
 
+/// The next job, and whether the session ends by what has come behind it, so
+/// a friend who asks for a lot is not served first.
+fn next_job(asked: &Receiver<Job>, waiting: &mut VecDeque<Job>) -> (Result<Job, RecvTimeoutError>, bool) {
+    let job = waiting.pop_front().map_or_else(|| asked.recv_timeout(LOOK_EVERY), Ok);
+    let closed = loop {
+        match asked.try_recv() {
+            Ok(job) => waiting.push_back(job),
+            Err(why) => break why == TryRecvError::Disconnected,
+        }
+    };
+    (job, closed || waiting.iter().any(|job| matches!(job, Job::End { .. })))
+}
+
 /// Looks after a friend's figures on a thread of its own, since putting one
 /// on can take seconds and the session goes on meanwhile. `say` speaks to the
 /// friend, and `tell` hears once everything is home. The thread ends with the
@@ -587,13 +604,15 @@ pub(super) fn start(app: &AppHandle, about: &host::About, friend: String, say: B
         let mut visitors = Visitors::new(portal, folder, friend, say);
         // Whether the friend is still heard, once it is ending.
         let mut ending: Option<bool> = None;
+        let mut waiting = VecDeque::new();
         loop {
-            let job = asked.recv_timeout(LOOK_EVERY);
+            let (job, ends) = next_job(&asked, &mut waiting);
             let now = Instant::now();
+            let ends = ends || ending.is_some();
             match job {
-                Ok(Job::Put { ask, trip, .. }) if ending.is_some() => visitors.refuse(ask, trip, Why::GameEnded, now),
+                Ok(Job::Put { ask, trip, .. }) if ends => visitors.refuse(ask, trip, Why::GameEnded, now),
                 Ok(Job::Put { ask, trip, figure }) => visitors.put(ask, trip, figure, now),
-                Ok(Job::Make { ask, .. }) if ending.is_some() => visitors.no(ask, Why::GameEnded),
+                Ok(Job::Make { ask, .. }) if ends => visitors.no(ask, Why::GameEnded),
                 Ok(Job::Make { ask, id, variant }) => visitors.make(ask, id, variant, now),
                 Ok(Job::Refuse { ask, trip, why }) => visitors.refuse(ask, trip, why, now),
                 Ok(Job::Off { trip }) => visitors.off(&trip, now),
@@ -757,7 +776,7 @@ impl Portal for Real {
         };
         let how = match &made {
             Ok(None) => "made".to_string(),
-            Ok(Some(slot)) => format!("made and still on slot {slot}, so it comes off again:"),
+            Ok(Some(slot)) => format!("made and maybe on slot {slot}, so it comes off again:"),
             Err(why) => format!("couldn't make ({why:?})"),
         };
         crate::omoio_log::line(&format!("a friend's own: {how} figure {} {:#06x}, after {} ms", character.id, character.variant, asked.elapsed().as_millis()));

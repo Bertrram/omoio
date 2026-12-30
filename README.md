@@ -220,8 +220,8 @@ your portal, and what they earn goes home with them. They can also pick a new on
 which is saved on their PC. For a new one you both need 0.6.1 or newer, and on PS3
 and Wii you need it for any of this. Put yours on first. On PS3 and Wii the game
 may not hear your controller for a second as a figure goes on. This has been tried
-in SWAP Force, Imaginators and Trap Team on Wii U, Trap Team and Giants on PS3 and
-Spyro's Adventure on Wii.
+in SWAP Force, Imaginators and Trap Team on Wii U. We haven't tried it on PS3 and
+Wii yet.
 
 You can also duel: best of three, with fully upgraded Skylanders that Omoio
 lends you both. You fight in Spyro's Adventure on Wii, Giants on PS3 and SWAP

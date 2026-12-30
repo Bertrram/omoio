@@ -371,8 +371,56 @@ fn over_bluetooth(path: &str) -> bool {
     path.to_lowercase().contains("00001124-0000-1000-8000-00805f9b34fb")
 }
 
-/// When pads read here stopped answering, until Omoio closes.
-static WENT: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
+/// A pad that has stopped answering, by its path.
+#[derive(Default)]
+struct Gone {
+    path: String,
+    /// When it did, within `KEPT`.
+    times: Vec<Instant>,
+    /// It was written down, and has sent nothing since.
+    silent: bool,
+    /// How many lines the log has of it, when the last was written, and how
+    /// often it went without one since.
+    lines: u32,
+    noted: Option<Instant>,
+    unsaid: u32,
+}
+
+static WENT: std::sync::Mutex<Vec<Gone>> = std::sync::Mutex::new(Vec::new());
+
+/// How long after its last loss a loose cable is still spoken of, so the note
+/// goes some time after the cable is another.
+const KEPT: std::time::Duration = std::time::Duration::from_secs(3_600);
+
+/// How many times the log says that one pad went before it only counts them,
+/// a line every so often. The log keeps two files of 1 MB, and a pad that
+/// can't stay would fill them.
+const FIRST_LINES: u32 = 10;
+const LINE_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Notes that the pad at `path` went, after it had `sent` anything or not.
+/// Gives how many times before were left out of the log, or `None` when this
+/// one is too. One that sent nothing was never there to be lost.
+fn note(all: &mut Vec<Gone>, path: &str, sent: bool, now: Instant) -> Option<u32> {
+    let at = all.iter().position(|gone| gone.path == path).unwrap_or_else(|| {
+        all.push(Gone { path: path.to_string(), ..Gone::default() });
+        all.len() - 1
+    });
+    let gone = &mut all[at];
+    if !sent {
+        return (!std::mem::replace(&mut gone.silent, true)).then_some(0);
+    }
+    gone.silent = false;
+    gone.times.retain(|time| now.saturating_duration_since(*time) < KEPT);
+    gone.times.push(now);
+    if gone.lines >= FIRST_LINES && gone.noted.is_some_and(|noted| now.saturating_duration_since(noted) < LINE_EVERY) {
+        gone.unsaid += 1;
+        return None;
+    }
+    gone.lines += 1;
+    gone.noted = Some(now);
+    Some(std::mem::take(&mut gone.unsaid))
+}
 
 /// Whether a pad keeps leaving Windows. One player asked why their controller
 /// disconnects when they press the PS button (Discord, absentlady, 25 December
@@ -380,7 +428,16 @@ static WENT: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
 /// back 27 times, three of them with no game started, and Omoio sends
 /// these pads nothing.
 pub fn keeps_going() -> bool {
-    goes_often(&WENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    any_goes_often(&WENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), Instant::now())
+}
+
+/// Several pads switched off at the end of an evening go once each, so each
+/// is looked at alone.
+fn any_goes_often(all: &[Gone], now: Instant) -> bool {
+    all.iter().any(|gone| {
+        let lately: Vec<Instant> = gone.times.iter().copied().filter(|time| now.saturating_duration_since(*time) < KEPT).collect();
+        goes_often(&lately)
+    })
 }
 
 /// Three times within ten minutes, which nobody does by hand. The numbers are
@@ -506,10 +563,12 @@ mod imp {
         let gone = readings.iter().position(|r| r.path == path).map(|at| readings.remove(at));
         drop(readings);
         let now = Instant::now();
-        super::WENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(now);
-        if let Some(gone) = gone {
+        let Some(gone) = gone else { return };
+        let left_out = super::note(&mut super::WENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), &path, gone.last.is_some(), now);
+        if let Some(left_out) = left_out {
             let pad = super::Found { product: gone.product, bluetooth: super::over_bluetooth(&path) };
-            crate::omoio_log::line(&super::went(pad, gone.last.as_ref(), &why, now));
+            let more = if left_out > 0 { format!(". It went {left_out} times more since the last line") } else { String::new() };
+            crate::omoio_log::line(&format!("{}{more}", super::went(pad, gone.last.as_ref(), &why, now)));
         }
     }
 }
@@ -839,5 +898,35 @@ mod tests {
         assert!(!goes_often(&at(&[])) && !goes_often(&at(&[0, 1])));
         assert!(!goes_often(&at(&[0, 6, 12, 18])));
         assert!(goes_often(&at(&[0, 60, 61, 69])));
+    }
+
+    #[test]
+    fn only_one_and_the_same_pad_that_keeps_going_is_spoken_of() {
+        let start = Instant::now();
+        let after = |seconds| start + std::time::Duration::from_secs(seconds);
+        let mut all = Vec::new();
+        for (path, at) in [("one", 0), ("two", 1), ("three", 2)] {
+            assert_eq!(note(&mut all, path, true, after(at)), Some(0));
+        }
+        assert!(!any_goes_often(&all, after(3)), "switched off for the night");
+        note(&mut all, "two", true, after(60));
+        note(&mut all, "two", true, after(120));
+        assert!(any_goes_often(&all, after(121)));
+        assert!(!any_goes_often(&all, after(2 * 3_600)), "the cable is another by now");
+    }
+
+    #[test]
+    fn a_pad_that_cannot_stay_does_not_fill_the_log() {
+        let start = Instant::now();
+        let after = |seconds| start + std::time::Duration::from_secs(seconds);
+        let mut all = Vec::new();
+        let silent: Vec<_> = (0..5).map(|round| note(&mut all, "pad", false, after(round * 2))).collect();
+        assert_eq!(silent, [Some(0), None, None, None, None]);
+        assert!(!any_goes_often(&all, after(10)), "it was never there");
+
+        let lines = (0..300).filter_map(|round| note(&mut all, "pad", true, after(10 + round * 2))).collect::<Vec<_>>();
+        assert_eq!(lines, [0; 10]);
+        assert_eq!(note(&mut all, "pad", true, after(700)), Some(290), "and how many there were between");
+        assert_eq!(note(&mut all, "pad", false, after(702)), Some(0), "it has sent something since");
     }
 }

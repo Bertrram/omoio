@@ -68,6 +68,8 @@ pub(crate) struct Trouble {
     /// It makes one by putting it on in the friend's name, and the game writes
     /// this to it at once.
     pub made_on: Option<u8>,
+    /// How long making one takes.
+    pub takes: Duration,
 }
 
 impl Fake {
@@ -128,6 +130,7 @@ impl Portal for Fake {
     }
     fn make(&mut self, character: &Character, file: &Path) -> Result<Option<usize>, Why> {
         assert!(!file.exists(), "over a file that is there");
+        std::thread::sleep(self.trouble().takes);
         let mut figure = made(character.id, character.variant);
         let made_on = self.trouble().made_on;
         if let Some(mark) = made_on {
@@ -637,6 +640,7 @@ fn one_that_was_on_to_be_made_is_off_and_new_or_isnt_handed_over() {
     one.visitors.make(1, 4, 0, one.now);
     assert!(one.said() == [FromHost::Made { ask: 1, figure: bytes(made(4, 0)) }]);
     assert!(one.all_files().is_empty() && one.portal.all().len() == 1);
+    one.wait(1_000);
 
     // The friend's own trap made way, and goes home with what it earned.
     let trap = bytes(made(210, 0));
@@ -650,13 +654,13 @@ fn one_that_was_on_to_be_made_is_off_and_new_or_isnt_handed_over() {
 
     // The game had begun on it.
     one.portal.trouble().made_on = Some(9);
-    one.wait(1_000);
+    one.wait(2_000);
     one.visitors.make(4, 4, 0, one.now);
     assert!(one.said() == [no(4)] && one.all_files().is_empty());
 
     // The emulator keeps it, and is asked until it lets go.
     one.portal.trouble().holds_on = 2;
-    one.wait(1_000);
+    one.wait(2_000);
     one.visitors.make(5, 4, 0, one.now);
     assert!(one.said() == [no(5)]);
     assert_eq!(one.portal.all().len(), 2);
@@ -666,6 +670,48 @@ fn one_that_was_on_to_be_made_is_off_and_new_or_isnt_handed_over() {
     one.wait(5_000);
     assert!(one.portal.all().len() == 1 && one.all_files().is_empty() && one.visitors.is_home(false));
     assert!(one.said().is_empty(), "nobody is owed it");
+}
+
+/// One made through a window takes longer than two have to be apart.
+#[test]
+fn those_asked_for_while_one_is_made_are_too_fast() {
+    let mut one = Try::new("makes-queue");
+    let takes = MAKES_APART + Duration::from_millis(100);
+    *one.portal.trouble() = Trouble { makes: vec![character(4)], takes, ..Trouble::default() };
+    one.wait(0);
+    one.said();
+    one.visitors.make(1, 4, 0, one.now);
+    assert!(one.said() == [FromHost::Made { ask: 1, figure: bytes(made(4, 0)) }]);
+    one.now += takes;
+    for ask in 2..5 {
+        one.visitors.make(ask, 4, 0, one.now);
+        assert!(one.said() == [FromHost::No { ask, why: Why::TooFast }]);
+    }
+}
+
+#[test]
+fn the_end_is_seen_before_what_was_asked_for_first_is_done() {
+    let make = |ask| Job::Make { ask, id: 4, variant: 0 };
+    let is_make = |job: &Result<Job, RecvTimeoutError>, nth| matches!(job, Ok(Job::Make { ask, .. }) if *ask == nth);
+    let (jobs, asked) = channel();
+    let mut waiting = VecDeque::new();
+    for ask in 1..4 {
+        jobs.send(make(ask)).unwrap();
+    }
+    let (job, ends) = next_job(&asked, &mut waiting);
+    assert!(is_make(&job, 1) && !ends);
+    jobs.send(Job::End { stopping: false, hears: true }).unwrap();
+    for ask in 2..4 {
+        let (job, ends) = next_job(&asked, &mut waiting);
+        assert!(is_make(&job, ask) && ends, "{ask}");
+    }
+    assert!(matches!(next_job(&asked, &mut waiting), (Ok(Job::End { .. }), false)));
+
+    jobs.send(make(4)).unwrap();
+    drop(jobs);
+    let (job, ends) = next_job(&asked, &mut waiting);
+    assert!(is_make(&job, 4) && ends, "nobody is there to end it");
+    assert!(matches!(next_job(&asked, &mut waiting), (Err(RecvTimeoutError::Disconnected), true)));
 }
 
 #[test]

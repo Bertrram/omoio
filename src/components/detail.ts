@@ -404,13 +404,11 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     [offers.saves, "saves"],
     [offers.settings, "settings"],
     [offers.settings, "slow"],
-    [offers.settings, "sound"],
     [offers.packs, "packs"],
     [offers.language, "language"],
   ] as const) {
     if (!on) body.querySelector(`#detail-${id}`)?.classList.add("gone");
   }
-  if (!offers.updates && !offers.saves && !offers.settings && !offers.packs) list.classList.add("gone");
   const settingsTop = body.querySelector<HTMLButtonElement>("#detail-settings-top")!;
   const controls = body.querySelector<HTMLButtonElement>("#detail-controls")!;
   settingsTop.classList.toggle("gone", !offers.settings || !game.set_up);

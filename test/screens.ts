@@ -2108,6 +2108,27 @@ test("Big Picture gets the firmware from a game's page", async () => {
   document.body.classList.remove("bp-on");
 });
 
+test("A 3DS game has No sound? too, without the game settings its emulator lacks", async () => {
+  answer("pads_connected", () => [PAD]);
+  answer("get_settings", () => ({}));
+  answer("portal_button", () => "Guide");
+  const page = onScreen(renderBigPicture());
+  store.setGames([{ ...OWNED, title_id: "0004000000030800", console: "n3ds", features: { saves: true, quiet_behind: true }, set_up: true, available: true, last_played: 1_700_000_000, size_bytes: 0 } as Game]);
+  document.body.classList.add("bp-on");
+  store.setBigPicture({ on: true, suspended: false });
+  const there = (key: string) => page.querySelector(`[data-key="game:${key}"][data-game="0004000000030800"]`);
+  try {
+    await until(() => page.querySelector('[data-game="0004000000030800"]'), "the game");
+    page.querySelector<HTMLElement>('[data-game="0004000000030800"]')!.click();
+    await until(() => there("sound"), "No sound?");
+    check(!there("settings") && !there("slow"), "settings Azahar hasn't got");
+  } finally {
+    store.setBigPicture({ on: false, suspended: false });
+    document.body.classList.remove("bp-on");
+    store.setGames([]);
+  }
+});
+
 /// The player's own portal, as real_portal.rs says it is.
 const GONE = { state: "not-plugged-in", short: "Not plugged in", text: "", more: "", can: null };
 const NEEDS = { state: "needs-getting-ready", short: "Needs getting ready", text: "Omoio can switch it.", more: "", can: "get-ready" };
@@ -2890,15 +2911,20 @@ function wearing(name: string, id: number, more: Partial<UsedSkylander>): UsedSk
 
 /// The Skylanders page at its hats, with these figures and what was read.
 async function atHats(used: UsedSkylander[], hats: SkylanderHats): Promise<HTMLElement> {
-  const figure = ({ name, id }: UsedSkylander) =>
-    ({ id, variant: 0, name, kind: "character", element: "fire", class: null, half: null, games: ["giants"], nintendo_only: false, picture: null, saved: [{ name, at: 1 }] }) as unknown as CollectedFigure;
-  answer("skylanders_collection", () => ({ games: ["giants", "trapteam"], used: [], figures: used.map(figure), pictures: {} }));
+  const figure = (id: number) => {
+    const saved = used.filter((each) => each.id === id).map(({ name }) => ({ name, at: 1 }));
+    return { id, variant: 0, name: saved[0].name, kind: "character", element: "fire", class: null, half: null, games: ["giants"], nintendo_only: false, picture: null, saved } as unknown as CollectedFigure;
+  };
+  const figures = [...new Set(used.map(({ id }) => id))].map(figure);
+  answer("skylanders_collection", () => ({ games: ["giants", "trapteam"], used: [], figures, pictures: {} }));
   answer("used_skylanders", () => used);
   answer("villains", () => []);
   answer("skylander_hats", () => hats);
   store.setView("library");
   const page = onScreen(skylandersPlace);
   store.setView("skylanders");
+  // A sheet an earlier test left open holds the page behind it.
+  document.getElementById("app")!.inert = false;
   const rail = () => [...page.querySelectorAll<HTMLButtonElement>(".rail-item")].find((each) => each.textContent!.startsWith("Hats"));
   await until(() => rail() && page.querySelectorAll(".fig, .hats").length > 0 && called.includes("skylander_hats"), "the hats in the rail");
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2964,6 +2990,80 @@ test("Hats that aren't read are offered from a game, and one worn has its name m
   check(page.querySelector(".hats tbody")!.textContent === "Viking HelmetBash", page.querySelector(".hats tbody")!.textContent!);
   check(page.querySelector(".up-offer")!.textContent!.includes("Get the pictures from Skylanders Trap Team again to see what each hat adds."), "where they come from");
   buttonSaying("Get pictures again", page);
+});
+
+test("Two of one Skylander that wear a hat each open one at a time", async () => {
+  const page = await atHats([wearing("Eruptor", 10, { hat: "Viking Helmet", hat_id: 12, seconds: 900 }), wearing("Eruptor 2", 10, { hat: "Beret", hat_id: 15 })], { hats: [], read_from: null });
+  const who = (name: string) => page.querySelector<HTMLButtonElement>(`.hat-who[data-file="${name}"]`)!;
+  const pressed = () => [...page.querySelectorAll<HTMLElement>('.hat-who[aria-pressed="true"]')].map((each) => each.dataset.file).join();
+  const drawer = page.querySelector<HTMLElement>(".fig-drawer")!;
+  who("Eruptor").click();
+  check(pressed() === "Eruptor" && drawer.textContent!.includes("HatViking Helmet"), `the first: ${pressed()}`);
+  who("Eruptor 2").click();
+  check(!drawer.classList.contains("hidden") && pressed() === "Eruptor 2" && drawer.textContent!.includes("HatBeret"), `the other in its place: ${pressed()}`);
+  drawer.querySelector<HTMLElement>(".d-close")!.focus();
+  drawer.querySelector<HTMLElement>(".d-close")!.click();
+  check(document.activeElement === who("Eruptor 2") && pressed() === "", `back to the one that was open: ${document.activeElement?.outerHTML.slice(0, 120)}`);
+  who("Eruptor").click();
+  [...drawer.querySelectorAll<HTMLButtonElement>(".fig-file")].find((each) => each.textContent!.startsWith("Eruptor 2"))!.click();
+  check(pressed() === "Eruptor 2", "another file picked in the drawer");
+  who("Eruptor 2").click();
+  check(drawer.classList.contains("hidden"), "pressed again it closes");
+});
+
+test("Closing a Skylander with no hat among the hats keeps the keyboard's place", async () => {
+  const page = await atHats([wearing("Bash", 4, { hat: "Viking Helmet", hat_id: 12 }), wearing("Eruptor", 10, {})], { hats: [], read_from: null });
+  const inRail = (label: string) => [...page.querySelectorAll<HTMLButtonElement>(".rail-item")].find((each) => each.textContent!.startsWith(label))!;
+  const openThenClose = (first = () => {}) => {
+    inRail("Every element").click();
+    page.querySelector<HTMLElement>('.fig[data-key="10-0"]')!.click();
+    inRail("Hats").click();
+    first();
+    const close = page.querySelector<HTMLElement>(".fig-drawer .d-close")!;
+    close.focus();
+    close.click();
+  };
+  openThenClose();
+  check(document.activeElement === page.querySelector(".hat-who"), `on ${document.activeElement?.className}`);
+  openThenClose(() => buttonSaying("Not worn", page).click());
+  check(document.activeElement !== document.body && page.contains(document.activeElement), "with nobody listed");
+  buttonSaying("All", page).click();
+});
+
+test("Hats read while another element is shown are there on the way back", async () => {
+  const page = await atHats([wearing("Bash", 4, { hat: "Viking Helmet", hat_id: 12 })], { hats: [], read_from: { title_id: "BLES01689", title: "Skylanders Giants", again: false } });
+  let ends!: (got: object) => void;
+  answer("get_figure_pictures", () => new Promise((resolve) => (ends = resolve)));
+  buttonSaying("Get pictures", page).click();
+  await until(() => ends, "the read");
+  const inRail = (label: string) => [...page.querySelectorAll<HTMLButtonElement>(".rail-item")].find((each) => each.textContent!.startsWith(label))!;
+  inRail("Every element").click();
+  answer("skylander_hats", () => ({ hats: [{ id: 12, name: "Viking Helmet", read: [{ game: "giants", bonuses: { ...NO_BONUS, critical: 3 } }] }], read_from: null }));
+  const looks = () => called.filter((command) => command === "skylander_hats").length;
+  const before = looks();
+  ends({ pictures: 5 });
+  await until(() => looks() > before, "the hats read anew");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  inRail("Hats").click();
+  check(page.querySelector(".hats tbody")!.textContent!.includes("+3") && !page.querySelector(".up-offer"), page.querySelector(".stage")!.textContent!);
+});
+
+test("The figures are shown before the hats have been looked for", async () => {
+  let hatsRead!: (hats: SkylanderHats) => void;
+  const used = [wearing("Bash", 4, { hat: "Viking Helmet", hat_id: 12 })];
+  await atHats(used, { hats: [], read_from: null });
+  store.setView("library");
+  answer("skylander_hats", () => new Promise((resolve) => (hatsRead = resolve)));
+  answer("used_skylanders", () => [...used, wearing("Hex", 28, {})]);
+  answer("skylanders_collection", () => ({
+    games: ["giants"], used: [], pictures: {},
+    figures: [{ id: 28, variant: 0, name: "Hex", kind: "character", element: "undead", class: null, half: null, games: ["giants"], nintendo_only: false, picture: null, saved: [{ name: "Hex", at: 1 }] }],
+  }));
+  store.setView("skylanders");
+  const inRail = (label: string) => [...skylandersPlace.querySelectorAll<HTMLButtonElement>(".rail-item")].find((each) => each.textContent!.startsWith(label));
+  await until(() => inRail("Undead"), "the figures while the hats wait");
+  hatsRead({ hats: [{ id: 1, name: "Combat Hat", read: [{ game: "giants", bonuses: NO_BONUS }] }], read_from: null });
+  await until(() => inRail("Hats")?.textContent!.includes("1"), "the hats once they come");
 });
 
 test("A game whose drive comes back is no longer Offline, without a restart", async () => {

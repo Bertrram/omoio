@@ -1551,7 +1551,8 @@ function gamePage(titleId: string, section: Section): Screen {
       const offers: [boolean, string, string, () => Screen][] = [
         [game.features.settings, "settings", t("Settings"), () => gameOptionsScreen(kit, game, section)],
         [game.features.settings, "slow", SLOW.title, () => helpScreen(SLOW, kit, game, section, openGame)],
-        [game.features.settings, "sound", SOUND.title, () => helpScreen(SOUND, kit, game, section, openGame)],
+        // Windows has a volume for every emulator.
+        [true, "sound", SOUND.title, () => helpScreen(SOUND, kit, game, section, openGame)],
         [game.features.packs, "packs", t("Community packs"), () => packsScreen(kit, game, section)],
         [game.features.saves, "saves", t("Saved games"), () => savesScreen(kit, game, section)],
       ];
