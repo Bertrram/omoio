@@ -345,6 +345,124 @@
   }
 }
 
+/* ---------- the hats ---------- */
+.collection .stage > .up-offer {
+  margin: 0 0 var(--s4);
+  gap: var(--s4);
+  padding: 10px var(--s4);
+  font-size: 13px;
+}
+.hats {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-base);
+}
+.hats th,
+.hats td {
+  padding: 9px var(--s3);
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: baseline;
+}
+.hats th:first-child {
+  padding-left: 2px;
+  text-align: left;
+}
+.hats thead th {
+  position: sticky;
+  top: calc(var(--head, 74px) - var(--s5));
+  z-index: 1;
+  width: 104px;
+  padding-top: 6px;
+  background: var(--void);
+  color: var(--mute);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  line-height: 1.25;
+  vertical-align: bottom;
+}
+.hats thead th:first-child {
+  width: auto;
+}
+.hats thead th.on {
+  color: var(--ink);
+  font-weight: 600;
+}
+.hats tbody th {
+  font-weight: 400;
+}
+.hats td {
+  color: var(--mute);
+  font-family: var(--mono);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.hats td.on {
+  color: var(--ink);
+}
+.hats td.none {
+  color: var(--dim);
+}
+.hat-name {
+  font-weight: 600;
+}
+.hat-other {
+  display: block;
+  margin-top: 1px;
+  color: var(--mute);
+  font-size: var(--fs-small);
+}
+.hat-worn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.hat-who {
+  max-width: 100%;
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 10px 2px 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: var(--fs-small);
+}
+.hat-who .sky-art {
+  width: 24px;
+  border-radius: var(--r-s);
+}
+.hat-who > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hat-who[aria-pressed="true"] {
+  border-color: var(--brand-lit);
+  background: var(--brand-soft);
+}
+.hat-who:active {
+  background: var(--held);
+}
+@media (hover: hover) and (pointer: fine) {
+  .hat-who:not([aria-pressed="true"]):hover {
+    border-color: var(--line2);
+  }
+}
+@container (max-width: 640px) {
+  .hats thead th {
+    width: 76px;
+  }
+  .hats th,
+  .hats td {
+    padding-inline: 6px;
+  }
+}
+
 /* ---------- one figure, in the drawer ---------- */
 .fig-drawer {
   overflow-y: auto;
@@ -438,6 +556,13 @@
 .fig-rows dd {
   text-align: right;
   font-weight: 600;
+}
+.fig-rows small {
+  display: block;
+  margin-top: 1px;
+  color: var(--mute);
+  font-size: var(--fs-small);
+  font-weight: 400;
 }
 .fig-body .small-btn.wide {
   margin-top: var(--s4);

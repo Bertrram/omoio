@@ -153,7 +153,7 @@ function skylanderScreen(kit: Kit, figure: UsedSkylander): Screen {
         side.append(path, open);
       }
       const list = h("div", "bp-list");
-      list.append(...facts.map(([label, value]) => row(`fact:${label}`, label, value)));
+      list.append(...facts.map(([label, value, more]) => row(`fact:${label}`, label, value, undefined, more)));
       side.append(list);
       page.append(skylanderPicture(figure), side);
       return page;

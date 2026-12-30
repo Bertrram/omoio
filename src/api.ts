@@ -2266,6 +2266,27 @@ export function figurePictures(titleId?: string): Promise<FigurePictures> {
   return invoke("figure_pictures", { titleId: titleId ?? null });
 }
 
+/// What a hat adds to each stat, 0 where it adds nothing.
+export interface HatBonuses {
+  critical: number;
+  armor: number;
+  speed: number;
+  elemental: number;
+}
+
+/// Every hat read from the player's games, by number.
+export interface SkylanderHats {
+  /// What each does in every game that has it, the newest first.
+  hats: { id: number; name: string; read: { game: SkylandersGame; bonuses: HatBonuses }[] }[];
+  /// A game in the library with hats to read, newer than those read. `again`
+  /// is one whose pictures were got before Omoio read the hats.
+  read_from: { title_id: string; title: string; again: boolean } | null;
+}
+
+export function skylanderHats(): Promise<SkylanderHats> {
+  return invoke("skylander_hats");
+}
+
 /// A Skylander the player has used, and how far it has come, read from its
 /// own file. Whatever isn't known for certain is null.
 export interface UsedSkylander {
@@ -2294,6 +2315,10 @@ export interface UsedSkylander {
   } | null;
   nickname: string | null;
   hat: string | null;
+  hat_id: number | null;
+  /// What its hat adds, once a game's hats have been read. `from` is the game
+  /// that says so, when it isn't the one the figure was last used in.
+  hat_does: { bonuses: HatBonuses; from: SkylandersGame | null } | null;
   hero_points: number | null;
   /// Year, month and day.
   last_used: [number, number, number] | null;
