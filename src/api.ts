@@ -1944,6 +1944,12 @@ export function portalLoad(slot: number, figure: string): Promise<string[]> {
   return invoke("portal_load", { slot, figure });
 }
 
+/// Both halves of a swapper at once, each with its slot. After an error the
+/// first may be on.
+export function portalLoadHalves(halves: [slot: number, figure: string][]): Promise<string[]> {
+  return invoke("portal_load_halves", { halves });
+}
+
 /// A friend's figures on the running game's portal, for their pictures. By
 /// name they are in what the other portal calls give: "Mia's Spyro".
 export function portalGuests(): Promise<{ slot: number; id: number; variant: number }[]> {

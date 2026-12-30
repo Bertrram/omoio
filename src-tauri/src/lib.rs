@@ -370,6 +370,7 @@ pub fn run() {
             commands::pad_input,
             commands::portal_figures,
             commands::portal_load,
+            commands::portal_load_halves,
             commands::portal_clear,
             portal_lock::portal_guests,
             commands::skylanders_collection,

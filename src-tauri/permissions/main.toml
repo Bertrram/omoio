@@ -110,6 +110,7 @@ commands.allow = [
     "portal_figures",
     "portal_guests",
     "portal_load",
+    "portal_load_halves",
     "portal_clear",
     "figure_pictures",
     "get_figure_pictures",

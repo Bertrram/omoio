@@ -25,6 +25,7 @@ import {
   portalFigures,
   portalGuests,
   portalLoad,
+  portalLoadHalves,
   portalGame,
   portalMadeFigures,
   portalMenuFamily,
@@ -3108,6 +3109,8 @@ interface Outcome {
   names: string[];
   slot?: number;
   path?: string;
+  /// The files of two that went on at once.
+  both?: { slot: number; path: string }[];
 }
 
 /// One change to the portal, in its turn. Says whether it went through.
@@ -3120,6 +3123,9 @@ async function change(saying: Notice, job: () => Promise<Outcome>, said: (names:
   try {
     const outcome = await inTurn(job);
     readPortal(outcome.names);
+    for (const { slot, path } of outcome.both ?? []) {
+      if (onPortal[slot]) slotFiles[slot] = { path, name: onPortal[slot] };
+    }
     if (outcome.slot !== undefined && outcome.path && onPortal[outcome.slot]) {
       slotFiles[outcome.slot] = { path: outcome.path, name: onPortal[outcome.slot] };
     }
@@ -3262,6 +3268,27 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
     );
   }
   return done && Boolean(onPortal[slot]);
+}
+
+/// Puts a swapper's saved halves on in one go: SWAP Force takes two that reach
+/// it a moment apart for one half and no Skylander. Says whether both are on.
+async function putBothHalves(figures: Figure[], called: string): Promise<boolean> {
+  const free = onPortal.flatMap((name, slot) => (name ? [] : [slot]));
+  const both = figures.map(({ path }, at) => ({ slot: free[at], path }));
+  const picture = figures.map((half) => pictureOf(half.id, half.variant)).reverse();
+  const done = await change(
+    { kind: "working", title: t("Putting {called} on the portal…", { called }), picture },
+    async () => ({ names: await portalLoadHalves(both.map(({ slot, path }) => [slot, path])), both }),
+    () => ({ kind: "done", title: t("{called} is on the portal", { called }), picture })
+  );
+  if (!done) {
+    // The first may have gone on before the second failed.
+    figures.forEach((figure, at) => {
+      const { slot, path } = both[at];
+      if (onPortal[slot] && onPortal[slot] === offerOf(figure)?.name) slotFiles[slot] = { path, name: onPortal[slot] };
+    });
+  }
+  return done && both.every(({ slot }) => onPortal[slot]);
 }
 
 /// Takes off what a figure of `kind` stands in for, a trap for a trap and a
@@ -3415,10 +3442,14 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
       if (!done) return false;
     }
     before = new Set(filled().map(({ slot }) => slot));
+    // One standing in another swapper stays there, and this one gets its own.
+    const fileFor = (half: Offer) =>
+      onPortal.includes(half.name) ? mine.find((figure) => offerOf(figure)?.name === half.name && !isSavedOn(figure)) : savedFor(half);
+    const files = halves.flatMap((half) => (modes.bringsOwn(half.id) ? [] : (fileFor(half) ?? [])));
+    if (files.length === 2) return putBothHalves(files, called);
     for (const half of halves) {
-      // One standing in another swapper stays there, and this one gets its own.
       const second = onPortal.includes(half.name);
-      const saved = second ? mine.find((figure) => offerOf(figure)?.name === half.name && !isSavedOn(figure)) : savedFor(half);
+      const saved = fileFor(half);
       if (!(await putOn(half.name, saved, half, second))) return false;
     }
     return true;
@@ -3586,8 +3617,12 @@ async function bringBack() {
   for (const slot of leaving) {
     if (!(await takeOffSlot(slot, onPortal[slot]))) return;
   }
-  for (const figure of figures) {
-    if (!(await putOn(figure.name, figure, offerOf(figure)))) return;
+  if (figures.length === 2) {
+    if (!(await putBothHalves(figures, name))) return;
+  } else {
+    for (const figure of figures) {
+      if (!(await putOn(figure.name, figure, offerOf(figure)))) return;
+    }
   }
   noteMates(figures.map(({ path }) => slotOfFile(path)));
   if (picked) {

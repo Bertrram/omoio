@@ -1389,6 +1389,9 @@ test("A whole swapper is one favourite, and goes on in one press", async () => {
   });
   const menu = await portalMenu("swapforce", "wiiu", "none", figures, MADE);
   const on = workingPortal(["", "", "", ""]);
+  answer("portal_load", () => {
+    throw "The halves went on one by one.";
+  });
   const key = (name: string) => document.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
   const open = (name: string) => [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === name)!.click();
   const tiles = () => [...menu.querySelectorAll(".portal-name")].map((name) => name.textContent).join();
@@ -1440,6 +1443,10 @@ function workingPortal(on: string[]): string[] {
   answer("portal_figures", () => [...on]);
   answer("portal_load", ({ slot, figure }) => {
     on[slot] = figure.replace(/^.*\/|\.sky$/g, "");
+    return [...on];
+  });
+  answer("portal_load_halves", ({ halves }: { halves: [number, string][] }) => {
+    for (const [slot, figure] of halves) on[slot] = figure.replace(/^.*\/|\.sky$/g, "");
     return [...on];
   });
   answer("portal_clear", ({ slot }) => {

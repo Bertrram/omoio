@@ -3424,6 +3424,45 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
     Ok(crate::portal_lock::as_shown(names))
 }
 
+/// `portal_load` for both halves of a swapper, each with its slot. All that
+/// takes time is done before the first goes on, since SWAP Force takes only
+/// halves that reach it at once for one Skylander. After an error the first
+/// may be on.
+#[tauri::command]
+pub async fn portal_load_halves(app: AppHandle, halves: [(usize, String); 2]) -> Result<Vec<String>, String> {
+    let (backend, pid) = running_emulator(&app)?;
+    for (_, figure) in &halves {
+        crate::coop::away::is_here(&app, Path::new(figure))?;
+        crate::duel_loans::turn_away(Path::new(figure))?;
+    }
+    let halves = halves.map(|(slot, figure)| {
+        let file = PathBuf::from(figure);
+        crate::portal_menu::back_up(&app, &file);
+        crate::portal_menu::correct(&app, &file);
+        crate::figure_notes::putting_on(pid, &file);
+        let character = crate::portal_menu::character_of(&app, &file);
+        crate::portal_lock::HostsHalf { slot, file, character }
+    });
+    let asked = std::time::Instant::now();
+    let put = tauri::async_runtime::spawn_blocking(move || {
+        let quick = backend.portal_is_quiet(pid);
+        let names = crate::portal_lock::host_puts_halves(pid, &halves, quick, |slot, file| backend.portal_load(pid, slot, file));
+        (halves, names)
+    })
+    .await;
+    // Even when the errand panicked, so the game is let hear again.
+    crate::portal_menu::take_front(&app);
+    let (halves, names) = put.map_err(|e| e.to_string())?;
+    let which = halves.each_ref().map(|half| format!("{} on slot {}", crate::portal_menu::in_log(half.character), half.slot));
+    note_portal(&app, &format!("put a swapper's {}", which.join(" and ")), asked, &names);
+    let names = names?;
+    for half in &halves {
+        crate::figure_notes::put_on(pid, half.slot, &half.file, half.character.map(|[id, _]| id), &names);
+        crate::portal_menu::used(&app, &half.file.to_string_lossy());
+    }
+    Ok(crate::portal_lock::as_shown(names))
+}
+
 /// The user's figure files, the ones used lately first. With `playable`, only
 /// those the running game reads, for the portal menu: a figure from a later
 /// game does nothing in an earlier one, and Nintendo's SuperChargers figures
