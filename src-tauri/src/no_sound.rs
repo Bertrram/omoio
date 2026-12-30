@@ -22,10 +22,10 @@ use tauri::{AppHandle, Manager};
 use windows::core::Interface;
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
-    eConsole, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume,
+    eConsole, eRender, AudioSessionStateActive, AudioSessionStateExpired, AudioSessionStateInactive, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume,
     MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED};
 
 const TURN_UP: &str = "turn-up";
 
@@ -82,16 +82,45 @@ fn windows_own(all: &IMMDeviceEnumerator) -> Option<Level> {
     }
 }
 
+/// What Windows calls a device, to tell whether two are one.
+fn name_of(device: &IMMDevice) -> Option<String> {
+    unsafe {
+        let name = device.GetId().ok()?;
+        let read = name.to_string().ok();
+        CoTaskMemFree(Some(name.0 as *const _));
+        read
+    }
+}
+
+/// The emulator on one device.
+struct Open {
+    level: Level,
+    /// Sound goes through it now. Windows keeps the one on speakers the
+    /// emulator has left too, with a mute of its own.
+    active: bool,
+    on_default: bool,
+}
+
+/// The one that counts: the one in use, or while none is, the one on the
+/// device Windows plays on. Of two alike, the one that can be heard.
+fn in_use(open: &[Open]) -> Option<Level> {
+    open.iter().max_by_key(|one| (one.active, !one.active && one.on_default, !one.level.is_silent())).map(|one| one.level)
+}
+
 /// What the emulator has open on every device, and with `turn_up` each turned
 /// all the way up first.
 fn listen(all: &IMMDeviceEnumerator, pid: u32, turn_up: bool) -> Sound {
     let mut sound = Sound { windows: windows_own(all), ..Sound::default() };
+    let mut found = Vec::new();
+    let default = unsafe { all.GetDefaultAudioEndpoint(eRender, eConsole) }.ok().and_then(|device| name_of(&device));
     let mut on_each = || -> windows::core::Result<()> {
         unsafe {
             let devices = all.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
             for at in 0..devices.GetCount()? {
                 // One device that won't answer doesn't hide the others.
-                let Ok(manager) = devices.Item(at)?.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+                let device = devices.Item(at)?;
+                let on_default = default.is_some() && name_of(&device) == default;
+                let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
                     continue;
                 };
                 let open = manager.GetSessionEnumerator()?;
@@ -100,16 +129,17 @@ fn listen(all: &IMMDeviceEnumerator, pid: u32, turn_up: bool) -> Sound {
                     if one.cast::<IAudioSessionControl2>()?.GetProcessId().ok() != Some(pid) {
                         continue;
                     }
+                    let state = one.GetState().unwrap_or(AudioSessionStateInactive);
+                    if state == AudioSessionStateExpired {
+                        continue;
+                    }
                     let volume = one.cast::<ISimpleAudioVolume>()?;
                     if turn_up {
                         volume.SetMute(false, std::ptr::null())?;
                         volume.SetMasterVolume(1.0, std::ptr::null())?;
                     }
                     let level = Level::new(volume.GetMute()?.as_bool(), volume.GetMasterVolume()?);
-                    // Of two, the one that can be heard counts.
-                    if sound.emulator.is_none_or(|had| had.is_silent()) {
-                        sound.emulator = Some(level);
-                    }
+                    found.push(Open { level, active: state == AudioSessionStateActive, on_default });
                     let peak = one.cast::<IAudioMeterInformation>().and_then(|meter| meter.GetPeakValue());
                     sound.gave |= peak.is_ok_and(|peak| peak > 0.0);
                 }
@@ -119,6 +149,7 @@ fn listen(all: &IMMDeviceEnumerator, pid: u32, turn_up: bool) -> Sound {
     };
     // What was found before something failed still counts.
     let _ = on_each();
+    sound.emulator = in_use(&found);
     sound
 }
 
@@ -191,14 +222,16 @@ fn noted(emulator: &str, sound: &Sound) -> String {
 /// The rows, from Windows' own volume as it is now and the last look at this
 /// game, if there was one.
 fn rows(emulator: &str, windows: Option<Level>, last: Option<&Sound>) -> Vec<Row> {
-    let row = |name: String, now: String, text: String| Row { name, now, text, ..Row::default() };
+    let row = |id: &str, name: String, now: String, text: String| Row { id: id.to_string(), name, now, text, ..Row::default() };
     let all = match windows {
         None => row(
+            "windows",
             "Windows' own volume".to_string(),
             "No sound device".to_string(),
             "Windows has nothing to play sound on. Connect speakers, headphones or a screen with sound.".to_string(),
         ),
         Some(level) => row(
+            "windows",
             "Windows' own volume".to_string(),
             level.words(),
             if level.is_silent() {
@@ -211,30 +244,33 @@ fn rows(emulator: &str, windows: Option<Level>, last: Option<&Sound>) -> Vec<Row
     let name = format!("{emulator} in Windows' volume mixer");
     let own = match last {
         None => row(
+            TURN_UP,
             name,
             String::new(),
             "Windows keeps a volume for each program. Play this game for a minute, then look here again.".to_string(),
         ),
         Some(Sound { emulator: Some(level), .. }) if level.is_silent() => Row {
-            id: TURN_UP.to_string(),
             button: "Turn it up".to_string(),
             ..row(
+                TURN_UP,
                 name,
                 level.words(),
                 format!("Windows keeps a volume for each program, and remembers it. This one keeps {emulator} from being heard."),
             )
         },
         Some(Sound { emulator: Some(level), gave: true, .. }) => row(
+            TURN_UP,
             name,
             level.words(),
             "Windows got sound from the game the last time you played. If you heard nothing, it may have gone to other speakers or headphones.".to_string(),
         ),
         Some(Sound { emulator: Some(level), .. }) => {
-            row(name, level.words(), format!("{emulator} gave only silence the last time you played."))
+            row(TURN_UP, name, level.words(), format!("{emulator} gave only silence the last time you played."))
         }
-        Some(_) => row(name, String::new(), format!("{emulator} had no sound open the last time you played.")),
+        Some(_) => row(TURN_UP, name, String::new(), format!("{emulator} had no sound open the last time you played.")),
     };
     let changed = row(
+        "others",
         "Other speakers or headphones".to_string(),
         String::new(),
         "A game can lose its sound when you plug in headphones or switch on a TV while it runs. Stop the game and start it again.".to_string(),
@@ -301,6 +337,28 @@ mod tests {
         assert_eq!(button(Some(sound(Some(Level::new(false, 0.01)), true))), "Turn it up");
         for other in [None, Some(sound(Some(LOUD), true)), Some(sound(Some(LOUD), false)), Some(sound(None, false))] {
             assert_eq!(button(other), "");
+        }
+    }
+
+    #[test]
+    fn speakers_the_emulator_has_left_say_nothing_of_the_ones_in_use() {
+        let open = |level, active, on_default| Open { level, active, on_default };
+        assert_eq!(in_use(&[]), None);
+        assert_eq!(in_use(&[open(LOUD, false, false), open(MUTED, true, true)]), Some(MUTED));
+        assert_eq!(in_use(&[open(MUTED, true, false), open(LOUD, false, true)]), Some(MUTED));
+        assert_eq!(in_use(&[open(LOUD, true, false), open(MUTED, true, true)]), Some(LOUD), "one of two in use is heard");
+        assert_eq!(in_use(&[open(LOUD, false, false), open(MUTED, false, true)]), Some(MUTED), "paused");
+        assert_eq!(in_use(&[open(MUTED, false, true), open(LOUD, false, true)]), Some(LOUD));
+    }
+
+    /// Big Picture finds its place again by them.
+    #[test]
+    fn every_row_has_an_id_of_its_own() {
+        for last in [None, Some(sound(Some(MUTED), false)), Some(sound(Some(LOUD), true)), Some(sound(Some(LOUD), false)), Some(sound(None, false))] {
+            for windows in [None, Some(LOUD)] {
+                let ids: Vec<String> = rows("Dolphin", windows, last.as_ref()).into_iter().map(|row| row.id).collect();
+                assert_eq!(ids, ["windows", TURN_UP, "others"]);
+            }
         }
     }
 
