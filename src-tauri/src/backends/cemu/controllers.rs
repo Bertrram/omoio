@@ -697,7 +697,7 @@ pub fn missing_first_player(app: &AppHandle, players: &[Player], connected: &[Pa
     // An older pad is played through Omoio once the game starts
     // (`dsu::add_own`).
     missing(players, connected, &|player: &Player| {
-        reader_for(player, &hid, &ids, &served).is_some() || crate::hid_pad::reads(&player.pad.device)
+        reader_for(player, &hid, &ids, &served).is_some() || crate::pads::plays_older(&player.pad, connected)
     })
 }
 

@@ -5,7 +5,7 @@
 use crate::core::coop::turns::Way;
 use crate::core::pad_layout::{Pad, Player};
 use crate::keyboard_pad::Aim;
-use crate::{controllers, coop, dsu, hid_pad, pads};
+use crate::{controllers, coop, dsu, pads};
 use tauri::AppHandle;
 
 /// How a friend's pad gets in to a game that runs already and was started
@@ -40,7 +40,8 @@ pub fn serve_pads(app: &AppHandle, title_id: &str, aim: Option<Aim>, tilts: bool
     }
     let players = controllers::about_to_play(app, title_id);
     let mut seats = dsu::seats(&players, seating.as_ref(), aim);
-    dsu::add_own(&mut seats, &players, seating.as_ref(), |pad| hid_pad::reads(&pad.device));
+    let connected = pads::connected();
+    dsu::add_own(&mut seats, &players, seating.as_ref(), |pad| pads::plays_older(pad, &connected));
     if tilts && seating.is_none() {
         dsu::add_tilt(&mut seats, &players);
     }

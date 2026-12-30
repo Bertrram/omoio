@@ -1260,10 +1260,23 @@ fn through(player: &Player, held: &[&'static str], pushed: &Pushed) -> PadState 
     state
 }
 
+/// Whether Omoio plays this pad, an older one only hid_pad.rs reads, into a
+/// game (`dsu::add_own`). Not with an Xbox pad among those `connected`: people
+/// run such a pad through x360ce or Steam, which plug one in that does all the
+/// old one does, and each would play a player of its own. The Xbox one plays
+/// then, as player 1 when the old one was theirs (`stand_in`).
+pub fn plays_older(pad: &Pad, connected: &[Pad]) -> bool {
+    crate::hid_pad::reads(&pad.device) && !has_xbox(connected)
+}
+
+fn has_xbox(connected: &[Pad]) -> bool {
+    connected.iter().any(|pad| pad.handler == "XInput")
+}
+
 /// Whether this player can pass their pad to a friend and back: Omoio hears
 /// it while a game is in front. Not one only gilrs reads, which needs a
-/// window of Omoio's in front (`rescan`), unless it is on gilrs' list, for
-/// hid_pad.rs then reads it. A Pro Controller is heard once
+/// window of Omoio's in front (`rescan`), unless Omoio plays it into games
+/// itself (`plays_older`). A Pro Controller is heard once
 /// something has switched it to its full reports, as Steam and the emulators
 /// do (switch_pro.rs). A player with no controller, or on an Xbox pad that
 /// isn't plugged in yet, has nothing that stands in the way.
@@ -1278,7 +1291,7 @@ pub fn can_pass(player: &Player) -> bool {
                         .is_some_and(|product| crate::sony_pad::heard(product, nth).is_some())
                 }
             };
-            crate::hid_pad::reads(&player.pad.device) || usb_ids(&player.pad.device).is_some_and(heard)
+            plays_older(&player.pad, &connected()) || usb_ids(&player.pad.device).is_some_and(heard)
         }
         _ => true,
     }
@@ -1441,6 +1454,13 @@ mod tests {
         let held = trusted(vec!["South", "Guide"], Pushed::default(), true, &rests).0;
         assert_eq!(held, ["South", "Guide"]);
         assert!(sticks_known(true, Some(0x054C)));
+    }
+
+    #[test]
+    fn an_xbox_pad_plugged_in_keeps_an_older_one_out() {
+        let old = Pad { name: "Old".to_string(), handler: "SDL".to_string(), ..Pad::none() };
+        assert!(has_xbox(&[old.clone(), xinput_slot(1)]));
+        assert!(!has_xbox(&[old]));
     }
 
     #[test]
