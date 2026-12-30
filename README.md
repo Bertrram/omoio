@@ -699,9 +699,8 @@ portal and plug it in again.
 
 In Omoio's own copy of the emulator: PS3 saves in RPCS3, Wii U saves in Cemu,
 Wii and GameCube saves in Dolphin, and 3DS saves in Azahar. Omoio copies
-them after you play and keeps the newest ten of those, and the last one from each of the latest four days you
-played. Saved games on the game's
-page makes a copy at any time and puts an older one back, and reinstalling the
+them after you play. It keeps the newest ten of those, and the last one from
+each of the latest four days you played. Saved games on the game's page makes a copy at any time and puts an older one back, and reinstalling the
 emulator leaves the copies alone. **Start over** there copies the saves and then
 clears them, so the game begins as new. For PS3 games, Omoio also backs up the
 saves before every game update.

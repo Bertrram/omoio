@@ -377,7 +377,7 @@ static WENT: std::sync::Mutex<Vec<Instant>> = std::sync::Mutex::new(Vec::new());
 /// Whether a pad keeps leaving Windows. One player asked why their controller
 /// disconnects when they press the PS button (Discord, absentlady, 25 December
 /// 2026). In their report a DualShock 4 on a cable leaves Windows and comes
-/// back about thirty times, some of them with no game started, and Omoio sends
+/// back 27 times, three of them with no game started, and Omoio sends
 /// these pads nothing.
 pub fn keeps_going() -> bool {
     goes_often(&WENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
