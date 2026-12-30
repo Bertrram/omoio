@@ -772,7 +772,19 @@ impl super::EmulatorBackend for Dolphin {
         crate::core::pad_layout::xinput_pads(players.get(..1).unwrap_or_default())
     }
 
-    fn missing_first_player(&self, _app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {
+    fn own_remotes(&self, app: &AppHandle) -> Option<Vec<bool>> {
+        let there = self.console == Console::Wii && install::exe_path(app).is_ok_and(|exe| exe.is_file());
+        there.then(|| controllers::own_remotes(app))
+    }
+
+    fn set_own_remote(&self, app: &AppHandle, at: usize, own: bool) -> Result<(), String> {
+        controllers::set_own_remote(app, at, own)
+    }
+
+    fn missing_first_player(&self, app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {
+        if self.console == Console::Wii && controllers::own_remotes(app)[0] {
+            return None;
+        }
         controllers::missing_first_player(players, connected)
     }
 
@@ -828,6 +840,7 @@ impl super::EmulatorBackend for Dolphin {
             // that can't be read counts as Dolphin's defaults.
             let dolphin_ini = ini::read(&user.join("Config").join("Dolphin.ini")).unwrap_or_default();
             command.args(controllers::gamecube_ports_off(&dolphin_ini));
+            command.args(controllers::look_for_remotes(&controllers::own_remotes(app)));
             if crate::core::figures::is_skylanders(&game.title) {
                 command.args(own_portal_args(&dolphin_ini, crate::own_portal::picked(app, &game.title_id)));
             }

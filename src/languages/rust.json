@@ -142,6 +142,7 @@
   "Close {1} first. It may be using the portal.": {},
   "Close {name} first. A game in it could save in the middle of this.": {},
   "Close {name} first. It is using these files.": {},
+  "Close {name} first. It would write over this as it closes.": {},
   "Codes you added yourself for 1 game. Omoio only has the ones Dolphin comes with.": {},
   "Codes you added yourself for {n} games. Omoio only has the ones Dolphin comes with.": {},
   "Comes when you need it": {},

@@ -463,6 +463,18 @@ pub trait EmulatorBackend: Sync {
         self.write_layout(app, scope, players)
     }
 
+    /// Which players use the console's own controller, connected to the PC, in
+    /// place of their pad in every game. `None` for an emulator that has no
+    /// such choice, or isn't installed.
+    fn own_remotes(&self, _app: &AppHandle) -> Option<Vec<bool>> {
+        None
+    }
+
+    /// Sets that for the player `at`, counted from 0.
+    fn set_own_remote(&self, _app: &AppHandle, _at: usize, _own: bool) -> Result<(), String> {
+        Err("This emulator can't do that.".to_string())
+    }
+
     /// Why player 1 would have no pad in the emulator if a game started with
     /// these `players`, with `connected` the pads plugged in, worded for the
     /// person about to play. `None` when they have one.

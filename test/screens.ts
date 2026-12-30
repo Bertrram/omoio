@@ -104,6 +104,7 @@ function controllers(more: object = {}): object {
     unread: 0,
     switch_2: false,
     in_doubt: [],
+    own_remotes: null,
     ...more,
   };
 }
@@ -124,6 +125,20 @@ test("A controller whose buttons may be read wrong is said, with what to do", as
   check(unknown.includes(`Omoio doesn't know ${name}`) && unknown.includes("XInput"), "an unknown pad: " + unknown);
   const eightBitDo = notes(await controllersPage({ in_doubt: [{ name, eight_bit_do: true }] }));
   check(eightBitDo.includes("set the switch on the back to 2.4G"), "an 8BitDo: " + eightBitDo);
+});
+
+test("A player can use their own Wii Remote, and is told when that can't be saved", async () => {
+  check(!(await controllersPage()).textContent!.includes("Your own Wii Remote"), "shown without Dolphin");
+  const own = [false, true, false, false];
+  const page = await controllersPage({ own_remotes: own });
+  const switches = () => [...page.querySelectorAll<HTMLElement>('.set [role="switch"]')].slice(-4);
+  check(switches().map((each) => each.getAttribute("aria-checked")).join() === own.join(), "who has one");
+  answer("set_own_remote", () => {
+    throw "Close Dolphin first. It would write over this as it closes.";
+  });
+  switches()[0].click();
+  await until(() => page.textContent!.includes("Close Dolphin first."), "why not");
+  check(switches()[0].getAttribute("aria-checked") === "false", "the switch goes back");
 });
 
 test("A stick's label says what pressing it does", async () => {
