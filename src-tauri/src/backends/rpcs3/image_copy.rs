@@ -19,7 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// 52b6961, read 9 December 2026), and PARAM.SFO, by which it tells the
 /// game. The hats' names are in Giants' and Trap Team's global.bld, and what
 /// they do in the init_setup.bld `characters` takes (v0.6.0's src/hats.rs,
-/// read 30 December 2026). Giants' badge for a Giant is read from the hub's level; the reader
+/// read 30 December 2026). Trap Team's Storm Hat has no model of its own and
+/// gets the shop's picture (its src/hat_pictures.rs). Giants' badge for a Giant is read from the hub's level; the reader
 /// would look through every level for it when the hub has none, and an
 /// image's copy gives it the hub only.
 fn skylanders_files(game: Game) -> Option<&'static [&'static str]> {
@@ -38,6 +39,7 @@ fn skylanders_files(game: Game) -> Option<&'static [&'static str]> {
             "USRDIR/misc/UI_Collection_Champions.arc",
             "USRDIR/misc/ui_collection_traps.arc",
             "USRDIR/misc/ui_villainvault_stream.arc",
+            "USRDIR/misc/storeitem_hat_225.arc",
             "USRDIR/permanent/global.bld",
         ],
         _ => return None,
@@ -110,6 +112,23 @@ fn characters(image: &mut (impl Read + Seek), game: Game) -> Vec<String> {
     names
 }
 
+/// Where the same two games keep the hats' models.
+const HATS: [&str; 3] = ["PS3_GAME", "USRDIR", "outfit"];
+
+/// The models the reader draws the hats' pictures from (its
+/// src/hat_pictures.rs): a file for each, `hat_<place>.bld`.
+fn hats(image: &mut (impl Read + Seek), game: Game) -> Vec<String> {
+    if !matches!(game, Game::Giants | Game::TrapTeam) {
+        return Vec::new();
+    }
+    let mut names = iso9660::names(image, &HATS);
+    names.retain(|name| {
+        let name = name.to_ascii_lowercase();
+        name.strip_prefix("hat_").and_then(|rest| rest.strip_suffix(".bld")).is_some_and(|place| place.parse::<u16>().is_ok())
+    });
+    names
+}
+
 fn stem(name: &str) -> String {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_ascii_lowercase()
 }
@@ -137,11 +156,14 @@ fn found(image: &mut (impl Read + Seek), game: &library::Game) -> Option<Vec<(St
     if found.len() < 2 {
         return None;
     }
-    let characters = figures::game_from_title(&game.title).map(|which| characters(image, which));
-    for name in characters.unwrap_or_default() {
-        let path = format!("USRDIR/character/{name}");
-        let names: Vec<&str> = CHARACTERS.into_iter().chain([name.as_str()]).collect();
-        found.extend(iso9660::locate(image, &names).filter(|entry| !entry.directory).map(|entry| (path, entry)));
+    if let Some(which) = figures::game_from_title(&game.title) {
+        for (folder @ [.., last], names) in [(CHARACTERS, characters(image, which)), (HATS, hats(image, which))] {
+            for name in names {
+                let path = format!("USRDIR/{last}/{name}");
+                let names: Vec<&str> = folder.into_iter().chain([name.as_str()]).collect();
+                found.extend(iso9660::locate(image, &names).filter(|entry| !entry.directory).map(|entry| (path, entry)));
+            }
+        }
     }
     Some(found)
 }
@@ -265,7 +287,7 @@ mod tests {
     #[test]
     fn only_skylanders_games_the_reader_knows_have_files_to_copy() {
         assert!(skylanders_files(Game::Spyro).is_some_and(|files| files.contains(&"USRDIR/uigameimage.str")));
-        assert!(skylanders_files(Game::TrapTeam).is_some_and(|files| files.len() == 5 && files.contains(&"USRDIR/permanent/global.bld")));
+        assert!(skylanders_files(Game::TrapTeam).is_some_and(|files| files.len() == 6 && files.contains(&"USRDIR/permanent/global.bld")));
         assert_eq!(skylanders_files(Game::SuperChargers), None);
         assert!([Game::Spyro, Game::Giants, Game::SwapForce, Game::TrapTeam]
             .iter()
@@ -287,6 +309,9 @@ mod tests {
             ("PS3_GAME/USRDIR/character/1000_someone_bot.bld", b"half"),
             ("PS3_GAME/USRDIR/character/3099_another.bld", b"script"),
             ("PS3_GAME/USRDIR/character/init_setup.bld", b"prices"),
+            ("PS3_GAME/USRDIR/outfit/Hat_004.bld", b"a hat"),
+            ("PS3_GAME/USRDIR/outfit/hat_004_stream.bld", b"no hat"),
+            ("PS3_GAME/USRDIR/outfit/jacket_004.bld", b"no hat either"),
         ]));
         let mut names: Vec<String> = found(&mut disc, &game("BLUS30968", "Skylanders Giants", Path::new(""))).unwrap().into_iter().map(|(path, _)| path).collect();
         names.sort();
@@ -300,6 +325,7 @@ mod tests {
                 "USRDIR/character/900_someone.bld",
                 "USRDIR/character/init_setup.bld",
                 "USRDIR/misc/ui_collection_champions.bld",
+                "USRDIR/outfit/Hat_004.bld",
                 "USRDIR/permanent/global.bld",
             ]
         );
