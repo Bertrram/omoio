@@ -45,10 +45,9 @@ const APART: Duration = Duration::from_millis(250);
 /// hears no controller meanwhile. The put that follows each counts for itself.
 const MAKES_APART: Duration = Duration::from_secs(1);
 
-/// How long one that had to be put on to be made stays on. Four halves made so
-/// in Trap Team on the PS3 came off again with nothing written to them (30
-/// December 2026).
-const SEEN: Duration = Duration::from_millis(300);
+/// How long a new one that is on since it was made waits for its owner to put
+/// it on, which their Omoio does as soon as it has it.
+const CLAIMED: Duration = Duration::from_secs(10);
 
 /// How many characters go in one word, which with the longest names stays
 /// well under what a friend reads at once, and how long a name may be there.
@@ -114,10 +113,9 @@ pub(super) trait Portal: Send {
     /// Every character the running emulator can make a figure of that the game
     /// takes. Empty while that isn't known.
     fn characters(&self) -> Vec<Character>;
-    /// Has the emulator make one into `file`, which isn't there yet, and leave
-    /// it off the portal. Gives the slot it may still be in, when it was put on
-    /// to be made and the emulator didn't let go of it.
-    fn make(&mut self, character: &Character, file: &Path) -> Result<Option<usize>, Why>;
+    /// Has the emulator make one into `file`, which isn't there yet. Says where
+    /// it is when it had to be put on to be made. With an error it is off.
+    fn make(&mut self, character: &Character, file: &Path) -> Result<Option<On>, Why>;
     /// All that is on the portal.
     fn all(&self) -> Vec<Slot>;
 }
@@ -167,6 +165,16 @@ impl Visitor {
     }
 }
 
+/// A new figure that is on the portal since it was made, until its owner puts
+/// it on.
+struct New {
+    slot: usize,
+    file: PathBuf,
+    /// As the friend got it.
+    figure: Bytes1024,
+    since: Instant,
+}
+
 pub(super) struct Visitors<P> {
     portal: P,
     folder: PathBuf,
@@ -177,6 +185,7 @@ pub(super) struct Visitors<P> {
     versions: u32,
     last_put: Option<Instant>,
     last_made: Option<Instant>,
+    new: Option<New>,
     /// New ones that were never handed over and may still be on the portal,
     /// with their slot and when it was last asked for.
     stuck: Vec<(usize, PathBuf, Instant)>,
@@ -192,7 +201,7 @@ pub(super) struct Visitors<P> {
 
 impl<P: Portal> Visitors<P> {
     pub fn new(portal: P, folder: PathBuf, friend: String, say: Box<dyn Fn(&FromHost) + Send>) -> Visitors<P> {
-        Visitors { portal, folder, friend, say, all: Vec::new(), versions: 0, last_put: None, last_made: None, stuck: Vec::new(), offered: Vec::new(), asked: None, told: None }
+        Visitors { portal, folder, friend, say, all: Vec::new(), versions: 0, last_put: None, last_made: None, new: None, stuck: Vec::new(), offered: Vec::new(), asked: None, told: None }
     }
 
     pub fn put(&mut self, ask: u32, trip: Bytes16, figure: Bytes1024, now: Instant) {
@@ -212,7 +221,8 @@ impl<P: Portal> Visitors<P> {
 
     /// Makes a figure for the friend to keep. The emulator makes it, as it
     /// makes the host's own. It is nobody's here: it goes to the friend at
-    /// once, who puts it on like any other of theirs, and its file is deleted.
+    /// once, who puts it on like any other of theirs. One that had to be on to
+    /// be made stays where it is meanwhile.
     pub fn make(&mut self, ask: u32, id: u16, variant: u16, now: Instant) {
         let made = self.made(id, variant, now);
         (self.say)(&made.map_or_else(|why| FromHost::No { ask, why }, |figure| FromHost::Made { ask, figure }));
@@ -224,34 +234,71 @@ impl<P: Portal> Visitors<P> {
     }
 
     fn made(&mut self, id: u16, variant: u16, now: Instant) -> Result<Bytes1024, Why> {
+        // Asked again on a new connection, since the answer was lost.
+        if let Some(new) = self.new.as_mut().filter(|new| (figure_data::id(&new.figure.0), figure_data::variant(&new.figure.0)) == (id, variant)) {
+            new.since = now;
+            return Ok(new.figure.clone());
+        }
         if self.last_made.is_some_and(|last| now.saturating_duration_since(last) < MAKES_APART) {
             return Err(Why::TooFast);
         }
         self.last_made = Some(now);
         let character = self.offered.iter().find(|one| (one.id, one.variant) == (id, variant)).cloned().ok_or(Why::NotAFigure)?;
         let file = self.folder.join(name().map_err(|_| Why::Failed)?);
+        self.leave_new(now);
         let began = Instant::now();
         let made = self.portal.make(&character, &file);
         self.last_made = Some(now + began.elapsed());
         // A trap of the friend's own may have made way for it.
         self.look_off(now);
-        if let Ok(Some(slot)) = made {
+        if let Ok(Some(On { slot, sure: false })) = made {
             self.stuck.push((slot, file, now));
             return Err(Why::Failed);
         }
-        let figure = read_at(&file);
-        // One the emulator wrote before it ran into a problem goes too. What
-        // can't be deleted now is as Omoio starts, since nobody is owed it.
-        let _ = std::fs::remove_file(&file);
-        made?;
-        let figure = figure.ok_or(Why::Failed)?;
-        // Where it was on for a moment the game may have begun to write to it.
-        // The friend's Omoio takes only one that nobody has played with.
-        if !figure_data::is_new(&figure.0) {
-            crate::omoio_log::line("a friend's own: the game wrote to the new figure while it was made, so it wasn't handed over");
+        // The game may have begun to write to one that is on, and the friend's
+        // Omoio takes only one that nobody has played with.
+        let figure = read_at(&file).filter(|figure| figure_data::is_new(&figure.0));
+        let Ok(Some(On { slot, .. })) = made else {
+            // One the emulator wrote before it ran into a problem goes too.
+            // What can't be deleted now is as Omoio starts, since nobody is
+            // owed it.
+            let _ = std::fs::remove_file(&file);
+            return made.and(figure.ok_or(Why::Failed));
+        };
+        let Some(figure) = figure else {
+            crate::omoio_log::line("a friend's own: the game wrote to the new figure as it was made, so it wasn't handed over");
+            self.leave(slot, file, now);
             return Err(Why::Failed);
-        }
+        };
+        self.new = Some(New { slot, file, figure: figure.clone(), since: now + began.elapsed() });
         Ok(figure)
+    }
+
+    /// Takes off one that is nobody's.
+    fn leave(&mut self, slot: usize, file: PathBuf, now: Instant) {
+        if self.portal.off(slot, &file).is_ok() {
+            let _ = std::fs::remove_file(&file);
+        } else {
+            self.stuck.push((slot, file, now));
+        }
+    }
+
+    /// The new one nobody put on goes.
+    fn leave_new(&mut self, now: Instant) {
+        if let Some(new) = self.new.take() {
+            self.leave(new.slot, new.file, now);
+        }
+    }
+
+    /// The slot and file of `figure` when it is on since it was made, now
+    /// noted as its owner's.
+    fn claim(&mut self, trip: &Bytes16, figure: &Bytes1024, now: Instant) -> Option<(usize, PathBuf)> {
+        let new = self.new.take_if(|new| new.figure == *figure)?;
+        if self.portal.holds(new.slot, &new.file) && kept::belongs(&new.file, &self.friend, trip, figure).is_ok() {
+            return Some((new.slot, new.file));
+        }
+        self.leave(new.slot, new.file, now);
+        None
     }
 
     /// Asks again for what the emulator didn't let go of after it made it.
@@ -313,9 +360,14 @@ impl<P: Portal> Visitors<P> {
         if self.all.iter().filter(|one| !one.is_off()).count() >= MOST || self.all.len() >= MOST + MOST_OWED {
             return Err(Why::PortalFull);
         }
-        let file = self.folder.join(name().map_err(|_| Why::Failed)?);
-        kept::write(&file, &self.friend, &trip, &figure).map_err(|_| Why::Failed)?;
-        let on = self.portal.put(&file, id, variant);
+        let (on, file) = match self.claim(&trip, &figure, now) {
+            Some((slot, file)) => (Ok(On { slot, sure: true }), file),
+            None => {
+                let file = self.folder.join(name().map_err(|_| Why::Failed)?);
+                kept::write(&file, &self.friend, &trip, &figure).map_err(|_| Why::Failed)?;
+                (self.portal.put(&file, id, variant), file)
+            }
+        };
         if on.is_err() && kept::let_go(&file) {
             return on.map(|on| on.slot);
         }
@@ -426,6 +478,9 @@ impl<P: Portal> Visitors<P> {
     /// Sends home what the game has written since the last look.
     pub fn look(&mut self, now: Instant) {
         self.look_off(now);
+        if self.new.as_ref().is_some_and(|new| now.saturating_duration_since(new.since) >= CLAIMED) {
+            self.leave_new(now);
+        }
         self.take_off_stuck(now);
         for at in 0..self.all.len() {
             let Some(one) = self.all.get_mut(at) else { continue };
@@ -501,6 +556,11 @@ impl<P: Portal> Visitors<P> {
     /// at once. An emulator that lets nobody read it has it taken off. Each
     /// is on its way before the next is asked for.
     pub fn end(&mut self, stopping: bool, now: Instant) {
+        if stopping {
+            // It has no note, so it is deleted once the game is closed.
+            self.new = None;
+        }
+        self.leave_new(now);
         for at in 0..self.all.len() {
             let Some(one) = self.all.get_mut(at) else { continue };
             if stopping && one.sure && !one.is_off() && read_at(&one.file).is_some() {
@@ -743,7 +803,7 @@ impl Portal for Real {
     /// RPCS3 and Dolphin make one only by putting it on, in a window of their
     /// own out of sight, as for the host's menu. While that has the front the
     /// game hears no controller, which is about a second.
-    fn make(&mut self, character: &Character, file: &Path) -> Result<Option<usize>, Why> {
+    fn make(&mut self, character: &Character, file: &Path) -> Result<Option<On>, Why> {
         let (backend, pid) = crate::commands::running_emulator(&self.app).map_err(|_| Why::GameEnded)?;
         if portal_lock::with(pid, |portal| portal.lent.is_some()) {
             return Err(Why::DuelOn);
@@ -757,26 +817,23 @@ impl Portal for Real {
             Ok(false) => {
                 let (id, variant) = (character.id, character.variant);
                 let placed = Placed { owner: Owner::Friend, file: file.to_path_buf(), id, variant, kind: figures::kind(id) };
-                // Taking it off in a window takes longer than this by itself,
-                // and the sooner it is off the less the game does with it.
-                let seen = if backend.portal_is_quiet(pid) { SEEN } else { Duration::ZERO };
                 let made = portal_lock::friend_makes(
                     pid,
                     &self.friend,
                     placed,
-                    seen,
                     || backend.portal_figures(pid),
                     |slot| backend.portal_clear(pid, slot),
                     |slot| backend.portal_create(pid, slot, character, file),
                 );
                 crate::portal_menu::take_front(&self.app);
                 self.changed();
-                made
+                made.map(Some)
             }
         };
         let how = match &made {
             Ok(None) => "made".to_string(),
-            Ok(Some(slot)) => format!("made and maybe on slot {slot}, so it comes off again:"),
+            Ok(Some(On { slot, sure: true })) => format!("made on slot {slot}"),
+            Ok(Some(On { slot, .. })) => format!("made and maybe on slot {slot}, so it comes off again:"),
             Err(why) => format!("couldn't make ({why:?})"),
         };
         crate::omoio_log::line(&format!("a friend's own: {how} figure {} {:#06x}, after {} ms", character.id, character.variant, asked.elapsed().as_millis()));
