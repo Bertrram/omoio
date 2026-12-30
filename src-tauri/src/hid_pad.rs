@@ -192,12 +192,56 @@ struct Known {
     layout: Layout,
 }
 
+/// The pads with a stick or button on half an axis, or on one turned round, in
+/// gilrs' list: a `+a`, `-a` or `~` on anything but the d-pad, in the lines
+/// for Windows that aren't 8BitDo's (gilrs 0.11.2, and more_mappings.txt).
+/// gilrs drops that and says nothing of it, so such a trigger would count as
+/// held at rest, and such a stick go the wrong way. They aren't read here.
+const HALVED: [(u16, u16); 32] = [
+    (0x00E0, 0x410E), // Technosaurus Magic Gamepad
+    (0x03F0, 0x048D), // HyperX Clutch
+    (0x044F, 0xB687), // TWCS Throttle
+    (0x044F, 0xD003), // Thrustmaster Run N Drive
+    (0x044F, 0xD008), // Thrustmaster Run N Drive
+    (0x045E, 0x0028), // Microsoft Dual Strike
+    (0x045E, 0x028E), // Xbox 360 Controller
+    (0x045E, 0x02A1), // Xbox 360 Receiver
+    (0x045E, 0x02EA), // Xbox One Controller
+    (0x045E, 0x0B0A), // Xbox Adaptive Controller
+    (0x046D, 0xC20B), // Logitech WingMan Action Pad
+    (0x047D, 0x4003), // Xterminator Digital Gamepad
+    (0x054C, 0x0268), // PS3 Controller
+    (0x057E, 0x2069), // Nintendo Switch 2 Pro Controller
+    (0x057E, 0x2073), // NSO GameCube Controller
+    (0x06A3, 0xF622), // Cyborg V.3 Rumble
+    (0x0926, 0x8888), // Cyber Gadget GameCube Controller
+    (0x0955, 0xB400), // NVIDIA Virtual
+    (0x0C12, 0x8810), // Xbox Controller
+    (0x0E8F, 0x3013), // Mayflash Adapter
+    (0x0F0D, 0x0164), // Hori Fighting Commander Octa
+    (0x1209, 0x2F07), // OrangeFox86 DreamPicoPort
+    (0x1532, 0x02A6), // Razer Huntsman V3 Pro
+    (0x1532, 0x0900), // Razer Serval
+    (0x1949, 0x0403), // Ipega PG9087
+    (0x1A34, 0x0802), // Speedlink 6555
+    (0x20BC, 0x6050), // Xiaomi XMGP01YM
+    (0x289B, 0x0032), // Raphnet GC and N64 Adapter
+    (0x289B, 0x0060), // Raphnet GC and N64 Adapter
+    (0x289B, 0x00D0), // Raphnet Dreamcast Adapter
+    (0x28DE, 0x11FF), // Steam Virtual Gamepad
+    (0x362C, 0x0001), // Yawman Arrow
+];
+
 static KNOWN: LazyLock<Mutex<HashMap<String, Known>>> = LazyLock::new(Mutex::default);
 
 /// Has the pad called `device` read from now on. Said at each look at the
 /// pads, so its layout is asked for only when it is news. It is kept when
-/// gilrs loses the pad, as it can while a game is in front.
+/// gilrs loses the pad, as it can while a game is in front. Not one of
+/// `HALVED`, which stays a pad only gilrs hears.
 pub fn learn(device: &str, ids: (u16, u16), nth: usize, layout: impl FnOnce() -> Layout) {
+    if HALVED.contains(&ids) {
+        return;
+    }
     let mut known = KNOWN.lock().unwrap();
     if known.get(device).is_some_and(|it| it.ids == ids && it.nth == nth) {
         return;
@@ -535,5 +579,28 @@ mod tests {
     fn a_pad_nobody_plugged_in_is_not_read() {
         assert!(!reads("Logitech Dual Action 7"));
         assert_eq!(state("Logitech Dual Action 7"), None);
+    }
+
+    #[test]
+    fn a_pad_with_half_an_axis_for_a_trigger_is_not_learnt() {
+        let octa = "Hori Fighting Commander Octa 0";
+        learn(octa, (0x0F0D, 0x0164), 0, || panic!("its layout can't be trusted"));
+        assert!(!KNOWN.lock().unwrap().contains_key(octa));
+    }
+
+    #[test]
+    fn the_added_lines_with_half_an_axis_are_in_the_list() {
+        for line in include_str!("more_mappings.txt").lines().filter(|line| !line.starts_with('#')) {
+            let halved = line.split(',').skip(2).filter_map(|pair| pair.split_once(':')).any(|(place, from)| {
+                let turned = from.starts_with('a') && from.ends_with('~');
+                !place.starts_with("dp") && (from.starts_with("+a") || from.starts_with("-a") || turned)
+            });
+            if halved {
+                // The ids are bytes 4, 5, 8 and 9 of the first field, each
+                // pair with the low one first.
+                let id = |at: usize| u16::from_str_radix(&line[at..at + 4], 16).unwrap().swap_bytes();
+                assert!(HALVED.contains(&(id(8), id(16))), "{line}");
+            }
+        }
     }
 }
