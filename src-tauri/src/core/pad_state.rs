@@ -1,6 +1,8 @@
 //! A pad's state as the emulators that read it over DSU see it (dsu.rs), and
 //! as a friend's pad travels between two PCs (coop/pad.rs).
 
+use crate::core::tilt;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PadState {
     /// Sixteen buttons, numbered as `keyboard_pad::Output::Button`: the
@@ -10,6 +12,8 @@ pub struct PadState {
     pub sticks: [u8; 4],
     /// Left and right trigger, 0 at rest to 255 all the way down.
     pub triggers: [u8; 2],
+    /// Where down is, in g (core/tilt.rs).
+    pub accel: [f32; 3],
     /// Turning, pitch, yaw and roll, in degrees a second.
     pub gyro: [f32; 3],
 }
@@ -20,6 +24,7 @@ impl PadState {
             buttons: 0,
             sticks: [128; 4],
             triggers: [0; 2],
+            accel: tilt::LEVEL,
             gyro: [0.0; 3],
         }
     }

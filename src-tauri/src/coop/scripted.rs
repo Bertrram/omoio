@@ -246,7 +246,7 @@ mod tests {
     use super::*;
     use crate::core::coop::pad::FriendPad;
 
-    const REST: PadState = PadState { buttons: 0, sticks: [128; 4], triggers: [0; 2], gyro: [0.0; 3] };
+    const REST: PadState = PadState { buttons: 0, sticks: [128; 4], triggers: [0; 2], accel: crate::core::tilt::LEVEL, gyro: [0.0; 3] };
 
     #[test]
     fn a_script_is_read_a_step_at_a_time() {

@@ -39,6 +39,7 @@ pub mod settings;
 pub mod sfo;
 pub mod tested;
 pub mod tga;
+pub mod tilt;
 pub mod toys;
 pub mod traps;
 pub mod trophies;

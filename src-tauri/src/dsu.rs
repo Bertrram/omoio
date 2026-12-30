@@ -111,12 +111,6 @@ const FIRST_AT_REST: Duration = Duration::from_secs(1);
 const CLIENTS: usize = 4;
 const GREETED: usize = 8;
 
-/// The pad at rest, gravity as Cemu's motion reader takes a pad held still
-/// in its starting pose, (0, -1, 0) in g (`MahonySensorFusion`'s starting
-/// pose, motion/Mahony.h lines 10 to 14, against `integrate_motion`,
-/// DSUControllerProvider.cpp lines 435 to 441, which turns y and z round).
-const REST_ACCEL: [f32; 3] = [0.0, -1.0, 0.0];
-
 /// CRC-32 as the protocol and Cemu take it: the common one, polynomial
 /// 0xEDB88320, reflected, starting and ending inverted (util/crypto/
 /// crc32.cpp lines 281 to 349, v2.6).
@@ -196,7 +190,7 @@ pub fn data_answer(id: u32, slot: u8, number: u32, state: &PadState, micros: u64
     packet[54] = packet[54].max(right);
     packet[55] = packet[55].max(left);
     packet[68..76].copy_from_slice(&micros.to_le_bytes());
-    for (at, value) in REST_ACCEL.iter().chain(&state.gyro).enumerate() {
+    for (at, value) in state.accel.iter().chain(&state.gyro).enumerate() {
         packet[76 + at * 4..80 + at * 4].copy_from_slice(&value.to_le_bytes());
     }
     seal(&mut packet, id, DATA_MESSAGE);
@@ -864,6 +858,7 @@ mod tests {
             buttons: 1 << 14 | 1 << 4,
             sticks: [255, 0, 128, 200],
             triggers: [0; 2],
+            accel: [0.5, -0.75, 0.25],
             gyro: [1.5, -2.0, 0.0],
         };
         let packet = data_answer(9, 0, 42, &state, 123_456);
@@ -876,7 +871,7 @@ mod tests {
         assert_eq!(packet[49], 255, "and Cross");
         assert_eq!(u64::from_le_bytes(packet[68..76].try_into().unwrap()), 123_456, "time at 0x44");
         let float = |at: usize| f32::from_le_bytes(packet[at..at + 4].try_into().unwrap());
-        assert_eq!([float(76), float(80), float(84)], REST_ACCEL, "gravity at 0x4C");
+        assert_eq!([float(76), float(80), float(84)], [0.5, -0.75, 0.25], "gravity at 0x4C");
         assert_eq!([float(88), float(92), float(96)], [1.5, -2.0, 0.0], "turning at 0x58");
     }
 
