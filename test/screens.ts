@@ -1440,8 +1440,11 @@ test("A new swapper's halves are made before either goes on beside another", asy
     };
     answer("portal_load_halves", load);
     [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === "Swappers")!.click();
-    [...menu.querySelectorAll<HTMLButtonElement>(".portal-item")].find((each) => each.textContent!.includes("Wash Buckler"))!.click();
-    await until(() => notice().includes("Wash Buckler is on the portal"), `the second swapper: ${notice()}`);
+    const press = () => [...menu.querySelectorAll<HTMLButtonElement>(".portal-item")].find((each) => each.textContent!.includes("Wash Buckler"))!.click();
+    press();
+    await until(() => notice().includes("Now pick the bottom"), "the top picked");
+    press();
+    await until(() => notice().includes("Wash Buckler is on the portal"), "the second swapper on the portal");
     check(on.join() === "Blast Zone (Top),Blast Zone (Bottom),Wash Buckler (Top),Wash Buckler (Bottom)", on.join());
     check(steps.join() === (windows ? "make 2,make 2,create 2,create 3" : "make 2,make 2,both"), steps.join());
   }
