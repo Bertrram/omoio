@@ -295,8 +295,9 @@ pub fn about_to_play(app: &AppHandle, title_id: &str) -> Vec<Player> {
 /// they are kept, with a friend on `pad` when there is one. `apart` is the
 /// XInput slot of the pad Omoio plugged in for the friend: a player waiting
 /// on that slot has no pad here now, and would otherwise hear the friend's.
-/// When that is player 1, they get the pad of the player who sits out, which
-/// may be the only one the host has in.
+/// When that is player 1, they get the pad of the player who sits out, or the
+/// lowest slot left, where Windows puts their own once it is switched on. With
+/// none they would be out of the game whatever they switch on.
 fn for_this_start(players: &[Player], friend: Option<(Way, Pad)>, apart: Option<usize>) -> Vec<Player> {
     let Some((way, pad)) = friend else {
         return players.to_vec();
@@ -304,7 +305,9 @@ fn for_this_start(players: &[Player], friend: Option<(Way, Pad)>, apart: Option<
     let taken = apart.map(|slot| crate::pads::xinput_slot(slot).device);
     let mut players = players.to_vec();
     let sits_out = players.get(pad_layout::friends_place(Way::Two)).map(|player| player.pad.clone());
-    if let (Way::Two, Some(first), Some(spare)) = (way, players.first().cloned(), sits_out) {
+    let sits_out = sits_out.filter(|pad| pad.is_keyboard() || pad.handler == "XInput");
+    let slot = || crate::pads::xinput_slots().into_iter().find(|pad| Some(&pad.device) != taken.as_ref());
+    if let (Way::Two, Some(first), Some(spare)) = (way, players.first().cloned(), sits_out.or_else(slot)) {
         if Some(&first.pad.device) == taken.as_ref() {
             pad_layout::give(&mut players, 0, Player { pad: spare, ..first });
         }
@@ -650,6 +653,19 @@ mod tests {
             let turns = for_this_start(&slots(), Some((Way::Turns, friend.clone())), Some(slot));
             assert_eq!(turns.iter().filter(|player| player.pad == friend).count(), 1, "slot {slot}");
             assert_eq!(turns[0].pad, friend);
+        }
+    }
+
+    #[test]
+    fn a_host_whose_slot_the_friend_took_waits_on_another() {
+        let friend = crate::pads::xinput_slot(0);
+        // Player 2 has no pad, or one that isn't here.
+        for second in [Pad::none(), pad("PS4 Controller 0", "SDL")] {
+            let mut kept = slots();
+            kept[1] = Player::on(second);
+            (kept[2], kept[3]) = (Player::on(crate::pads::xinput_slot(1)), Player::on(crate::pads::xinput_slot(2)));
+            let given = for_this_start(&kept, Some((Way::Two, friend.clone())), Some(0));
+            assert_eq!(devices(&given), ["XInput Pad #2", "XInput Pad #1", "", "XInput Pad #3"]);
         }
     }
 
