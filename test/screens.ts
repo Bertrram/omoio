@@ -1389,6 +1389,9 @@ test("A whole swapper is one favourite, and goes on in one press", async () => {
   });
   const menu = await portalMenu("swapforce", "wiiu", "none", figures, MADE);
   const on = workingPortal(["", "", "", ""]);
+  answer("portal_load", () => {
+    throw "The halves went on one by one.";
+  });
   const key = (name: string) => document.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
   const open = (name: string) => [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === name)!.click();
   const tiles = () => [...menu.querySelectorAll(".portal-name")].map((name) => name.textContent).join();
@@ -1408,6 +1411,43 @@ test("A whole swapper is one favourite, and goes on in one press", async () => {
   const half = await portalMenu("swapforce", "wiiu", "none", figures, MADE);
   open("Favourites");
   check([...half.querySelectorAll(".portal-name")].map((name) => name.textContent).join() === "Blast Zone (Top)", "a half alone is itself");
+});
+
+test("A new swapper's halves are made before either goes on beside another", async () => {
+  const there = ["Blast Zone (Top)", "Blast Zone (Bottom)", "", ""];
+  for (const windows of [false, true]) {
+    const figures = [saved("Blast Zone (Top)", 2004), saved("Blast Zone (Bottom)", 1004)];
+    const menu = await portalMenu("swapforce", "ps3", "none", figures, MADE, there);
+    const on = workingPortal([...there]);
+    const steps: string[] = [];
+    const make = ({ character }: { character: { name: string; id: number } }) => {
+      figures.push(saved(character.name, character.id));
+      return `C:/${character.name}.sky`;
+    };
+    answer("portal_make", (asked) => {
+      steps.push(`make ${asked.slot}`);
+      return windows ? null : { path: make(asked), names: [...on] };
+    });
+    answer("portal_create", (asked) => {
+      steps.push(`create ${asked.slot}`);
+      on[asked.slot] = asked.character.name;
+      return { path: make(asked), names: [...on] };
+    });
+    const load = ({ halves }: { halves: [number, string][] }) => {
+      steps.push("both");
+      for (const [slot, figure] of halves) on[slot] = figure.replace(/^.*\/|\.sky$/g, "");
+      return [...on];
+    };
+    answer("portal_load_halves", load);
+    [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((each) => each.textContent === "Swappers")!.click();
+    const press = () => [...menu.querySelectorAll<HTMLButtonElement>(".portal-item")].find((each) => each.textContent!.includes("Wash Buckler"))!.click();
+    press();
+    await until(() => notice().includes("Now pick the bottom"), "the top picked");
+    press();
+    await until(() => notice().includes("Wash Buckler is on the portal"), "the second swapper on the portal");
+    check(on.join() === "Blast Zone (Top),Blast Zone (Bottom),Wash Buckler (Top),Wash Buckler (Bottom)", on.join());
+    check(steps.join() === (windows ? "make 2,make 2,create 2,create 3" : "make 2,make 2,both"), steps.join());
+  }
 });
 
 test("Hidden special editions are only where the player saved them", async () => {
@@ -1440,6 +1480,10 @@ function workingPortal(on: string[]): string[] {
   answer("portal_figures", () => [...on]);
   answer("portal_load", ({ slot, figure }) => {
     on[slot] = figure.replace(/^.*\/|\.sky$/g, "");
+    return [...on];
+  });
+  answer("portal_load_halves", ({ halves }: { halves: [number, string][] }) => {
+    for (const [slot, figure] of halves) on[slot] = figure.replace(/^.*\/|\.sky$/g, "");
     return [...on];
   });
   answer("portal_clear", ({ slot }) => {

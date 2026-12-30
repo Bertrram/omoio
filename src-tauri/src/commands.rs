@@ -3424,6 +3424,45 @@ pub async fn portal_load(app: AppHandle, slot: usize, figure: String) -> Result<
     Ok(crate::portal_lock::as_shown(names))
 }
 
+/// `portal_load` for both halves of a swapper, each with its slot. All that
+/// takes time is done before the first goes on, since SWAP Force takes only
+/// halves that reach it at once for one Skylander. After an error the first
+/// may be on.
+#[tauri::command]
+pub async fn portal_load_halves(app: AppHandle, halves: [(usize, String); 2]) -> Result<Vec<String>, String> {
+    let (backend, pid) = running_emulator(&app)?;
+    for (_, figure) in &halves {
+        crate::coop::away::is_here(&app, Path::new(figure))?;
+        crate::duel_loans::turn_away(Path::new(figure))?;
+    }
+    let halves = halves.map(|(slot, figure)| {
+        let file = PathBuf::from(figure);
+        crate::portal_menu::back_up(&app, &file);
+        crate::portal_menu::correct(&app, &file);
+        crate::figure_notes::putting_on(pid, &file);
+        let character = crate::portal_menu::character_of(&app, &file);
+        crate::portal_lock::HostsHalf { slot, file, character }
+    });
+    let asked = std::time::Instant::now();
+    let put = tauri::async_runtime::spawn_blocking(move || {
+        let quick = backend.portal_is_quiet(pid);
+        let names = crate::portal_lock::host_puts_halves(pid, &halves, quick, |slot, file| backend.portal_load(pid, slot, file));
+        (halves, names)
+    })
+    .await;
+    // Even when the errand panicked, so the game is let hear again.
+    crate::portal_menu::take_front(&app);
+    let (halves, names) = put.map_err(|e| e.to_string())?;
+    let which = halves.each_ref().map(|half| format!("{} on slot {}", crate::portal_menu::in_log(half.character), half.slot));
+    note_portal(&app, &format!("put a swapper's {}", which.join(" and ")), asked, &names);
+    let names = names?;
+    for half in &halves {
+        crate::figure_notes::put_on(pid, half.slot, &half.file, half.character.map(|[id, _]| id), &names);
+        crate::portal_menu::used(&app, &half.file.to_string_lossy());
+    }
+    Ok(crate::portal_lock::as_shown(names))
+}
+
 /// The user's figure files, the ones used lately first. With `playable`, only
 /// those the running game reads, for the portal menu: a figure from a later
 /// game does nothing in an earlier one, and Nintendo's SuperChargers figures
@@ -3662,6 +3701,54 @@ pub async fn portal_create(
     let path = file.to_string_lossy().into_owned();
     crate::portal_menu::used(&app, &path);
     Ok(Made { names: crate::portal_lock::as_shown(names), path })
+}
+
+/// `portal_create`, with the figure off the portal afterwards. `slot` has to be
+/// free, since one made by the emulator's own figure maker is on there for a
+/// moment. `None` where windows do all the work: the halves of a swapper, which
+/// this is for, never go on together there, and it would only take longer.
+#[tauri::command]
+pub async fn portal_make(app: AppHandle, slot: usize, character: crate::core::figures::Character) -> Result<Option<Made>, String> {
+    let (backend, pid) = running_emulator(&app)?;
+    let file = crate::portal_menu::new_figure(&app, &character.name)?;
+    let (path, made) = (file.clone(), character.clone());
+    let asked = std::time::Instant::now();
+    let names = tauri::async_runtime::spawn_blocking(move || {
+        backend.portal_is_quiet(pid).then(|| make_aside(backend, pid, slot, &character, &path))
+    })
+    .await;
+    // Even when the errand panicked, so the game is let hear again.
+    crate::portal_menu::take_front(&app);
+    let Some(names) = names.map_err(|e| e.to_string())? else { return Ok(None) };
+    let what = format!("made {} ({} {:#06x}) through slot {slot} and left it off", made.name, made.id, made.variant);
+    note_portal(&app, &what, asked, &names);
+    // As in `portal_create`, also after a problem.
+    if file.is_file() {
+        crate::portal_menu::made(&app, &file, &made);
+        crate::figure_notes::putting_on(pid, &file);
+    }
+    Ok(Some(Made { names: crate::portal_lock::as_shown(names?), path: file.to_string_lossy().into_owned() }))
+}
+
+/// Has the emulator make a figure of `character` into `file`, off the portal
+/// afterwards. One that can only make it by putting it on does so in `slot`.
+/// Gives what the portal holds.
+pub(crate) fn make_aside(
+    backend: &dyn EmulatorBackend,
+    pid: u32,
+    slot: usize,
+    character: &crate::core::figures::Character,
+    file: &Path,
+) -> Result<Vec<String>, String> {
+    if backend.portal_make(pid, character, file)? {
+        return Ok(crate::portal_lock::with(pid, |portal| portal.on.clone()));
+    }
+    let numbers = Some([character.id, character.variant]);
+    crate::portal_lock::host_puts(pid, slot, file, numbers, || backend.portal_create(pid, slot, character, file))?;
+    // Long enough for the game to have seen it, so it is told of the figure
+    // leaving too (portal_ipc.rs, `SETTLE`).
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    crate::portal_lock::clears(pid, slot, || backend.portal_clear(pid, slot))
 }
 
 /// The pad button that opens the portal menu, as a place on the pad.

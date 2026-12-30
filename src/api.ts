@@ -1944,6 +1944,12 @@ export function portalLoad(slot: number, figure: string): Promise<string[]> {
   return invoke("portal_load", { slot, figure });
 }
 
+/// Both halves of a swapper at once, each with its slot. After an error the
+/// first may be on.
+export function portalLoadHalves(halves: [slot: number, figure: string][]): Promise<string[]> {
+  return invoke("portal_load_halves", { halves });
+}
+
 /// A friend's figures on the running game's portal, for their pictures. By
 /// name they are in what the other portal calls give: "Mia's Spyro".
 export function portalGuests(): Promise<{ slot: number; id: number; variant: number }[]> {
@@ -2065,6 +2071,12 @@ export function portalMadeFigures(): Promise<MadeFigures> {
 /// figure's file.
 export function portalCreate(slot: number, character: Character): Promise<{ names: string[]; path: string }> {
   return invoke("portal_create", { slot, character });
+}
+
+/// `portalCreate`, with the figure off the portal afterwards. The slot has to
+/// be free. `null` when the emulator would need its windows for all of it.
+export function portalMake(slot: number, character: Character): Promise<{ names: string[]; path: string } | null> {
+  return invoke("portal_make", { slot, character });
 }
 
 /// The pad button that opens the portal menu while a Skylanders game runs,

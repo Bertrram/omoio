@@ -9,6 +9,23 @@ use crate::core::figures::{self, Kind};
 use crate::core::portal_slots::{Owner, Placed, Slots};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+/// SWAP Force makes a swapper of a top and a bottom that reach it at once. It
+/// was measured on the Xbox 360 by the makers of SwapForceRecomp (issue 92,
+/// read 30 December 2026): with 0.1 to 0.28 seconds between them the game
+/// starts with the first half alone and asks for a Skylander again, and from
+/// 0.38 seconds on it takes the second as it comes. They tried each gap twice,
+/// and whether the other consoles' versions do the same is not known. So halves
+/// go on right after each other, or this far apart.
+const HALVES_APART: Duration = Duration::from_millis(500);
+/// Within this they still count as at once.
+const AT_ONCE: Duration = Duration::from_millis(50);
+
+/// How long a swapper's half waits when another went on `since` ago.
+fn half_waits(since: Duration) -> Duration {
+    if since <= AT_ONCE { Duration::ZERO } else { HALVES_APART.saturating_sub(since) }
+}
 
 /// The running game's portal, as far as Omoio knows.
 #[derive(Default)]
@@ -24,6 +41,8 @@ pub struct Portal {
     /// and nobody else puts any on or takes any off. The lender's number, since
     /// only the one it was given to gives it back.
     pub lent: Option<u64>,
+    /// When a swapper's half last went on, whoever's it was.
+    half_on: Option<Instant>,
 }
 
 static PORTAL: Mutex<Option<Portal>> = Mutex::new(None);
@@ -66,8 +85,15 @@ impl Portal {
     /// answer be missing, so it has to be taken off like any other.
     pub fn put(&mut self, slot: usize, placed: Placed, put: impl FnOnce() -> Result<Vec<String>, String>) -> Result<Vec<String>, String> {
         let_the_portal_settle();
+        let half = figures::half(placed.id).is_some();
+        if let Some(on) = self.half_on.filter(|_| half) {
+            std::thread::sleep(half_waits(on.elapsed()));
+        }
         self.slots.put(slot, placed);
         let names = put();
+        if half {
+            self.half_on = Some(Instant::now());
+        }
         self.keep(&names);
         names
     }
@@ -121,13 +147,49 @@ pub fn host_puts(
     character: Option<[u16; 2]>,
     put: impl FnOnce() -> Result<Vec<String>, String>,
 ) -> Result<Vec<String>, String> {
-    let [id, variant] = character.unwrap_or_default();
-    let kind = character.map_or(Kind::Character, |[id, _]| figures::kind(id));
+    let placed = hosts(file, character);
     with(pid, |portal| {
-        if let Some(why) = portal.turns_away(slot, kind) {
+        if let Some(why) = portal.turns_away(slot, placed.kind) {
             return Err(why);
         }
-        portal.put(slot, Placed { owner: Owner::Host, file: PathBuf::from(file), id, variant, kind }, put)
+        portal.put(slot, placed, put)
+    })
+}
+
+fn hosts(file: &Path, character: Option<[u16; 2]>) -> Placed {
+    let [id, variant] = character.unwrap_or_default();
+    let kind = character.map_or(Kind::Character, |[id, _]| figures::kind(id));
+    Placed { owner: Owner::Host, file: PathBuf::from(file), id, variant, kind }
+}
+
+/// One half of a swapper of the host's, and the slot it goes in.
+pub struct HostsHalf {
+    pub slot: usize,
+    pub file: PathBuf,
+    /// Its id and variant, when Omoio knows.
+    pub character: Option<[u16; 2]>,
+}
+
+/// Puts both halves of a swapper on with nothing in between, so the game
+/// hears of them at once. An emulator that isn't `quick`, whose windows do
+/// the work, can't, and gets them clearly apart. After an error the first may
+/// be on.
+pub fn host_puts_halves(
+    pid: u32,
+    halves: &[HostsHalf; 2],
+    quick: bool,
+    put: impl Fn(usize, &Path) -> Result<Vec<String>, String>,
+) -> Result<Vec<String>, String> {
+    let [one, other] = halves;
+    with(pid, |portal| {
+        if let Some(why) = halves.iter().find_map(|half| portal.turns_away(half.slot, hosts(&half.file, half.character).kind)) {
+            return Err(why);
+        }
+        portal.put(one.slot, hosts(&one.file, one.character), || put(one.slot, &one.file))?;
+        if !quick {
+            std::thread::sleep(HALVES_APART);
+        }
+        portal.put(other.slot, hosts(&other.file, other.character), || put(other.slot, &other.file))
     })
 }
 
@@ -306,6 +368,36 @@ pub(crate) mod tests {
         assert_eq!(host_puts(pid, 6, Path::new("mine"), Some([5, 0]), || panic!("filled")).unwrap_err(), LENT);
         assert_eq!(clears(pid, 0, || panic!("cleared")).unwrap_err(), LENT);
         with(pid, |portal| portal.lent = None);
+    }
+
+    #[test]
+    fn a_swappers_halves_go_on_at_once_or_clearly_apart() {
+        assert_eq!(half_waits(Duration::from_millis(5)), Duration::ZERO);
+        assert_eq!(half_waits(Duration::from_millis(150)), Duration::from_millis(350));
+        assert_eq!(half_waits(Duration::from_secs(9)), Duration::ZERO);
+
+        let _alone = alone();
+        let pid = std::process::id() ^ 2;
+        let went_on = Mutex::new(Vec::new());
+        let fill = |slot: usize, _: &Path| {
+            went_on.lock().unwrap().push((slot, Instant::now()));
+            Ok(vec!["half".to_string(); slot + 1])
+        };
+        let half = |slot, id| HostsHalf { slot, file: "half".into(), character: Some([id, 0]) };
+        host_puts_halves(pid, &[half(0, 2004), half(1, 1004)], true, fill).unwrap();
+        // The next half comes a moment later, as a friend's or a new one does,
+        // and a Skylander that is no half waits for nobody.
+        std::thread::sleep(AT_ONCE * 2);
+        host_puts(pid, 2, Path::new("whole"), Some([16, 0]), || fill(2, Path::new("whole"))).unwrap();
+        host_puts(pid, 3, Path::new("half"), Some([2015, 0]), || fill(3, Path::new("half"))).unwrap();
+        host_puts_halves(pid, &[half(4, 2000), half(5, 1000)], false, fill).unwrap();
+
+        let went_on = went_on.lock().unwrap();
+        assert_eq!(went_on.iter().map(|(slot, _)| *slot).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
+        let after = |one: usize, other: usize| went_on[other].1 - went_on[one].1;
+        assert!(after(1, 2) < HALVES_APART);
+        assert!(after(1, 3) >= HALVES_APART);
+        assert!(after(4, 5) >= HALVES_APART, "through windows");
     }
 
     /// The emulator takes the figure and its answer doesn't come, or the read
