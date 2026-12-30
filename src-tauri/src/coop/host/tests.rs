@@ -836,6 +836,18 @@ fn the_part_of_the_way_that_doesnt_work_is_said_while_it_doesnt() {
     goes_on(&mut one, &mut number, 1);
     assert!(one.state().problem.is_none());
 
+    // Another program is in front of a game that hears no pad behind one.
+    one.tell(Told::Game(Game::On { window: 9, pid: 7, phase: Phase::Away }));
+    goes_on(&mut one, &mut number, 3);
+    assert!(one.state().problem.is_none());
+    goes_on(&mut one, &mut number, 2);
+    assert_eq!(one.problem().0, Broken::Behind.words("Mia"));
+    one.tell(Told::Game(Game::On { window: 9, pid: 7, phase: Phase::Hidden }));
+    assert!(one.state().problem.is_none(), "Big Picture is meant to be in front");
+    one.tell(Told::Game(ON));
+    goes_on(&mut one, &mut number, 5);
+    assert!(one.state().problem.is_none());
+
     // Nothing more comes from the friend, and then their pad is out, which
     // says more.
     for _ in 0..60 {

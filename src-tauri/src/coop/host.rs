@@ -964,14 +964,19 @@ impl<P: Parts> Host<P> {
     /// Says which part of the way from a press to the game doesn't work, for
     /// as long as it doesn't.
     fn look_at_links(&mut self, now: Instant) {
+        // Away is another program in front of a game that then hears no pad. A
+        // menu over the game and Big Picture are meant to be there.
         let on = match self.game {
-            Game::On { window, phase: Phase::Playing, .. } if self.state.step == Step::Playing && !self.pad_out => Some(window),
+            Game::On { window, phase: phase @ (Phase::Playing | Phase::Away), .. } if self.state.step == Step::Playing && !self.pad_out => {
+                Some((window, phase == Phase::Away))
+            }
             _ => None,
         };
-        let broken = if let Some(window) = on {
+        let broken = if let Some((window, away)) = on {
             // A friend who waits for their turn has nothing to press.
             let friend = if self.state.turn == Some(Turn::Host) { Comes::Idle } else { self.pad.comes(now) };
-            self.links.look(friend, self.parts.here(window), now)
+            let here = self.parts.here(window);
+            self.links.look(friend, Here { in_front: here.in_front && !away, ..here }, now)
         } else {
             self.links.look_away();
             None
