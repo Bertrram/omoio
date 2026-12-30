@@ -104,19 +104,21 @@ function hatDoes({ hat_does: does }: UsedSkylander): string | undefined {
 }
 
 /// Everything its own data says, a line each, and what more there is to say
-/// of it. What isn't known isn't there.
-export function skylanderFacts(figure: UsedSkylander): [string, string, string?][] {
-  const facts: [string, string | null, string?][] = [
+/// of it, and the file of a picture of it. What isn't known isn't there.
+export type SkylanderFact = [string, string, string?, (string | null)?];
+
+export function skylanderFacts(figure: UsedSkylander): SkylanderFact[] {
+  const facts: [string, string | null, string?, (string | null)?][] = [
     [figure.kind === "crystal" ? t("Name") : t("Nickname"), figure.nickname],
     [t("Level"), figure.level?.toString() ?? null],
     [t("Experience"), figure.experience?.toLocaleString(locale) ?? null],
     [t("Gold"), figure.gold?.toLocaleString(locale) ?? null],
     [t("Time played"), figure.seconds === null ? null : playTimeText(figure.seconds)],
     [t("Last used"), figure.last_used && whenText(dayOf(figure.last_used))],
-    [t("Hat"), figure.hat, hatDoes(figure)],
+    [t("Hat"), figure.hat, hatDoes(figure), figure.hat_picture],
     [t("Hero points"), figure.hero_points?.toString() ?? null],
   ];
-  return facts.filter((fact): fact is [string, string, string?] => fact[1] !== null);
+  return facts.filter((fact): fact is SkylanderFact => fact[1] !== null);
 }
 
 /// Why something a player would look for isn't there.

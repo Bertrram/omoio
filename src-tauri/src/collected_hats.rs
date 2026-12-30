@@ -19,6 +19,8 @@ pub struct InGame {
     game: Game,
     /// `None` when the game hasn't been saved in, or its saves can't tell.
     collected: Option<Collected>,
+    /// Every save of it was read. Else there may be more hats than these.
+    whole: bool,
 }
 
 /// The slots read of one game, from every copy of it in the library.
@@ -45,7 +47,7 @@ pub fn of_library(app: &AppHandle, library: &Library, worn: &BTreeSet<u16>) -> V
         let saves: Vec<PathBuf> = backend.save_folders(app, game).into_iter().flat_map(|folder| folder.saves).collect();
         slots.add(which, &saves);
     }
-    found.into_iter().rev().map(|(game, slots)| InGame { game, collected: slots.told(game, worn) }).collect()
+    found.into_iter().rev().map(|(game, slots)| InGame { game, collected: slots.told(game, worn), whole: !slots.unread }).collect()
 }
 
 impl Slots {

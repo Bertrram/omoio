@@ -1,61 +1,157 @@
-import type { HatBonuses, SkylanderHats, SkylandersGame, UsedSkylander } from "../api";
-import { node } from "../menu/dom";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import type { CollectedHats, HatBonuses, SkylanderHats, SkylandersGame, UsedSkylander } from "../api";
+import { image, node } from "../menu/dom";
 import { bonusText, HAT_STATS, SKYLANDER_GAMES, skylanderPicture, type HatStat } from "../skylanders";
-import { t } from "../language";
+import { icon } from "./icons";
+import { list, t } from "../language";
 
-/// Every hat Omoio has read, a line each: what it adds, a stat to a column,
-/// and which of the player's figures wear it.
+/// Every hat Omoio knows of, a tile each: what it looks like, whether the
+/// player has it, what it adds and who wears it.
 
-export type HatSort = "worn" | "name" | HatStat;
+export type HatSort = "have" | "worn" | "name" | HatStat;
 
-export const HAT_SORTS: [HatSort, string][] = [["worn", t("Worn by yours")], ["name", t("Name")], ...HAT_STATS];
+export const HAT_SORTS: [HatSort, string][] = [["have", t("Collected first")], ["name", t("Name")], ["worn", t("Worn by yours")], ...HAT_STATS];
 
-/// Omoio's own drawing, in the manner of icons.ts. The games' hats have no
-/// pictures here.
+/// Omoio's own drawing, in the manner of icons.ts, for a hat no game has
+/// given a picture of.
 export const HAT_ICON =
   '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17.5c2.2 2.3 6 3.3 10 3.3s7.8-1 10-3.3"/><path d="M6.3 18.6 5.5 5.2c-.1-1.2 2.8-2 6.5-2s6.6.8 6.5 2l-.8 13.4"/><path d="M5.9 13.2c1.5.8 3.7 1.2 6.1 1.2s4.6-.4 6.1-1.2"/></g></svg>';
+
+/// Unknown where no save says and none of the player's wears it.
+type Have = "yes" | "no" | "unknown";
 
 export interface HatRow {
   id: number;
   name: string;
-  /// What it adds, and in which game. Null for one worn and not read.
-  bonuses: HatBonuses | null;
-  from: SkylandersGame | null;
-  /// Where another game gives it something else.
-  others: { game: SkylandersGame; bonuses: HatBonuses }[];
+  picture: string | null;
+  have: Have;
+  /// Whether each game's saves have it, for those that tell.
+  saves: { game: SkylandersGame; has: boolean }[];
+  /// What it adds in each game that says so, the one shown first.
+  adds: { game: SkylandersGame; bonuses: HatBonuses }[];
   worn: UsedSkylander[];
 }
 
-/// The hats of `game`, or of every game when none is chosen or none of the
-/// chosen one's have been read.
-export function hatRows({ hats }: SkylanderHats, used: UsedSkylander[], game: SkylandersGame | ""): HatRow[] {
-  const only = hats.some(({ read }) => read.some((each) => each.game === game)) ? game : "";
-  const wearing = (id: number) => used.filter((figure) => figure.hat_id === id);
-  const rows = hats.flatMap(({ id, name, read }): HatRow[] => {
-    const shown = only ? read.find((each) => each.game === only) : read[0];
-    if (!shown) return [];
-    const others = read.filter(({ bonuses }) => HAT_STATS.some(([stat]) => bonuses[stat] !== shown.bonuses[stat]));
-    return [{ id, name, bonuses: shown.bonuses, from: shown.game, others, worn: wearing(id) }];
+export interface HatsFound {
+  hats: SkylanderHats;
+  collected: CollectedHats[];
+}
+
+/// Whether it is known which hats `game` has.
+export function knowsHatsOf({ hats, collected }: HatsFound, game: SkylandersGame): boolean {
+  return hats.hats.some(({ games }) => games.includes(game)) || collected.some((each) => each.game === game && each.collected);
+}
+
+/// The hats of `game`, or of every game when none is chosen or which the
+/// chosen one has isn't known.
+export function hatRows(found: HatsFound, used: UsedSkylander[], game: SkylandersGame | ""): HatRow[] {
+  const { hats, collected } = found;
+  const only = game && knowsHatsOf(found, game) ? game : "";
+  const saves = collected.filter((each) => !only || each.game === only);
+  const read = new Map(hats.hats.map((hat) => [hat.id, hat]));
+  const listed = hats.hats.filter(({ games }) => !only || games.includes(only)).map(({ id }) => id);
+  const ids = new Set([...listed, ...saves.flatMap(({ collected: told }) => (told ? [...told.has, ...told.lacks] : []))]);
+  // One a figure wears is there also when no game read has it. With a game
+  // chosen, only where nothing but its saves says which it has: they leave a
+  // worn one out.
+  const wearing = used.filter((figure) => figure.hat_id !== null);
+  const last = Math.max(0, ...ids);
+  for (const { hat_id: id } of wearing) if (!only || (listed.length === 0 && id! <= last)) ids.add(id!);
+
+  return [...ids].flatMap((id): HatRow[] => {
+    const worn = wearing.filter((figure) => figure.hat_id === id);
+    const name = read.get(id)?.name ?? hats.names[id] ?? worn[0]?.hat;
+    if (!name) return [];
+    const told = saves.flatMap(({ game: of, collected: says }) => (says?.has.includes(id) ? [{ game: of, has: true }] : says?.lacks.includes(id) ? [{ game: of, has: false }] : []));
+    const adds = read.get(id)?.read ?? [];
+    return [
+      {
+        id,
+        name,
+        picture: read.get(id)?.picture ?? null,
+        have: worn.length > 0 || told.some(({ has }) => has) ? "yes" : told.length > 0 ? "no" : "unknown",
+        saves: told,
+        adds: [...adds.filter((each) => each.game === only), ...adds.filter((each) => each.game !== only)],
+        worn,
+      },
+    ];
   });
-  // One a figure wears is there also when no game read has it.
-  const unread = new Map(used.flatMap(({ hat_id: id, hat }) => (id !== null && hat !== null && !hats.some((each) => each.id === id) ? [[id, hat] as const] : [])));
-  return [...rows, ...[...unread].map(([id, name]): HatRow => ({ id, name, bonuses: null, from: null, others: [], worn: wearing(id) }))];
 }
 
 /// The most first, and by name where two are the same.
 export function sortHats(rows: HatRow[], sort: HatSort): HatRow[] {
-  const rank = ({ worn, bonuses }: HatRow) => (sort === "name" ? 0 : sort === "worn" ? worn.length : (bonuses?.[sort] ?? -1));
+  const rank = ({ have, worn, adds }: HatRow) => {
+    if (sort === "name") return 0;
+    if (sort === "worn") return worn.length;
+    if (sort === "have") return ["no", "unknown", "yes"].indexOf(have);
+    return adds[0]?.bonuses[sort] ?? -1;
+  };
   return [...rows].sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name));
 }
 
-/// The games the numbers are from, the newest first.
-export function hatsFrom(rows: HatRow[], games: SkylandersGame[]): string {
-  return games.filter((game) => rows.some(({ from }) => from === game)).reverse().map((game) => SKYLANDER_GAMES[game]).join(", ");
+/// What isn't known of the hats the player has, once for the page.
+export function hatsNote({ hats, collected }: HatsFound, game: SkylandersGame | ""): string {
+  const said: string[] = [];
+  const known = !game || knowsHatsOf({ hats, collected }, game);
+  if (!known) said.push(t("Omoio can't tell which hats are in {game}, so these are from all your games.", { game: SKYLANDER_GAMES[game as SkylandersGame] }));
+  const here = collected.filter((each) => !game || !known || each.game === game);
+  const names = (some: CollectedHats[]) => list(some.map((each) => SKYLANDER_GAMES[each.game]));
+  const none = here.filter((each) => !each.collected);
+  const part = here.filter((each) => each.collected && !each.whole);
+  if (none.length > 0) said.push(t("Omoio can't see which hats you've collected in {games}, only the ones your Skylanders wear.", { games: names(none) }));
+  if (part.length > 0) said.push(t("Not every save from {games} could be read, so you may have more hats there.", { games: names(part) }));
+  return said.join(" ");
 }
 
-function wearer(figure: UsedSkylander, on: boolean, open: () => void): HTMLElement {
-  const made = node("button", "hat-who");
+/// The hat on its own ground: its picture, or else Omoio's drawing.
+export function hatArt({ picture, have }: Pick<HatRow, "picture" | "have">, className: string): HTMLElement {
+  const spot = node("span", `${className} hat-art${have === "no" ? " not" : ""}`);
+  if (!picture) {
+    spot.innerHTML = HAT_ICON;
+    return spot;
+  }
+  const shown = image(convertFileSrc(picture));
+  shown.loading = "lazy";
+  shown.onerror = () => {
+    shown.remove();
+    spot.insertAdjacentHTML("afterbegin", HAT_ICON);
+  };
+  spot.append(shown);
+  return spot;
+}
+
+const WEARERS = 3;
+
+export function hatTile(row: HatRow, sort: HatSort, on: boolean, open: () => void): HTMLButtonElement {
+  const { id, name, have, adds, worn } = row;
+  const made = node("button", `fig${have === "no" ? " not" : ""}`);
+  made.tabIndex = -1;
+  made.dataset.key = `hat-${id}`;
   made.setAttribute("aria-pressed", String(on));
+  const art = hatArt(row, "fig-art");
+  if (have === "yes") art.insertAdjacentHTML("beforeend", `<span class="fig-have">${icon("check")}</span>`);
+  if (worn.length > 0) {
+    const who = node("span", "hat-on");
+    who.append(...worn.slice(0, WEARERS).map(skylanderPicture));
+    if (worn.length > WEARERS) who.append(node("span", "hat-more", `+${worn.length - WEARERS}`));
+    art.append(who);
+  }
+  const bonuses = adds[0]?.bonuses;
+  // By a stat, only that one counts.
+  const stat = HAT_STATS.find(([each]) => each === sort)?.[0];
+  const said = bonuses && bonusText(stat ? { critical: 0, armor: 0, speed: 0, elemental: 0, [stat]: bonuses[stat] } : bonuses);
+  made.append(art, node("span", "fig-name", name), node("span", "fig-facts", [have === "no" && t("Missing ## a hat"), said].filter(Boolean).join(" · ")));
+  const wearers = worn.map((figure) => figure.nickname ?? figure.name).join(", ");
+  // The tick and the faces are only seen.
+  const more = [have === "yes" && t("Collected ## a hat"), wearers && t("Worn by {names}", { names: wearers })].filter(Boolean).join(". ");
+  made.setAttribute("aria-label", [name, more, bonuses && said, have === "no" && t("Missing ## a hat")].filter(Boolean).join(". "));
+  made.title = wearers ? `${name}\n${t("Worn by {names}", { names: wearers })}` : name;
+  made.onclick = open;
+  return made;
+}
+
+function wearer(figure: UsedSkylander, open: () => void): HTMLElement {
+  const made = node("button", "hat-who");
   made.dataset.file = figure.name;
   made.append(skylanderPicture(figure), node("span", "", figure.nickname ?? figure.name));
   made.title = figure.name;
@@ -63,44 +159,32 @@ function wearer(figure: UsedSkylander, on: boolean, open: () => void): HTMLEleme
   return made;
 }
 
-export function hatTable(rows: HatRow[], sort: HatSort, opened: (figure: UsedSkylander) => boolean, open: (figure: UsedSkylander) => void): HTMLElement {
-  const table = node("table", "hats");
-  const columns = rows.some(({ bonuses }) => bonuses) ? HAT_STATS : [];
-  const head = node("tr", "");
-  const column = (label: string, on: boolean, order: "ascending" | "descending") => {
-    const cell = node("th", on ? "on" : "", label);
-    cell.scope = "col";
-    if (on) cell.setAttribute("aria-sort", order);
-    head.append(cell);
-  };
-  column(t("Hat"), false, "ascending");
-  for (const [stat, label] of columns) column(label, sort === stat, "descending");
-  const top = node("thead", "");
-  top.append(head);
+/// All there is to say of one hat, whichever game is chosen. `facts` draws
+/// lines as for a figure.
+export function hatDetails(row: HatRow, facts: (rows: [string, string][]) => HTMLElement, open: (figure: UsedSkylander) => void): HTMLElement[] {
+  const { name, have, saves, adds, worn } = row;
+  const top = hatArt(row, "fig-big");
+  const body = node("div", "fig-body");
+  const state = node("p", `fig-about hat-state ${have}`, have === "yes" ? t("Collected ## a hat") : have === "no" ? t("Not collected yet") : t("Omoio can't tell if you have it"));
+  if (have === "yes") state.insertAdjacentHTML("afterbegin", icon("check"));
+  body.append(node("h2", "", name), state);
 
-  const body = node("tbody", "");
-  for (const { id, name, bonuses, from, others, worn } of rows) {
-    const line = node("tr", "");
-    line.dataset.key = `hat-${id}`;
-    const about = node("th", "");
-    about.scope = "row";
-    about.append(node("span", "hat-name", name));
-    if (from && others.length > 0) {
-      const said = [t("From {game}", { game: SKYLANDER_GAMES[from] }), ...others.map((other) => t("In {game}: {bonuses}", { game: SKYLANDER_GAMES[other.game], bonuses: bonusText(other.bonuses) }))];
-      about.append(node("span", "hat-other", said.join(" · ")));
-    }
-    if (worn.length > 0) {
-      const who = node("span", "hat-worn");
-      who.append(...worn.map((figure) => wearer(figure, opened(figure), () => open(figure))));
-      about.append(who);
-    }
-    line.append(about);
-    for (const [stat] of columns) {
-      const adds = bonuses?.[stat];
-      line.append(node("td", `${adds ? "" : "none"}${sort === stat ? " on" : ""}`, adds ? `+${adds}` : bonuses ? "–" : ""));
-    }
-    body.append(line);
+  const same = adds.every(({ bonuses }) => HAT_STATS.every(([stat]) => bonuses[stat] === adds[0].bonuses[stat]));
+  if (adds.length > 0) {
+    const [{ bonuses }] = adds;
+    const stats = HAT_STATS.filter(([stat]) => bonuses[stat] > 0);
+    body.append(node("h3", "", t("What it adds")));
+    if (!same) body.append(facts(adds.map((each) => [SKYLANDER_GAMES[each.game], bonusText(each.bonuses)])));
+    else if (stats.length > 0) body.append(facts(stats.map(([stat, label]) => [label, `+${bonuses[stat]}`])));
+    else body.append(node("p", "fig-note", t("No bonus")));
   }
-  table.append(top, body);
-  return table;
+  if (worn.length > 0) {
+    const who = node("div", "hat-worn");
+    who.append(...worn.map((figure) => wearer(figure, () => open(figure))));
+    body.append(node("h3", "", t("Worn by ## the Skylanders that wear a hat")), who);
+  }
+  if (saves.length > 0) {
+    body.append(node("h3", "", t("In your saves")), facts(saves.map(({ game, has }) => [SKYLANDER_GAMES[game], has ? t("Collected ## a hat") : t("Not collected yet")])));
+  }
+  return [top, body];
 }

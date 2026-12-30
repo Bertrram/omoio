@@ -2287,8 +2287,18 @@ export interface HatBonuses {
 
 /// Every hat read from the player's games, by number.
 export interface SkylanderHats {
-  /// What each does in every game that has it, the newest first.
-  hats: { id: number; name: string; read: { game: SkylandersGame; bonuses: HatBonuses }[] }[];
+  hats: {
+    id: number;
+    name: string;
+    /// The file with its picture, from the newest game that has one.
+    picture: string | null;
+    /// The games read that have it, the newest first.
+    games: SkylandersGame[];
+    /// What it does in each of those, where that was read.
+    read: { game: SkylandersGame; bonuses: HatBonuses }[];
+  }[];
+  /// The names of all the hats Omoio knows, by number, read or not.
+  names: Record<number, string>;
   /// A game in the library with hats to read, newer than those read. `again`
   /// is one whose pictures were got before Omoio read the hats.
   read_from: { title_id: string; title: string; again: boolean } | null;
@@ -2296,6 +2306,21 @@ export interface SkylanderHats {
 
 export function skylanderHats(): Promise<SkylanderHats> {
   return invoke("skylander_hats");
+}
+
+/// The hats collected in one of the player's games, from its own saves.
+export interface CollectedHats {
+  game: SkylandersGame;
+  /// Null when it hasn't been saved in, or its saves can't tell. A hat in
+  /// neither list is one they say nothing sure about.
+  collected: { has: number[]; lacks: number[] } | null;
+  /// Every save of it could be read.
+  whole: boolean;
+}
+
+/// The newest game first.
+export function collectedHats(): Promise<CollectedHats[]> {
+  return invoke("collected_hats");
 }
 
 /// A Skylander the player has used, and how far it has come, read from its
@@ -2330,6 +2355,8 @@ export interface UsedSkylander {
   /// What its hat adds, once a game's hats have been read. `from` is the game
   /// that says so, when it isn't the one the figure was last used in.
   hat_does: { bonuses: HatBonuses; from: SkylandersGame | null } | null;
+  /// The file with its hat's picture, from the newest game that has one.
+  hat_picture: string | null;
   hero_points: number | null;
   /// Year, month and day.
   last_used: [number, number, number] | null;

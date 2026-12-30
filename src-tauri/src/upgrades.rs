@@ -24,8 +24,7 @@ use std::path::{Path, PathBuf};
 pub const FILE: &str = "upgrades.json";
 const VERSION: u32 = 1;
 
-/// The games whose upgrades and hats the reader knows (its README,
-/// "Upgrades" and "Hats").
+/// The games whose upgrades the reader knows (its README, "Upgrades").
 const KNOWN: [(Console, Game); 4] = [
     (Console::Wii, Game::Spyro),
     (Console::Ps3, Game::Giants),
@@ -179,8 +178,8 @@ fn read(folder: &Path) -> Option<Read> {
     (found.version == VERSION).then_some(found)
 }
 
-/// Whether the reader knows this game's upgrades and hats.
-pub(crate) fn known(game: &library::Game) -> Option<Game> {
+/// Whether the reader knows this game's upgrades.
+fn known(game: &library::Game) -> Option<Game> {
     figures::game_from_title(&game.title).filter(|&which| KNOWN.contains(&(game.console, which)))
 }
 
@@ -238,12 +237,12 @@ pub(crate) fn last_game(data: &Path, figure: &Path) -> Option<String> {
     sessions.into_iter().find(ran).map(|session| session.title_id)
 }
 
-/// The game in the library to read what is missing from: one of those `wants`
-/// takes whose folder of pictures hasn't got it yet, as `has` tells. The one
+/// The game in the library to read what is missing from: one `wanted` takes,
+/// and says which it is, whose folder of pictures hasn't got it yet, as `has` tells. The one
 /// last played first, then the newest.
-pub(crate) fn source(data: &Path, library: &Library, last: Option<&str>, wants: impl Fn(Game) -> bool, has: impl Fn(&Path) -> bool) -> Option<Source> {
+pub(crate) fn source(data: &Path, library: &Library, last: Option<&str>, wanted: impl Fn(&library::Game) -> Option<Game>, has: impl Fn(&Path) -> bool) -> Option<Source> {
     let source = |game: &library::Game| {
-        let which = known(game).filter(|&which| wants(which))?;
+        let which = wanted(game)?;
         let folder = is_plain_id(&game.title_id).then(|| data.join("figure-pictures").join(&game.title_id))?;
         if has(&folder) {
             return None;
@@ -300,7 +299,7 @@ pub fn of(data: &Path, name: &str, can_read: bool) -> Option<SkylanderUpgrades> 
     }
 
     let read_from = can_read
-        .then(|| source(data, &library, last.as_deref(), |which| figures::reads(which, id, variant), |folder| read(folder).is_some()))
+        .then(|| source(data, &library, last.as_deref(), |game| known(game).filter(|&which| figures::reads(which, id, variant)), |folder| read(folder).is_some()))
         .flatten();
     Some(SkylanderUpgrades { paths: Vec::new(), upgrades: Vec::new(), read_from })
 }

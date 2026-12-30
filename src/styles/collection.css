@@ -352,73 +352,90 @@
   padding: 10px var(--s4);
   font-size: 13px;
 }
-.hats {
-  width: 100%;
-  /* Further apart, a name and its numbers no longer read as one line. */
-  max-width: 1040px;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: var(--fs-base);
-}
-.hats th,
-.hats td {
-  padding: 9px var(--s3);
-  border-bottom: 1px solid var(--line);
-  text-align: right;
-  vertical-align: baseline;
-}
-.hats th:first-child {
-  padding-left: 2px;
-  text-align: left;
-}
-.hats thead th {
-  position: sticky;
-  top: calc(var(--head, 74px) - var(--s5));
-  z-index: 1;
-  width: 104px;
-  padding-top: 6px;
-  background: var(--void);
+.hats-note {
+  max-width: 76ch;
+  margin-bottom: var(--s4);
   color: var(--mute);
-  font-size: var(--fs-small);
-  font-weight: 500;
-  line-height: 1.25;
-  vertical-align: bottom;
-}
-.hats thead th:first-child {
-  width: auto;
-}
-.hats thead th.on {
-  color: var(--ink);
-  font-weight: 600;
-}
-.hats tbody th {
-  font-weight: 400;
-}
-.hats td {
-  font-family: var(--mono);
   font-size: 13px;
-  white-space: nowrap;
+  line-height: 1.45;
 }
-.hats td.on {
-  font-weight: 700;
+/* No element's light. Lighter in the middle than the figures' ground, since
+   many hats are black. */
+.hat-art {
+  --glow: var(--line2);
+  color: var(--mute);
 }
-.hats td.none {
+.fig-art.hat-art:not(.not) {
+  background: radial-gradient(circle at 50% 50%, var(--glow), var(--raise) 78%);
+}
+.hat-art img {
+  width: 80%;
+  height: 80%;
+}
+.fig-big.hat-art img {
+  width: 208px;
+  height: 208px;
+}
+.hat-art > svg {
+  width: 44%;
+  height: 44%;
+}
+.fig-big.hat-art > svg {
+  width: 104px;
+  height: 104px;
+}
+.fig-art.hat-art > svg,
+.fig-big.hat-art > svg {
+  color: var(--mute);
+}
+.fig-art.hat-art.not > svg {
   color: var(--dim);
 }
-.hat-name {
-  font-weight: 600;
+/* What it adds stays readable on two lines. */
+.hats .fig-facts {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.35;
+  white-space: normal;
 }
-.hat-other {
-  display: block;
-  margin-top: 1px;
-  color: var(--mute);
+/* The faces of the ones wearing it. */
+.hat-on {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  display: flex;
+  gap: 3px;
+}
+.hat-on .sky-art,
+.hat-more {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-s);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.hat-on .sky-art img {
+  width: 100%;
+  height: 100%;
+}
+.hat-more {
+  display: grid;
+  place-items: center;
+  background: var(--raise);
   font-size: var(--fs-small);
+}
+.hat-state svg {
+  width: 15px;
+  height: 15px;
+  color: var(--go);
+}
+.hat-state.yes {
+  color: var(--ink);
 }
 .hat-worn {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 6px;
 }
 .hat-who {
   max-width: 100%;
@@ -442,28 +459,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.hat-who[aria-pressed="true"] {
-  border-color: var(--brand-lit);
-  background: var(--brand-soft);
-}
 .hat-who:active {
   background: var(--held);
 }
 @media (hover: hover) and (pointer: fine) {
-  .hat-who:not([aria-pressed="true"]):hover {
+  .hat-who:hover {
     border-color: var(--line2);
   }
 }
-@container (max-width: 640px) {
-  .hats thead th {
-    width: 76px;
-  }
-  .hats th,
-  .hats td {
-    padding-inline: 6px;
-  }
-}
-
 /* ---------- one figure, in the drawer ---------- */
 .fig-drawer {
   overflow-y: auto;
@@ -550,6 +553,20 @@
   gap: var(--s3);
   padding: 7px 0;
   border-bottom: 1px solid var(--line);
+}
+/* The hat a figure wears. */
+.fig-row-pic {
+  flex: none;
+  order: 1;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+.fig-rows div:has(> .fig-row-pic) {
+  align-items: center;
+}
+.fig-rows div:has(> .fig-row-pic) dd {
+  margin-left: auto;
 }
 .fig-rows dt {
   color: var(--mute);

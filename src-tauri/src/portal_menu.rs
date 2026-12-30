@@ -534,6 +534,8 @@ pub struct UsedSkylander {
     pub progress: figure_data::Progress,
     /// What its hat does, once a game's hats have been read.
     pub hat_does: Option<crate::hat_stats::Does>,
+    /// Its hat's picture, from the newest of the user's games that has one.
+    pub hat_picture: Option<PathBuf>,
 }
 
 /// Every saved Skylander and Creation Crystal a game has written to, read
@@ -557,6 +559,7 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
             let figure = as_it_was(&path)?;
             let mut progress = figure_data::progress(&figure)?;
             let hat_does = progress.hat_id.and_then(|hat| hats.of(hat, crate::upgrades::last_game(&data, &path).as_deref()));
+            let hat_picture = progress.hat_id.and_then(|hat| hats.picture(hat));
             progress.hat = progress.hat.or_else(|| hats.name(progress.hat_id?).map(str::to_string));
             let (id, variant) = (figure_data::id(&figure), figure_data::variant(&figure));
             let element = figures::element(id);
@@ -575,6 +578,7 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
                 }),
                 progress,
                 hat_does,
+                hat_picture,
             })
         })
         .collect()
