@@ -178,6 +178,8 @@ commands.allow = [
     "open_own_textures",
     "slow_steps",
     "slow_change",
+    "sound_steps",
+    "sound_change",
     "game_trophies",
     "keep_backup",
     "prepared_graphics",
