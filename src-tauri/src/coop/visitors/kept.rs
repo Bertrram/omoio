@@ -55,11 +55,22 @@ fn note(file: &Path) -> io::Result<Note> {
     Ok(serde_json::from_slice(&std::fs::read(note_of(file))?)?)
 }
 
+/// Writes down whose `file` is, which is on the portal already. Its owner has
+/// it as `figure`.
+pub fn belongs(file: &Path, friend: &str, trip: &Bytes16, figure: &Bytes1024) -> io::Result<()> {
+    let _turn = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
+    note_down(file, friend, trip, figure)
+}
+
+fn note_down(file: &Path, friend: &str, trip: &Bytes16, figure: &Bytes1024) -> io::Result<()> {
+    let note = Note { friend: friend.into(), trip: trip.clone(), has: sum(figure) };
+    replace(&note_of(file), serde_json::to_vec(&note)?)
+}
+
 /// Writes a figure down as `file`, and before that whose it is.
 pub fn write(file: &Path, friend: &str, trip: &Bytes16, figure: &Bytes1024) -> io::Result<()> {
     let _turn = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
-    let note = Note { friend: friend.into(), trip: trip.clone(), has: sum(figure) };
-    let written = replace(&note_of(file), serde_json::to_vec(&note)?).and_then(|()| replace(file, figure.0.as_slice()));
+    let written = note_down(file, friend, trip, figure).and_then(|()| replace(file, figure.0.as_slice()));
     if written.is_err() {
         let _ = std::fs::remove_file(note_of(file));
     }
