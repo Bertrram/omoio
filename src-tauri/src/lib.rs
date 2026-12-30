@@ -4,6 +4,7 @@ mod auto_saves;
 mod backends;
 mod big_picture;
 mod bring_over;
+mod collected_hats;
 mod collection;
 mod commands;
 mod controllers;
@@ -384,6 +385,8 @@ pub fn run() {
             commands::skylanders_collection,
             commands::skylander_upgrades,
             commands::skylander_hats,
+            commands::collected_hats,
+            commands::may_read_by_itself,
             runs::game_modes,
             runs::set_mode_on,
             runs::start_modes,

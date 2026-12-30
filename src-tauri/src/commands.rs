@@ -202,6 +202,16 @@ pub fn portal_in_use(app: &AppHandle) -> Option<String> {
     Some(format!("Close {} first. It may be using the portal.", open.name()))
 }
 
+/// Whether Omoio may read a game's pictures without being asked: not beside a
+/// game or an emulator, whoever opened it, nor in the middle of an install.
+#[tauri::command]
+pub async fn may_read_by_itself(app: AppHandle) -> bool {
+    app.state::<Session>().playing().is_none()
+        && !starting_or_moving_saves()
+        && !app.state::<InstallState>().is_busy()
+        && !crate::backends::all().iter().any(|backend| backend.is_running(&app))
+}
+
 /// Why Omoio can't restart to update itself now, if it can't: the installer
 /// ends it at once, whatever it is in the middle of, which can leave an
 /// emulator half replaced.
@@ -4070,6 +4080,14 @@ pub async fn skylander_upgrades(app: AppHandle, name: String) -> Result<Option<c
 #[tauri::command]
 pub async fn skylander_hats(app: AppHandle) -> Result<crate::hat_stats::Overview, String> {
     Ok(crate::hat_stats::overview(&omoio_data_dir(&app)?, crate::figure_pictures::READS_HATS))
+}
+
+/// Which hats the player has collected in each of their Skylanders games, from
+/// the games' own saves. `null` for a game whose saves can't tell.
+#[tauri::command]
+pub async fn collected_hats(app: AppHandle) -> Result<Vec<crate::collected_hats::InGame>, String> {
+    let worn = crate::portal_menu::used_skylanders(&app).into_iter().filter_map(|figure| figure.progress.hat_id).collect();
+    Ok(crate::collected_hats::of_library(&app, &Library::load(&library_path(&app)?), &worn))
 }
 
 #[tauri::command]

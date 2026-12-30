@@ -46,7 +46,7 @@ const READER: &str = "omoio-portraits.exe";
 /// does. v0.4.0 stops at an argument it doesn't know, so this goes with the
 /// address and fingerprint above.
 pub const READS_UPGRADES: bool = true;
-/// Whether it writes what each hat does (hat_stats.rs). v0.6.0 is the first
+/// Whether it writes what each hat does and its picture (hat_stats.rs). v0.6.0 is the first
 /// that does, so this goes with the address and fingerprint too.
 pub const READS_HATS: bool = true;
 
@@ -553,6 +553,7 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         crate::upgrades::note_none(game, &fresh);
     }
     if READS_HATS {
+        crate::hat_stats::keep(folder, &fresh);
         crate::hat_stats::note_none(game, &fresh);
     }
     let _ = std::fs::remove_dir_all(folder);

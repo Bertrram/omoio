@@ -72,6 +72,12 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
   them.
 - A Skylanders page with every Skylander you've used: its level, gold, time
   played and upgrades, read from the file your game wrote.
+- Every hat with its picture on the same page: which you've collected, what each
+  one adds and who wears it. Omoio takes the pictures from your copy of
+  Imaginators or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's
+  Adventure on Wii when you open the page, and asks first if that needs a
+  temporary copy. Which you have it reads from your saves in Trap Team, and in
+  Spyro's Adventure on Wii.
 - The trophies of a PS3 game, the ones you have and the ones you don't, with a
   hidden one kept secret until you press it.
 - Play time for every game, and when you last played it. The library can be
@@ -367,7 +373,8 @@ it does in this game.
 <br>
 
 Omoio doesn't come with the figures' pictures. It reads them from your own copy
-of the game when you press Get pictures once on the game's page. In Spyro's
+of the game when you press Get pictures once on the game's page. For the game it
+takes the hats' pictures from, the Skylanders page does it by itself. In Spyro's
 Adventure on Wii the magic items and adventure packs get pictures too, small
 sprites from the game. A Wii U game imported as an unpacked folder or a .wua
 file is read as it is. A Wii U or Wii disc image can't be read as it is, so

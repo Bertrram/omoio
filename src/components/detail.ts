@@ -24,7 +24,6 @@ import {
   removeGame,
   revealFolder,
   startModes,
-  stopFigurePictures,
   CONSOLE_SHORT,
   EMULATOR_OF,
   type Game,
@@ -34,7 +33,7 @@ import {
 } from "../api";
 import { addListing } from "./addListing";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
-import { copyOffered, figureRead, followRead, gigabytes, readFigures } from "./figureRead";
+import { copyOffered, figureRead, followRead, gigabytes, readFigures, stopFigures } from "./figureRead";
 import { icon, type IconName } from "./icons";
 import { openHost } from "../coop/screen";
 import { PLAY_WITH } from "../coop/words";
@@ -618,7 +617,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
         draw();
       })
       .catch(() => {});
-    pictures.onclick = () => void (figureRead(game.title_id).running ? stopFigurePictures() : readFigures(game.title_id));
+    pictures.onclick = () => void (figureRead(game.title_id).running ? stopFigures(game.title_id) : readFigures(game.title_id, copyOffered(figureRead(game.title_id))));
   }
   pressPlay = startsWith(play, note, game);
   body.querySelector(".playbar")!.after(modeLine(game, play, pressPlay, true));
