@@ -2922,9 +2922,9 @@ async function atHats(used: UsedSkylander[], hats: SkylanderHats): Promise<HTMLE
   answer("skylander_hats", () => hats);
   store.setView("library");
   const page = onScreen(skylandersPlace);
-  // A sheet taken away in an earlier test leaves the page out of reach.
-  page.parentElement!.inert = false;
   store.setView("skylanders");
+  // A sheet an earlier test left open holds the page behind it.
+  document.getElementById("app")!.inert = false;
   const rail = () => [...page.querySelectorAll<HTMLButtonElement>(".rail-item")].find((each) => each.textContent!.startsWith("Hats"));
   await until(() => rail() && page.querySelectorAll(".fig, .hats").length > 0 && called.includes("skylander_hats"), "the hats in the rail");
   await new Promise((resolve) => setTimeout(resolve, 20));
