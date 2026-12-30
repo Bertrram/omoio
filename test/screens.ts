@@ -2113,16 +2113,20 @@ test("A 3DS game has No sound? too, without the game settings its emulator lacks
   answer("get_settings", () => ({}));
   answer("portal_button", () => "Guide");
   const page = onScreen(renderBigPicture());
-  store.setGames([{ ...OWNED, console: "n3ds", features: { saves: true, quiet_behind: true }, set_up: true, available: true, last_played: 1_700_000_000, size_bytes: 0 } as Game]);
+  store.setGames([{ ...OWNED, title_id: "0004000000030800", console: "n3ds", features: { saves: true, quiet_behind: true }, set_up: true, available: true, last_played: 1_700_000_000, size_bytes: 0 } as Game]);
   document.body.classList.add("bp-on");
   store.setBigPicture({ on: true, suspended: false });
-  await until(() => page.querySelector('[data-game="BLES00001"]'), "the game");
-  page.querySelector<HTMLElement>('[data-game="BLES00001"]')!.click();
-  await until(() => page.querySelector('[data-key="game:sound"]'), "No sound?");
-  check(!page.querySelector('[data-key="game:settings"], [data-key="game:slow"]'), "settings Azahar hasn't got");
-  store.setBigPicture({ on: false, suspended: false });
-  document.body.classList.remove("bp-on");
-  store.setGames([]);
+  const there = (key: string) => page.querySelector(`[data-key="game:${key}"][data-game="0004000000030800"]`);
+  try {
+    await until(() => page.querySelector('[data-game="0004000000030800"]'), "the game");
+    page.querySelector<HTMLElement>('[data-game="0004000000030800"]')!.click();
+    await until(() => there("sound"), "No sound?");
+    check(!there("settings") && !there("slow"), "settings Azahar hasn't got");
+  } finally {
+    store.setBigPicture({ on: false, suspended: false });
+    document.body.classList.remove("bp-on");
+    store.setGames([]);
+  }
 });
 
 /// The player's own portal, as real_portal.rs says it is.
@@ -2997,7 +3001,7 @@ test("Two of one Skylander that wear a hat each open one at a time", async () =>
   check(!drawer.classList.contains("hidden") && pressed() === "Eruptor 2" && drawer.textContent!.includes("HatBeret"), `the other in its place: ${pressed()}`);
   drawer.querySelector<HTMLElement>(".d-close")!.focus();
   drawer.querySelector<HTMLElement>(".d-close")!.click();
-  check(document.activeElement === who("Eruptor 2") && pressed() === "", "back to the one that was open");
+  check(document.activeElement === who("Eruptor 2") && pressed() === "", `back to the one that was open: ${document.activeElement?.outerHTML.slice(0, 120)}`);
   who("Eruptor").click();
   [...drawer.querySelectorAll<HTMLButtonElement>(".fig-file")].find((each) => each.textContent!.startsWith("Eruptor 2"))!.click();
   check(pressed() === "Eruptor 2", "another file picked in the drawer");
