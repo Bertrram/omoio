@@ -6,13 +6,24 @@ import { t } from "../language";
 /// the window with a friend's game in it says this too and may call none of
 /// Omoio's commands.
 
-/// Whether player 2 gets into this game only with a second Skylander on, and
-/// the host is the one to put it there. SuperChargers on the Wii is a game of
-/// its own, of races only, with no level to wait for.
-export function hostPutsSecond({ way, figures, title, console }: { way?: Way | null; figures: boolean; title?: string; console?: Console | null }): boolean {
-  const racesOnly = console === "wii" && /superchargers/i.test(title ?? "");
-  return way === "two" && !figures && /skylanders/i.test(title ?? "") && !racesOnly;
+interface Playing {
+  way?: Way | null;
+  figures: boolean;
+  title?: string;
+  console?: Console | null;
 }
+
+/// Whether player 2 gets into this game only with a second Skylander on.
+/// SuperChargers on the Wii is a game of its own, of races only, with no level
+/// to wait for.
+export function needsSecond({ way, title, console }: Playing): boolean {
+  const racesOnly = console === "wii" && /superchargers/i.test(title ?? "");
+  return way === "two" && /skylanders/i.test(title ?? "") && !racesOnly;
+}
+
+/// Whether the host is the one to put it there, since the friend can put none
+/// on in this game.
+export const hostPutsSecond = (playing: Playing): boolean => needsSecond(playing) && !playing.figures;
 
 /// Told to the host as the friend comes in, or nothing where the friend needs
 /// no second Skylander from them.

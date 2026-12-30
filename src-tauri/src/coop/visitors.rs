@@ -20,7 +20,7 @@ use super::host;
 use crate::core::coop::code::Fingerprint;
 use crate::core::coop::words::{mark, Bytes, Bytes1024, Bytes16, Bytes32, FromHost, Slot, Why};
 use crate::core::figure_data::{self, SIZE};
-use crate::core::figures::{self, Kind};
+use crate::core::figures::{self, Character, Kind};
 use crate::core::loan::is_loan;
 use crate::core::portal_slots::{Owner, Placed};
 use crate::portal_lock::{self, On};
@@ -38,6 +38,21 @@ const FOLDER: &str = "visitors";
 /// other by hand are further apart, and each takes the game a moment.
 const MOST: usize = 16;
 const APART: Duration = Duration::from_millis(250);
+
+/// Two figures made for a friend are further apart than this. The put that
+/// follows each counts for itself.
+const MAKES_APART: Duration = Duration::from_secs(1);
+
+/// How many characters go in one word, which with the longest names stays
+/// well under what a friend reads at once, and how long a name may be there.
+const IN_A_PART: usize = 60;
+const LONGEST_NAME: usize = 80;
+
+/// The most parts the list goes in. All the games together fill about ten.
+const MOST_PARTS: usize = 100;
+
+/// How often it is looked whether there are any to tell of yet.
+const TELL_AGAIN: Duration = Duration::from_secs(2);
 
 /// A friend is owed no more than this at once. The rest is asked for the next
 /// time.
@@ -60,6 +75,8 @@ const AT_FIRST: u32 = 40;
 /// What the session asks of the friend's figures.
 pub(super) enum Job {
     Put { ask: u32, trip: Bytes16, figure: Bytes1024 },
+    /// The friend wants a new figure of a character, to keep.
+    Make { ask: u32, id: u16, variant: u16 },
     /// Says no to a figure.
     Refuse { ask: u32, trip: Bytes16, why: Why },
     Off { trip: Bytes16 },
@@ -87,6 +104,11 @@ pub(super) trait Portal: Send {
     fn holds(&self, slot: usize, file: &Path) -> bool;
     /// Takes `file` off `slot`, unless it is off already.
     fn off(&mut self, slot: usize, file: &Path) -> Result<(), String>;
+    /// Every character the running emulator can make a figure of without
+    /// putting it on, that the game takes. Empty while that isn't known.
+    fn characters(&self) -> Vec<Character>;
+    /// Has the emulator make one into `file`, which isn't there yet.
+    fn make(&mut self, character: &Character, file: &Path) -> Result<(), Why>;
     /// All that is on the portal.
     fn all(&self) -> Vec<Slot>;
 }
@@ -145,6 +167,12 @@ pub(super) struct Visitors<P> {
     /// Counts up over every figure.
     versions: u32,
     last_put: Option<Instant>,
+    last_made: Option<Instant>,
+    /// The characters the friend was told of on this connection, the only ones
+    /// made for them.
+    offered: Vec<Character>,
+    /// When it was last looked whether there are any.
+    asked: Option<Instant>,
     /// What the friend knows is on the portal. `None` before anything was said
     /// on this connection, since they may still have what was said on the last.
     told: Option<Vec<Slot>>,
@@ -152,7 +180,7 @@ pub(super) struct Visitors<P> {
 
 impl<P: Portal> Visitors<P> {
     pub fn new(portal: P, folder: PathBuf, friend: String, say: Box<dyn Fn(&FromHost) + Send>) -> Visitors<P> {
-        Visitors { portal, folder, friend, say, all: Vec::new(), versions: 0, last_put: None, told: None }
+        Visitors { portal, folder, friend, say, all: Vec::new(), versions: 0, last_put: None, last_made: None, offered: Vec::new(), asked: None, told: None }
     }
 
     pub fn put(&mut self, ask: u32, trip: Bytes16, figure: Bytes1024, now: Instant) {
@@ -168,6 +196,51 @@ impl<P: Portal> Visitors<P> {
             Err(why) => self.refuse(ask, trip, why, now),
         }
         self.tell_portal();
+    }
+
+    /// Makes a figure for the friend to keep. The emulator makes it, as it
+    /// makes the host's own. It is nobody's here: it goes to the friend at
+    /// once, who puts it on like any other of theirs, and its file is deleted.
+    pub fn make(&mut self, ask: u32, id: u16, variant: u16, now: Instant) {
+        let made = self.made(id, variant, now);
+        (self.say)(&made.map_or_else(|why| FromHost::No { ask, why }, |figure| FromHost::Made { ask, figure }));
+    }
+
+    /// Says no to one that was asked for.
+    fn no(&self, ask: u32, why: Why) {
+        (self.say)(&FromHost::No { ask, why });
+    }
+
+    fn made(&mut self, id: u16, variant: u16, now: Instant) -> Result<Bytes1024, Why> {
+        if self.last_made.is_some_and(|last| now.saturating_duration_since(last) < MAKES_APART) {
+            return Err(Why::TooFast);
+        }
+        self.last_made = Some(now);
+        let character = self.offered.iter().find(|one| (one.id, one.variant) == (id, variant)).cloned().ok_or(Why::NotAFigure)?;
+        let file = self.folder.join(name().map_err(|_| Why::Failed)?);
+        let made = self.portal.make(&character, &file);
+        let figure = read_at(&file);
+        // One the emulator wrote before it ran into a problem goes too. What
+        // can't be deleted now is as Omoio starts, since nobody is owed it.
+        let _ = std::fs::remove_file(&file);
+        made?;
+        figure.ok_or(Why::Failed)
+    }
+
+    /// Tells the friend which characters there are, once that is known. A
+    /// friend whose host never says so picks among their own.
+    fn tell_characters(&mut self, now: Instant) {
+        if !self.offered.is_empty() || self.asked.is_some_and(|last| now.saturating_duration_since(last) < TELL_AGAIN) {
+            return;
+        }
+        self.asked = Some(now);
+        self.offered = self.portal.characters();
+        self.offered.retain(|one| one.name.len() <= LONGEST_NAME);
+        self.offered.truncate(IN_A_PART * MOST_PARTS);
+        let of = self.offered.len().div_ceil(IN_A_PART) as u8;
+        for (part, list) in (1..).zip(self.offered.chunks(IN_A_PART)) {
+            (self.say)(&FromHost::Characters { part, of, list: list.to_vec() });
+        }
     }
 
     /// Says no to a figure, and what there is of it here: nothing, or what a
@@ -303,6 +376,7 @@ impl<P: Portal> Visitors<P> {
         }
         self.told = None;
         self.tell_portal();
+        (self.offered, self.asked) = (Vec::new(), None);
     }
 
     /// Sends home what the game has written since the last look.
@@ -339,6 +413,7 @@ impl<P: Portal> Visitors<P> {
         }
         self.all.retain(|one| !one.file.as_os_str().is_empty());
         self.tell_portal();
+        self.tell_characters(now);
     }
 
     /// Those that have come off, whoever took them, go home as they are now.
@@ -465,7 +540,7 @@ pub(super) fn start(app: &AppHandle, about: &host::About, friend: String, say: B
     let folder = crate::portal_menu::data_dir(app).ok()?.join(FOLDER);
     kept::make(&folder).ok()?;
     let (jobs, asked) = channel();
-    let portal = Real { app: app.clone(), title: about.title.clone(), console: about.console, friend: friend.clone() };
+    let portal = Real { app: app.clone(), title: about.title.clone(), console: about.console, friend: friend.clone(), brings: about.figures };
     let app = app.clone();
     std::thread::spawn(move || {
         let mut visitors = Visitors::new(portal, folder, friend, say);
@@ -477,6 +552,8 @@ pub(super) fn start(app: &AppHandle, about: &host::About, friend: String, say: B
             match job {
                 Ok(Job::Put { ask, trip, .. }) if ending.is_some() => visitors.refuse(ask, trip, Why::GameEnded, now),
                 Ok(Job::Put { ask, trip, figure }) => visitors.put(ask, trip, figure, now),
+                Ok(Job::Make { ask, .. }) if ending.is_some() => visitors.no(ask, Why::GameEnded),
+                Ok(Job::Make { ask, id, variant }) => visitors.make(ask, id, variant, now),
                 Ok(Job::Refuse { ask, trip, why }) => visitors.refuse(ask, trip, why, now),
                 Ok(Job::Off { trip }) => visitors.off(&trip, now),
                 Ok(Job::Have { trip, version }) => visitors.have(&trip, version, now),
@@ -517,6 +594,9 @@ struct Real {
     title: String,
     console: crate::core::console::Console,
     friend: String,
+    /// The friend can bring figures into this game, and not only has some
+    /// from an earlier one to take home.
+    brings: bool,
 }
 
 impl Real {
@@ -584,6 +664,32 @@ impl Portal for Real {
         crate::omoio_log::line(&format!("a friend's own: {how} slot {slot}, after {} ms", asked.elapsed().as_millis()));
         self.changed();
         off
+    }
+
+    fn characters(&self) -> Vec<Character> {
+        let makes = crate::commands::running_emulator(&self.app).is_ok_and(|(backend, pid)| backend.portal_makes(pid));
+        if !makes || !self.brings {
+            return Vec::new();
+        }
+        let game = figures::game_from_title(&self.title);
+        let known = crate::portal_menu::known_characters(&self.app, self.console, game);
+        if known.is_empty() {
+            return known;
+        }
+        let offers = figures::offers(crate::core::editions::completed(known, game), game, self.console);
+        offers.into_iter().map(|offer| offer.character).filter(|one| self.reads(one.id, one.variant)).collect()
+    }
+
+    fn make(&mut self, character: &Character, file: &Path) -> Result<(), Why> {
+        let (backend, pid) = crate::commands::running_emulator(&self.app).map_err(|_| Why::GameEnded)?;
+        if portal_lock::with(pid, |portal| portal.lent.is_some()) {
+            return Err(Why::DuelOn);
+        }
+        let asked = Instant::now();
+        let made = backend.portal_make(pid, character, file);
+        let how = if matches!(made, Ok(true)) { "made" } else { "couldn't make" };
+        crate::omoio_log::line(&format!("a friend's own: {how} figure {} {:#06x}, after {} ms", character.id, character.variant, asked.elapsed().as_millis()));
+        if matches!(made, Ok(true)) { Ok(()) } else { Err(Why::Failed) }
     }
 
     fn all(&self) -> Vec<Slot> {

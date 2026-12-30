@@ -2937,12 +2937,37 @@ export function visitGiveBack(): Promise<void> {
 export interface OwnFigure {
   path: string;
   name: string;
+  id: number;
+  variant: number;
   element: FigureElement | null;
+  kind: FigureKind;
   picture: string | null;
 }
 
 export function visitFigures(): Promise<OwnFigure[]> {
   return invoke("visit_figures");
+}
+
+/// A character the host's emulator makes a new figure of.
+export interface OfferedFigure {
+  id: number;
+  variant: number;
+  name: string;
+  element: FigureElement | null;
+  kind: FigureKind;
+  half: "top" | "bottom" | null;
+  same_look: boolean;
+  picture: string | null;
+}
+
+/// Those in `list`, as the host named them, that this player can pick.
+export function visitOffers(list: { name: string; id: number; variant: number }[]): Promise<OfferedFigure[]> {
+  return invoke("visit_offers", { list });
+}
+
+/// Gets a new one, saves it among this player's own and puts it on.
+export function visitMake(character: { name: string; id: number; variant: number }): Promise<void> {
+  return invoke("visit_make", { character });
 }
 
 /// Every change of the duel is told over the page's channel (`duel`).

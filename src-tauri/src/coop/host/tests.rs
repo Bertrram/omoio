@@ -52,6 +52,7 @@ impl Parts for Fake {
     fn figures(&mut self, friend: &str, job: Job) {
         self.did(match job {
             Job::Put { ask, .. } => format!("put {ask} of {friend}"),
+            Job::Make { ask, id, variant } => format!("make {ask}, {id} {variant}, for {friend}"),
             Job::Refuse { ask, .. } => format!("refuse {ask}"),
             Job::Off { trip } => format!("off {}", trip.0[0]),
             Job::Have { trip, version } => format!("have {} {version}", trip.0[0]),
@@ -830,6 +831,23 @@ fn a_friend_is_told_what_is_on_the_portal_from_the_start() {
     assert_eq!(one.did(), ["reach", "connect 1", "again"]);
     one.tell(Told::End(Why::Removed, channel().0));
     assert!(one.is_over() && one.did() == ["end after a word"], "nothing was brought, so nothing is waited for");
+}
+
+#[test]
+fn a_new_figure_is_made_only_while_a_game_that_takes_them_is_on() {
+    let mut one = Try::ready(Way::Two);
+    one.host.about.figures = true;
+    one.did();
+    one.said();
+    one.says(FromFriend::Make { ask: 1, id: 16, variant: 0 });
+    assert!(one.said() == [FromHost::No { ask: 1, why: Why::GameEnded }]);
+    one.tell(Told::Game(Game::Starting));
+    one.tell(Told::Game(ON));
+    one.did();
+    one.said();
+    one.says(FromFriend::Make { ask: 2, id: 16, variant: 0 });
+    assert!(one.did().iter().any(|did| did.starts_with("make 2, 16 0, for ")));
+    assert!(one.said().is_empty(), "who looks after the figures answers");
 }
 
 #[test]

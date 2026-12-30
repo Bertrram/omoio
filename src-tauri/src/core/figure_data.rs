@@ -119,6 +119,15 @@ pub fn number_ok(figure: &[u8; SIZE]) -> bool {
     crc16(&figure[..0x1E]) == u16::from_le_bytes([figure[0x1E], figure[0x1F]])
 }
 
+/// Whether no game has written to the figure: every data block is still zero.
+pub fn is_new(figure: &[u8; SIZE]) -> bool {
+    figure
+        .chunks_exact(BLOCK)
+        .enumerate()
+        .filter(|&(index, _)| index >= 8 && !sector_end(index))
+        .all(|(_, block)| block.iter().all(|&byte| byte == 0))
+}
+
 /// The figure with `variant` in place of its own, and the checksum after it
 /// made again: bytes 0x1C to 0x1F, nothing else. Only for a figure no game
 /// has written to, every data block still zero. Each data block's key is
@@ -126,12 +135,7 @@ pub fn number_ok(figure: &[u8; SIZE]) -> bool {
 /// game wrote would no longer read; `None` then, and for a file whose own
 /// number doesn't check out. Nothing is decrypted.
 pub fn with_variant(figure: &[u8; SIZE], variant: u16) -> Option<[u8; SIZE]> {
-    let untouched = figure
-        .chunks_exact(BLOCK)
-        .enumerate()
-        .filter(|&(index, _)| index >= 8 && !sector_end(index))
-        .all(|(_, block)| block.iter().all(|&byte| byte == 0));
-    if !untouched || !number_ok(figure) {
+    if !is_new(figure) || !number_ok(figure) {
         return None;
     }
     let mut out = *figure;

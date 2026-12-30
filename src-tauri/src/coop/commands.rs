@@ -361,6 +361,19 @@ pub async fn visit_put(app: AppHandle, path: String) -> Result<(), String> {
     to_friend(&app, ToFriend::Put(path.into()))
 }
 
+/// Which of the characters the host named this player can pick, with what
+/// Omoio knows of each. The list comes from another PC.
+#[tauri::command]
+pub async fn visit_offers(app: AppHandle, list: Vec<crate::core::figures::Character>) -> Result<Vec<super::away::Offered>, String> {
+    aside(move || Ok(super::away::offered(&app, list))).await
+}
+
+/// Asks for a new one of a character, which is saved here and put in the game.
+#[tauri::command]
+pub async fn visit_make(app: AppHandle, character: crate::core::figures::Character) -> Result<(), String> {
+    to_friend(&app, ToFriend::Make(character))
+}
+
 #[tauri::command]
 pub async fn visit_off(app: AppHandle, path: String) -> Result<(), String> {
     to_friend(&app, ToFriend::Off(path.into()))

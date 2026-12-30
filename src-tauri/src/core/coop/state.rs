@@ -201,7 +201,14 @@ pub enum ToPage {
     Hands { family: Option<String>, opener: String, east: Option<String> },
     /// The figures in the game, and which of them are this player's own: said
     /// at each change. `said` is what came of the last thing asked.
-    Figures { on: Vec<Slot>, mine: Vec<Mine>, said: Option<String> },
+    /// `making` is the id and variant of a new one that is on its way.
+    Figures {
+        on: Vec<Slot>,
+        mine: Vec<Mine>,
+        said: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        making: Option<[u16; 2]>,
+    },
     /// The duel this player is in, said at each change, or none.
     Duel { now: Option<Box<DuelShown>> },
     /// A line that is gone is waited for this long from now on, and the player
@@ -258,7 +265,7 @@ mod tests {
         let hands = ToPage::Hands { family: None, opener: "Guide".into(), east: None };
         let mine = Mine { path: "a".into(), slot: None, leaving: false };
         assert_eq!(
-            serde_json::to_string(&ToPage::Figures { on: Vec::new(), mine: vec![mine], said: None }).unwrap(),
+            serde_json::to_string(&ToPage::Figures { on: Vec::new(), mine: vec![mine], said: None, making: None }).unwrap(),
             r#"{"t":"figures","on":[],"mine":[{"path":"a","slot":null,"leaving":false}],"said":null}"#
         );
         assert_eq!(serde_json::to_string(&hands).unwrap(), r#"{"t":"hands","family":null,"opener":"Guide","east":null}"#);

@@ -2,7 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import "./styles/tokens.css";
 import "./styles/elements.css";
 import "./styles/visit.css";
-import { visitAnswer, visitAskTurn, visitDuel, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOpen, visitPictures, visitStands, type PadFamily } from "./api";
+import { visitAnswer, visitAskTurn, visitDuel, visitGiveBack, visitHeard, visitKey, visitLeave, visitLine, visitOffers, visitOpen, visitPictures, visitStands, type OfferedFigure, type PadFamily } from "./api";
 import { MARK } from "./components/icons";
 import { capFace } from "./components/padArt";
 import { keyboardLayout, keyNames, nameOf, type KeyLayout } from "./components/padNames";
@@ -72,6 +72,12 @@ let firstPicture = 0;
 let soundKnown = false;
 let figures: Figures = NONE;
 let duel: Duel | null = null;
+/// More than all the games together have, so a host can't fill this PC with them.
+const MOST_CHARACTERS = 6_000;
+/// The characters the host's emulator makes, as far as they have come, and
+/// what Omoio knows of them.
+let characters: Extract<FromHost, { t: "characters" }>["list"] = [];
+let offers: OfferedFigure[] = [];
 
 const hand = new Hand();
 const line = link(video, last, audio, hand, {
@@ -169,6 +175,7 @@ function toldDuel(now: Duel | null) {
 
 function heard(word: FromHost, text: string) {
   visitHeard(text).catch(() => {});
+  if (word.t === "characters") return void hearCharacters(word);
   const before = visit;
   visit = after(visit, word);
   if (visit.ended !== before.ended && visit.ended) end(visit.ended);
@@ -180,6 +187,15 @@ function heard(word: FromHost, text: string) {
   // one must not land on it.
   if (card && (visit.turn !== before.turn || visit.way !== before.way) && !card.leaving && !card.menu && !card.duel) openCard("back");
   draw();
+}
+
+/// The list comes in parts, in order, and once more on a new connection.
+async function hearCharacters({ part, of, list }: Extract<FromHost, { t: "characters" }>) {
+  if (!Array.isArray(list) || (part !== 1 && characters.length > MOST_CHARACTERS)) return;
+  characters = part === 1 ? list : [...characters, ...list];
+  if (part !== of) return;
+  offers = await visitOffers(characters).catch(() => []);
+  card?.menu?.offer(offers);
 }
 
 function change(what: Partial<Visit>) {
@@ -212,6 +228,7 @@ function rest() {
   noteBox.classList.remove("shown");
   figures = NONE;
   duel = null;
+  characters = offers = [];
   soundKnown = false;
   waits = WAITS;
   noteUntil = askedAt = -Infinity;
@@ -366,7 +383,7 @@ function openMenu() {
     cap.hidden = does.hidden = words === "";
     does.textContent = words;
   };
-  const menu = figureMenu(figures, visit, drawn, note);
+  const menu = figureMenu(figures, visit, offers, named, drawn, note);
   const hints = node("p", "visit-hints");
   hints.append(cap, does, node("kbd", "visit-cap", named("East")), t("Back"));
   inner.append(node("h1", "visit-card-title", MENU), menu.box, hints);
@@ -417,7 +434,7 @@ function closeCard() {
 }
 
 function named(place: string): string {
-  if (!family || family === "keyboard") return place === "South" ? "Enter" : "Esc";
+  if (!family || family === "keyboard") return KEY_NAMES[place];
   return nameOf(family, place);
 }
 
@@ -474,7 +491,7 @@ function press(place: string) {
     if (place === "East") openCard("duel");
     else card.duel.press(place);
   } else if (card?.menu) {
-    if (place === "East") openCard("own");
+    if (place === "East") card.menu.back() || openCard("own");
     else card.menu.press(place);
   } else if (place === "Up" || place === "Down") select((card?.at ?? 0) + (place === "Up" ? -1 : 1));
   else if (place === "South") pick();
@@ -501,11 +518,13 @@ function readCard() {
   held = down;
 }
 
-const KEYS: Record<string, string> = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Enter: "South", Escape: "East" };
+const KEYS: Record<string, string> = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Enter: "South", Escape: "East", PageUp: "LB", PageDown: "RB" };
+const KEY_NAMES: Record<string, string> = { South: "Enter", East: "Esc", LB: t("Page Up"), RB: t("Page Down") };
 
 document.addEventListener("keydown", (event) => {
   // Windows' own, such as Alt with F4.
   if (event.altKey) return;
+  if (card?.menu?.types(event)) return;
   // Every other key is the game's, or the card's. None may load the page
   // again, print it or search it.
   event.preventDefault();

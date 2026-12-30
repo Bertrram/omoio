@@ -305,7 +305,7 @@ impl Parts for Real {
     }
 
     fn figures(&mut self, friend: &str, job: Job) {
-        if self.figures.is_none() && matches!(job, Job::Put { .. } | Job::Owed { .. } | Job::Again) {
+        if self.figures.is_none() && matches!(job, Job::Put { .. } | Job::Make { .. } | Job::Owed { .. } | Job::Again) {
             let sent = self.sent.clone();
             let say = move |word: &FromHost| {
                 if let (Some(peer), Ok(text)) = (sent.peer(), serde_json::to_string(word)) {
@@ -314,11 +314,15 @@ impl Parts for Real {
             };
             self.figures = visitors::start(&self.app, &self.about, friend.to_string(), Box::new(say), self.tell.clone());
         }
-        let asked = if let Job::Put { ask, trip, .. } | Job::Refuse { ask, trip, .. } = &job { Some((*ask, trip.clone())) } else { None };
+        let asked = match &job {
+            Job::Put { ask, trip, .. } | Job::Refuse { ask, trip, .. } => Some((*ask, Some(trip.clone()))),
+            Job::Make { ask, .. } => Some((*ask, None)),
+            _ => None,
+        };
         let taken = self.figures.as_ref().is_some_and(|figures| figures.send(job).is_ok());
         if let (false, Some((ask, trip))) = (taken, asked) {
             self.say(&FromHost::No { ask, why: Why::Failed });
-            if self.figures.is_none() {
+            if let Some(trip) = trip.filter(|_| self.figures.is_none()) {
                 self.say(&FromHost::Gone { trip });
             }
         }

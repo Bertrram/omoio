@@ -15,7 +15,7 @@ const SILENT = 300;
 const FAR = 64;
 
 /// The places the card listens to, by the button's bit.
-const PLACES: Record<number, string> = { 4: "Up", 5: "Right", 6: "Down", 7: "Left", 13: "East", 14: "South" };
+const PLACES: Record<number, string> = { 4: "Up", 5: "Right", 6: "Down", 7: "Left", 10: "LB", 11: "RB", 13: "East", 14: "South" };
 /// The bits of the triggers, which also have a byte each.
 const TRIGGER_BITS = [8, 9];
 

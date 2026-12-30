@@ -16,6 +16,11 @@
 //! name is a secret between the two PCs. A host is asked in a way that tells
 //! it nothing it doesn't know, and only one that says the name is believed.
 //!
+//! A new figure is made by the host's emulator, since none runs here, and is
+//! this player's own from then on: it is saved among the others before it goes
+//! anywhere. Only one no game has written to is taken, of the character that
+//! was asked for.
+//!
 //! A host may also be a changed Omoio that sends anything. However often it
 //! does, one trip adds no more than a few earlier copies, so the figure as it
 //! was sent is still among them.
@@ -25,7 +30,7 @@ use crate::core::coop::code::Fingerprint;
 use crate::core::coop::state::{Mine, ToPage};
 use crate::core::coop::words::{mark, Bytes, Bytes1024, Bytes16, Bytes32, FromFriend, FromHost, Slot, Why};
 use crate::core::figure_data::{self, SIZE};
-use crate::core::figures;
+use crate::core::figures::{self, Character, Half, Kind};
 use crate::core::files::{change_list, read_list, replace};
 use crate::core::loan::is_loan;
 use crate::core::roster;
@@ -230,6 +235,25 @@ fn send(data: &Path, path: &Path, trip: &Bytes16, pc: &Bytes16, host: &str) -> R
     Ok((number, bytes))
 }
 
+/// Writes a new figure among this player's own, under its character's name.
+/// Never over a file that is there.
+fn save_new(data: &Path, character: &Character, bytes: &[u8]) -> io::Result<PathBuf> {
+    let folder = data.join("figures");
+    std::fs::create_dir_all(&folder)?;
+    let path = folder.join(figures::free_name(&character.name, |file| folder.join(file).exists()));
+    let mut file = std::fs::File::create_new(&path)?;
+    let written = io::Write::write_all(&mut file, bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(why) = written {
+        let _ = std::fs::remove_file(&path);
+        return Err(why);
+    }
+    if let Err(why) = crate::portal_menu::note_made(data, &path, character) {
+        crate::omoio_log::line(&format!("couldn't note which character a new figure is: {why}"));
+    }
+    Ok(path)
+}
+
 /// Keeps `bytes` among the earlier copies of the figure `file`, and makes
 /// sure they are there. Gives the copy, unless the newest one was the same.
 fn keep_a_copy(data: &Path, file: &str, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
@@ -407,7 +431,10 @@ fn waits_in(data: &Path) -> Option<String> {
 pub struct Own {
     path: String,
     name: String,
+    id: u16,
+    variant: u16,
     element: Option<figures::Element>,
+    kind: Kind,
     /// Read from this player's own games.
     picture: Option<PathBuf>,
 }
@@ -435,8 +462,49 @@ pub fn own(app: &AppHandle) -> Vec<Own> {
                 picture: crate::collection::picture(&pictures, id, variant),
                 path: figure.path,
                 name: figure.name,
+                id,
+                variant,
                 element: figure.element,
+                kind: figures::kind(id),
             })
+        })
+        .collect()
+}
+
+/// A character the host's emulator can make a figure of, for the same menu.
+#[derive(serde::Serialize)]
+pub struct Offered {
+    #[serde(flatten)]
+    character: Character,
+    element: Option<figures::Element>,
+    kind: Kind,
+    half: Option<Half>,
+    /// A special edition that looks like the ordinary figure in the game.
+    same_look: bool,
+    picture: Option<PathBuf>,
+}
+
+/// The most characters taken from a host, and the longest name. All the games
+/// together have under a thousand.
+const MOST_OFFERED: usize = 4_000;
+const LONGEST_NAME: usize = 80;
+
+/// The characters in `list`, which a host sent, that this player can pick.
+pub fn offered(app: &AppHandle, list: Vec<Character>) -> Vec<Offered> {
+    let (Some(visiting), Ok(data)) = (super::visiting(app), data_dir(app)) else { return Vec::new() };
+    let library = crate::core::library::Library::load(&data.join("library.json"));
+    let (pictures, _) = crate::collection::pictures(&data, library.games());
+    let game = figures::game_from_title(&visiting.title);
+    let list = list.into_iter().take(MOST_OFFERED).filter(|one| one.name.len() <= LONGEST_NAME && !figures::file_safe(&one.name).is_empty()).collect();
+    figures::offers(list, game, visiting.console)
+        .into_iter()
+        .map(|offer| Offered {
+            picture: crate::collection::picture(&pictures, offer.character.id, offer.character.variant),
+            element: offer.element,
+            kind: offer.kind,
+            half: offer.half,
+            same_look: offer.same_look,
+            character: offer.character,
         })
         .collect()
 }
@@ -463,6 +531,8 @@ pub(super) struct Trip {
     owed: Vec<Bytes16>,
     on: Vec<Slot>,
     asks: u32,
+    /// The new one that was asked for and hasn't come yet.
+    making: Option<(u32, Character)>,
     said: Option<String>,
     /// One has been with the host.
     went: bool,
@@ -470,14 +540,13 @@ pub(super) struct Trip {
 
 impl Trip {
     pub fn new(data: PathBuf) -> Trip {
-        Trip { data, host: None, out: Vec::new(), owed: Vec::new(), on: Vec::new(), asks: 0, said: None, went: false }
+        Trip { data, host: None, out: Vec::new(), owed: Vec::new(), on: Vec::new(), asks: 0, making: None, said: None, went: false }
     }
 
     /// Sends one of this player's figures to the host.
     pub fn put(&mut self, path: &Path) -> Option<FromFriend> {
         self.said = None;
-        if let Some(coming) = self.out.iter().find(|one| one.slot.is_none()) {
-            self.said = Some(format!("{} is on its way. One at a time.", stem(&coming.path)));
+        if self.one_is_coming() {
             return None;
         }
         match self.send(path) {
@@ -489,6 +558,53 @@ impl Trip {
             }
             Err(why) => {
                 self.said = Some(why);
+                None
+            }
+        }
+    }
+
+    /// Whether one is on its way already, and says so.
+    fn one_is_coming(&mut self) -> bool {
+        let coming = self.out.iter().find(|one| one.slot.is_none()).map(|one| stem(&one.path));
+        let Some(name) = coming.or_else(|| self.making.as_ref().map(|(_, character)| character.name.clone())) else { return false };
+        self.said = Some(format!("{name} is on its way. One at a time."));
+        true
+    }
+
+    /// Asks the host for a new figure of `character`.
+    pub fn make(&mut self, character: Character) -> Option<FromFriend> {
+        self.said = None;
+        if self.one_is_coming() {
+            return None;
+        }
+        if self.host.is_none() {
+            self.said = Some("The game isn't on yet. Try again in a moment.".to_string());
+            return None;
+        }
+        self.asks += 1;
+        let word = FromFriend::Make { ask: self.asks, id: character.id, variant: character.variant };
+        self.making = Some((self.asks, character));
+        Some(word)
+    }
+
+    /// Saves the new figure among this player's own, and sends it out like any
+    /// other of them.
+    fn made(&mut self, ask: u32, figure: &Bytes1024) -> Option<FromFriend> {
+        let (_, character) = self.making.take_if(|(asked, _)| *asked == ask)?;
+        let name = &character.name;
+        let bytes = &figure.0;
+        let is_it = figure_data::number_ok(bytes)
+            && !is_loan(bytes.as_slice())
+            && figure_data::is_new(bytes)
+            && (figure_data::id(bytes), figure_data::variant(bytes)) == (character.id, character.variant);
+        if !is_it {
+            self.said = Some(format!("What came wasn't a new {name}, so it wasn't saved. Try again."));
+            return None;
+        }
+        match save_new(&self.data, &character, bytes.as_slice()) {
+            Ok(path) => self.put(&path),
+            Err(_) => {
+                self.said = Some(format!("Couldn't save {name}. Check that this PC has room."));
                 None
             }
         }
@@ -544,7 +660,8 @@ impl Trip {
             None => Some(FromFriend::Put { ask: one.ask, trip: one.trip.clone(), figure: one.sent.clone() }),
             Some(_) => one.leaving.then(|| FromFriend::Off { trip: one.trip.clone() }),
         });
-        owed.chain(again).collect()
+        let making = self.making.iter().map(|(ask, character)| FromFriend::Make { ask: *ask, id: character.id, variant: character.variant });
+        owed.chain(again).chain(making).collect()
     }
 
     /// Hears what the host says about them, and gives the answer. `host` is
@@ -563,7 +680,12 @@ impl Trip {
                 }
                 None
             }
+            FromHost::Made { ask, figure } => self.made(*ask, figure),
             FromHost::No { ask, why } => {
+                if let Some((_, character)) = self.making.take_if(|(asked, _)| *asked == *ask) {
+                    self.said = Some(no(*why, &character.name, host));
+                    return None;
+                }
                 let at = self.out.iter().position(|one| one.ask == *ask && one.slot.is_none())?;
                 let one = self.out.remove(at);
                 self.said = Some(no(*why, &stem(&one.path), host));
@@ -688,6 +810,7 @@ impl Trip {
     /// Takes them all in as they last came, at the end of the session.
     pub fn end(&mut self) {
         self.on.clear();
+        self.making = None;
         let short: Vec<String> = self.out.iter().filter(|one| one.slot.is_some()).map(|one| stem(&one.path)).collect();
         let short: Vec<&str> = short.iter().map(String::as_str).collect();
         self.said = match (&self.host, short.is_empty()) {
@@ -715,7 +838,7 @@ impl Trip {
     /// As the page shows it.
     pub fn shown(&self) -> ToPage {
         let mine = |one: &Out| Mine { path: one.path.to_string_lossy().into_owned(), slot: one.slot, leaving: one.leaving };
-        ToPage::Figures { on: self.on.clone(), mine: self.out.iter().map(mine).collect(), said: self.said.clone() }
+        ToPage::Figures { on: self.on.clone(), mine: self.out.iter().map(mine).collect(), said: self.said.clone(), making: self.making.as_ref().map(|(_, one)| [one.id, one.variant]) }
     }
 }
 

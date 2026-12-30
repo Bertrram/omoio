@@ -346,6 +346,11 @@ pub trait EmulatorBackend: Sync {
         Ok(false)
     }
 
+    /// Whether `portal_make` can make one in the emulator running as `pid`.
+    fn portal_makes(&self, _pid: u32) -> bool {
+        false
+    }
+
     /// Gets the emulator's own portal window open as the portal menu opens,
     /// before the game is hushed. An emulator that needs nothing leaves this.
     fn ready_portal(&self, _pid: u32) {}

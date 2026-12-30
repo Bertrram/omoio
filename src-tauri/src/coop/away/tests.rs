@@ -679,3 +679,67 @@ impl Line {
         }
     }
 }
+
+fn terrafin() -> Character {
+    Character { name: "Terrafin".into(), id: 6, variant: 0 }
+}
+
+#[test]
+fn a_new_figure_is_saved_and_then_goes_out_like_any_other() {
+    let (home, mut trip, _) = Home::new("new");
+    assert!(trip.make(terrafin()) == Some(FromFriend::Make { ask: 1, id: 6, variant: 0 }));
+    assert!(trip.make(terrafin()).is_none(), "one at a time");
+    assert!(trip.put(&home.path()).is_none(), "one at a time");
+    // On a new connection it is asked for again.
+    assert!(trip.meet(&pc(9), "B", KEY) == [FromFriend::Make { ask: 1, id: 6, variant: 0 }]);
+
+    let new = bytes(made(6, 0));
+    let word = trip.hear(&FromHost::Made { ask: 1, figure: new.clone() }, "B");
+    assert!(matches!(&word, Some(FromFriend::Put { ask: 2, figure, .. }) if *figure == new));
+    let path = home.0.join("figures").join("Terrafin.sky");
+    assert_eq!(std::fs::read(&path).unwrap(), new.0.as_slice());
+    let noted: BTreeMap<String, [u16; 2]> = read_list(&crate::portal_menu::made_in(&home.0)).unwrap();
+    assert_eq!(noted.get("Terrafin.sky"), Some(&[6, 0]));
+    // The answer once more is for nothing that was asked.
+    assert!(trip.hear(&FromHost::Made { ask: 1, figure: new.clone() }, "B").is_none());
+    assert!(!home.0.join("figures").join("Terrafin 2.sky").exists());
+
+    // What it earns comes home into its file.
+    trip.hear(&FromHost::Done { ask: 2, slot: 1 }, "B");
+    let Some(FromFriend::Put { trip: name, .. }) = word else { panic!("not put") };
+    let better = played(&new, 5);
+    trip.hear(&FromHost::Version { trip: name, version: 1, last: true, figure: better.clone() }, "B");
+    assert_eq!(std::fs::read(&path).unwrap(), better.0.as_slice());
+}
+
+#[test]
+fn only_the_new_figure_that_was_asked_for_is_saved() {
+    let (home, mut trip, _) = Home::new("new-wrong");
+    let new = bytes(made(6, 0));
+    let mut loan = new.clone();
+    loan.0[8..16].copy_from_slice(b"OmoioLn1");
+    let sum = figure_data::crc16(&loan.0[..0x1E]).to_le_bytes();
+    loan.0[0x1E..0x20].copy_from_slice(&sum);
+    assert!(is_loan(loan.0.as_slice()) && figure_data::number_ok(&loan.0));
+    let mut broken = new.clone();
+    broken.0[0] ^= 1;
+    for wrong in [bytes(made(7, 0)), bytes(made(6, 9)), played(&new, 5), loan, broken] {
+        let Some(FromFriend::Make { ask, .. }) = trip.make(terrafin()) else { panic!("not asked") };
+        assert!(trip.hear(&FromHost::Made { ask, figure: wrong }, "B").is_none());
+        assert!(said(&trip).contains("wasn't a new Terrafin"));
+    }
+    assert_eq!(std::fs::read_dir(home.0.join("figures")).unwrap().filter(|entry| entry.as_ref().unwrap().path().is_file()).count(), 1);
+}
+
+#[test]
+fn a_new_figure_the_host_cant_make_is_said_and_its_name_goes_nowhere() {
+    let (home, mut trip, _) = Home::new("new-no");
+    let Some(FromFriend::Make { ask, .. }) = trip.make(terrafin()) else { panic!("not asked") };
+    assert!(trip.hear(&FromHost::No { ask, why: Why::DuelOn }, "B").is_none());
+    assert_eq!(said(&trip), "A duel is on, so Terrafin stays here until it is over.");
+    let odd = Character { name: "..\\..\\Con".into(), id: 6, variant: 0 };
+    let Some(FromFriend::Make { ask, .. }) = trip.make(odd) else { panic!("not asked") };
+    trip.hear(&FromHost::Made { ask, figure: bytes(made(6, 0)) }, "B");
+    let figures = std::fs::read_dir(home.0.join("figures")).unwrap().filter(|entry| entry.as_ref().unwrap().path().is_file()).count();
+    assert_eq!(figures, 2, "it is among the others, whatever it is called");
+}
