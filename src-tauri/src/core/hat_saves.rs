@@ -1,14 +1,14 @@
 //! Which hats a player has collected, read from a Skylanders game's save.
 //! Read only: no save is ever written.
 //!
-//! Three of the six games are read. Where each keeps its hats was found on
+//! Three of the six games can be read. Where each keeps its hats was found on
 //! 30 December 2026 in the games' own start-up scripts, which lay the save
 //! out one value after another, and checked against saves of real play: Trap
 //! Team's on the PS3 and the Wii U, where hats worn by figures turn up in the
 //! save made after, and Spyro's Adventure's on the Wii, where the one hat
 //! collected was the one a figure then wore. Giants' place on the PS3 follows
 //! from the script and fits every other value in the saves, but none of those
-//! had a hat to see.
+//! had a hat to see, so what they say isn't used (`GIANTS_SEEN`).
 //!
 //! SWAP Force, SuperChargers and Imaginators number what is collected in an
 //! order that only the game's own files give, and Spyro's Adventure saves in
@@ -26,6 +26,11 @@ pub const MOST_BYTES: u64 = 1004;
 /// may still be the player's.
 const FOR_FEATS: RangeInclusive<u16> = 94..=96;
 
+/// Whether a hat collected in Giants has been seen to turn up in its save.
+/// Until it has, that game's hats aren't known: were their place wrong, every
+/// one the player has would be called missing.
+const GIANTS_SEEN: bool = false;
+
 /// What the saves of a game say of its hats, by the number a figure keeps. A
 /// hat in neither set is one they say nothing sure about.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize)]
@@ -40,10 +45,13 @@ pub fn is_slot(file: &str) -> bool {
     file.strip_prefix("E_SLOT_").or_else(|| file.strip_prefix("Save_Slot_")).is_some_and(|slot| matches!(slot, "1" | "2" | "3" | "4"))
 }
 
-/// Whether a slot that can't be read may be one never played. Trap Team on
-/// the PS3 writes whatever was in memory to those, with no mark on them.
-pub fn may_be_unused(file: &str, bytes: &[u8]) -> bool {
-    file.starts_with("E_SLOT_") && bytes.len() == 1004
+/// Whether a slot that can't be read is one never played. Trap Team on the
+/// PS3 writes whatever was in memory to those, which begins with two addresses
+/// in the console's memory. The first word of a save is far below any address,
+/// so a played one that is damaged isn't taken for one of these.
+pub fn is_unused(file: &str, bytes: &[u8]) -> bool {
+    let address = |at| (0x1000_0000..0x4000_0000).contains(&number(bytes, at, 32));
+    file.starts_with("E_SLOT_") && bytes.len() == 1004 && address(0) && address(32)
 }
 
 /// The hats collected in one slot. `None` when it isn't a whole, sound save
@@ -77,6 +85,13 @@ pub fn read(game: Game, slot: &[u8]) -> Option<BTreeSet<u16>> {
 /// be read: with one that couldn't, a hat may be in it, so none is called
 /// missing.
 pub fn together(game: Game, slots: &[BTreeSet<u16>], sure: bool) -> Option<Collected> {
+    if game == Game::Giants && !GIANTS_SEEN {
+        return None;
+    }
+    all_slots(game, slots, sure)
+}
+
+fn all_slots(game: Game, slots: &[BTreeSet<u16>], sure: bool) -> Option<Collected> {
     let last = match game {
         Game::Spyro => 45,
         Game::Giants => 93,
@@ -210,6 +225,11 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn giants_says_nothing_until_a_hat_has_been_seen_in_its_save() {
+        assert_eq!(together(Game::Giants, &[hats(&[12])], true).is_some(), GIANTS_SEEN);
+    }
+
+    #[test]
     fn the_other_games_are_not_known() {
         for game in [Game::SwapForce, Game::SuperChargers, Game::Imaginators] {
             assert_eq!(read(game, &slot(Game::TrapTeam, &[1])), None);
@@ -232,7 +252,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_hat_the_save_says_nothing_of_is_not_called_missing() {
-        let giants = together(Game::Giants, &[hats(&[])], true).unwrap();
+        let giants = all_slots(Game::Giants, &[hats(&[])], true).unwrap();
         assert!(giants.lacks.contains(&93));
         assert!([47, 94, 95, 96, 97].iter().all(|hat| !giants.lacks.contains(hat)));
         let trap_team = together(Game::TrapTeam, &[hats(&[95])], true).unwrap();
@@ -244,7 +264,18 @@ pub(crate) mod tests {
     fn only_the_slots_are_taken_for_saves() {
         assert!(is_slot("E_SLOT_1") && is_slot("Save_Slot_4"));
         assert!(["E_HEADER", "Save_Header", "Save_Slot_5", "E_SLOT_", "Save_Slot_1.bak", "SAVEGAME.DAT"].iter().all(|file| !is_slot(file)));
-        assert!(may_be_unused("E_SLOT_2", &[7; 1004]));
-        assert!(!may_be_unused("Save_Slot_2", &[7; 1004]) && !may_be_unused("E_SLOT_2", &[7; 716]));
+    }
+
+    #[test]
+    fn a_slot_is_unused_only_when_it_holds_what_was_in_memory() {
+        assert!(is_unused("E_SLOT_2", &[0x31; 1004]));
+        assert!(!is_unused("Save_Slot_2", &[0x31; 1004]) && !is_unused("E_SLOT_2", &[0x31; 716]));
+        let mut damaged = slot(Game::TrapTeam, &[11]);
+        damaged[600] ^= 1;
+        assert!(!is_unused("E_SLOT_2", &damaged), "played, and cut off while it was saved");
+        damaged[..4].copy_from_slice(&[4, 4, 4, 0]);
+        damaged[4..8].copy_from_slice(&[0x2E, 0, 2, 0]);
+        assert!(!is_unused("E_SLOT_2", &damaged), "one far into the game");
+        assert!(!is_unused("E_SLOT_2", &[0; 1004]) && !is_unused("E_SLOT_2", &[0xCD; 1004]));
     }
 }

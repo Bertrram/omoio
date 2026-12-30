@@ -2299,9 +2299,9 @@ export interface SkylanderHats {
   }[];
   /// The names of all the hats Omoio knows, by number, read or not.
   names: Record<number, string>;
-  /// A game in the library with hats to read, newer than those read. `again`
-  /// is one whose pictures were got before Omoio read the hats.
-  read_from: { title_id: string; title: string; again: boolean } | null;
+  /// The games in the library with hats to read, newer than those read, the
+  /// newest first. The next is for when that one can't be read.
+  read_from: { title_id: string; title: string }[];
 }
 
 export function skylanderHats(): Promise<SkylanderHats> {
@@ -2437,6 +2437,12 @@ export type GotPictures = { pictures: number } | { copy: { need: number; free: n
 /// `copy`, the user has agreed to a temporary copy being made first.
 export function getFigurePictures(titleId: string, copy = false): Promise<GotPictures> {
   return invoke("get_figure_pictures", { titleId, copy });
+}
+
+/// Whether Omoio may do that without being asked: not beside a game, an open
+/// emulator or an install.
+export function mayReadByItself(): Promise<boolean> {
+  return invoke("may_read_by_itself");
 }
 
 export function stopFigurePictures(): Promise<void> {

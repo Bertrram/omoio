@@ -27,7 +27,6 @@ import {
   setModeOn,
   setStartInBigPicture,
   startModes,
-  stopFigurePictures,
   stopGame,
   useOpenGl,
   CONSOLE_SHORT,
@@ -44,7 +43,7 @@ import {
 } from "../api";
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
-import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures } from "../components/figureRead";
+import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures, stopFigures } from "../components/figureRead";
 import { firmwareIs, firmwareSays, followFirmware, getFirmware, getFirmwareSays, stopLooking } from "../components/firmware";
 import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
@@ -1637,7 +1636,7 @@ function gamePage(titleId: string, section: Section): Screen {
       if (game.figures_note) notes.append(h("p", "bp-page-note", said(game.figures_note)));
       if (game.toy_menu && game.figure_pictures && playable(game)) {
         const button = navButton("bp-btn gone", "game:pictures", () =>
-          void (figureRead(titleId).running ? stopFigurePictures() : readPictures(game))
+          void (figureRead(titleId).running ? stopFigures(titleId) : readPictures(game))
         );
         button.dataset.game = titleId;
         extras.append(button);

@@ -386,6 +386,7 @@ pub fn run() {
             commands::skylander_upgrades,
             commands::skylander_hats,
             commands::collected_hats,
+            commands::may_read_by_itself,
             runs::game_modes,
             runs::set_mode_on,
             runs::start_modes,

@@ -4,8 +4,7 @@
 //! does (core/figure_data.rs). The numbers come from the player's own copy of
 //! a game, read by omoio-portraits beside the figures' pictures into
 //! `hats.json`, with a picture of each hat in the folder `hats` (its README,
-//! "Hats"). None of it is in Omoio: without them a hat has its name alone and
-//! Omoio's own drawing. The names are core/hats.rs's, since Trap Team calls a
+//! "Hats"). None of it is in Omoio: without them a hat has its name alone. The names are core/hats.rs's, since Trap Team calls a
 //! few of the older hats something else.
 
 use crate::core::console::Console;
@@ -26,11 +25,12 @@ const VERSION: u32 = 1;
 const PICTURES: &str = "hats";
 
 /// The games whose hats the reader knows (its README, "Hats").
-const KNOWN: [(Console, Game); 4] = [
+const KNOWN: [(Console, Game); 5] = [
     (Console::Wii, Game::Spyro),
     (Console::Ps3, Game::Giants),
     (Console::Ps3, Game::TrapTeam),
     (Console::WiiU, Game::TrapTeam),
+    (Console::WiiU, Game::Imaginators),
 ];
 
 /// Trap Team's 242 hats are 20 KB. What is far past anything a game holds
@@ -120,8 +120,9 @@ pub struct Overview {
     hats: Vec<Listed>,
     /// The names of all Omoio knows, for one collected and not read.
     names: BTreeMap<u16, &'static str>,
-    /// A game in the library to read hats from, newer than those read.
-    read_from: Option<Source>,
+    /// The games in the library to read hats from, newer than those read. The
+    /// newest first, and the next in case that one can't be read.
+    read_from: Vec<Source>,
 }
 
 fn bonuses(read: &[ReadBonus]) -> Option<Bonuses> {
@@ -302,7 +303,7 @@ pub fn overview(data: &Path, can_read: bool) -> Overview {
     let had = hats.newest(|one| !one.pictures.is_empty()).min(hats.newest(|one| one.hats.values().any(|hat| hat.bonuses.is_some())));
     let wanted = |game: &library::Game| known(game).filter(|&which| had.is_none_or(|had| which > had));
     let has = |folder: &Path| read(folder).is_some() && folder.join(PICTURES).is_dir();
-    let read_from = can_read.then(|| upgrades::source(data, &library, None, wanted, has)).flatten();
+    let read_from = if can_read { upgrades::sources(data, &library, None, wanted, has) } else { Vec::new() };
     Overview { hats: hats.listed(), names: hats::all().collect(), read_from }
 }
 
@@ -461,6 +462,21 @@ mod tests {
     }
 
     #[test]
+    fn imaginators_comes_before_every_other_game() {
+        let data = Data::new("imaginators");
+        let game = |id: &str, title: &str| format!(r#"{{"console":"wiiu","title_id":"{id}","title":"{title}","version":null,"update_version":null,"path":"x","size_bytes":1}}"#);
+        data.write("library.json", &format!(r#"{{"games":[{},{}]}}"#, game("WUD1", "Skylanders - Trap Team"), game("WUD2", "Skylanders Imaginators")));
+        let from = || overview(&data.0, true).read_from.iter().map(|from| serde_json::to_value(from).unwrap()["title_id"].clone()).collect::<Vec<_>>();
+        assert_eq!(from(), ["WUD2", "WUD1"]);
+        for id in ["WUD1", "WUD2"] {
+            data.write(&format!("figure-pictures/{id}/hats.json"), &file(&hat(12, "A", &[("armor", 1)])));
+            data.draw(id, &["12.png"]);
+            assert_eq!(from(), if id == "WUD1" { vec!["WUD2"] } else { vec![] }, "Trap Team's are taken over by it");
+        }
+        assert!(data.hats().picture(12).unwrap().to_string_lossy().contains("WUD2"));
+    }
+
+    #[test]
     fn a_damaged_file_or_hat_is_left_out() {
         let data = Data::new("damaged");
         let count = |text: &str| {
@@ -484,7 +500,9 @@ mod tests {
     #[test]
     fn pictures_from_before_ask_to_be_read_again_once() {
         let data = Data::new("again");
-        let from = |can_read| overview(&data.0, can_read).read_from.map(|from| serde_json::to_value(from).unwrap());
+        let from = |can_read| overview(&data.0, can_read).read_from.first().map(|from| serde_json::to_value(from).unwrap());
+        let all = overview(&data.0, true).read_from.iter().map(|from| serde_json::to_value(from).unwrap()["title_id"].clone()).collect::<Vec<_>>();
+        assert_eq!(all, ["BLES02055", "WUD1", "BLES01689"], "the next one, should that not be read");
         assert_eq!(from(false), None, "with a reader that has none to give");
         assert_eq!(from(true).unwrap()["title_id"], "BLES02055", "the newest, and the PS3's needs no copy");
         assert_eq!(from(true).unwrap()["again"], false);

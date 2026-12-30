@@ -65,7 +65,7 @@ impl Slots {
                 let bytes = bytes_of(&file.path()).unwrap_or_default();
                 match hat_saves::read(game, &bytes) {
                     Some(hats) => self.read.push(hats),
-                    None => self.unread |= !hat_saves::may_be_unused(name, &bytes),
+                    None => self.unread |= !hat_saves::is_unused(name, &bytes),
                 }
             }
         }
@@ -125,7 +125,7 @@ mod tests {
         saves.write("E_HEADER", &[1; 380]);
         saves.write("E_SLOT_1", &slot(Game::TrapTeam, &[11]));
         saves.write("E_SLOT_2", &slot(Game::TrapTeam, &[97]));
-        saves.write("E_SLOT_3", &[0xCD; 1004]);
+        saves.write("E_SLOT_3", &[0x3A; 1004]);
         let told = saves.told(Game::TrapTeam).unwrap();
         assert_eq!(told.has.into_iter().collect::<Vec<_>>(), [12, 97]);
         assert!(told.lacks.contains(&1));
@@ -143,6 +143,17 @@ mod tests {
         }
         saves.write("Save_Slot_1", &[0; 1004]);
         assert_eq!(saves.told(Game::TrapTeam), None);
+    }
+
+    #[test]
+    fn a_damaged_slot_on_the_ps3_is_not_taken_for_an_unused_one() {
+        let saves = Saves::new("damaged");
+        saves.write("E_SLOT_1", &slot(Game::TrapTeam, &[11]));
+        let mut damaged = slot(Game::TrapTeam, &[97]);
+        damaged[600] ^= 1;
+        saves.write("E_SLOT_2", &damaged);
+        let told = saves.told(Game::TrapTeam).unwrap();
+        assert!(told.has.contains(&12) && told.lacks.is_empty());
     }
 
     #[test]

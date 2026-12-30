@@ -17,16 +17,18 @@ import {
   type Villain,
 } from "../api";
 import { HAT_ICON, HAT_SORTS, hatDetails, hatRows, hatsNote, hatTile, sortHats, type HatRow, type HatsFound, type HatSort } from "../components/hats";
-import { figureRead, followRead } from "../components/figureRead";
+import { onceRead } from "../components/figureRead";
+import { hatsRead, noHatPictures, readHatsByItself } from "../components/hatsRead";
 import { icon } from "../components/icons";
 import { keepFocus, place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
 import { upgradePath } from "../components/upgradePath";
-import { openUpgrades, picturesOffer } from "../components/upgrades";
+import { openUpgrades } from "../components/upgrades";
 import { image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "../menu/elements";
 import { KIND_MARKS } from "../menu/kinds";
 import { playTimeText, whenText } from "../playTime";
 import { dayOf, SKYLANDER_GAMES as GAMES, SKYLANDER_SORTS, skylanderFacts, skylanderNote, type SkylanderFact, type SkylanderSort } from "../skylanders";
+import { store } from "../state";
 import { emptyState } from "./view";
 import { capital, locale, parts, plural, t } from "../language";
 
@@ -76,7 +78,7 @@ const ALSO: [Exclude<FigureKind, "character"> | "villain", string, string][] = [
 
 let collection: SkylandersCollection | null = null;
 let entries: Entry[] = [];
-const NO_HATS: SkylanderHats = { hats: [], names: {}, read_from: null };
+const NO_HATS: SkylanderHats = { hats: [], names: {}, read_from: [] };
 let hats: HatsFound = { hats: NO_HATS, collected: [] };
 /// The figures could not be read at all, which is not the same as none.
 let unread = false;
@@ -472,24 +474,7 @@ function rowsOf(of: SkylandersGame | ""): HatRow[] {
 
 /// How many of the hats the player has, or null while no save says.
 function hatsHad(rows: HatRow[]): number | null {
-  return rows.some(({ saves }) => saves.length > 0) ? rows.filter(({ have }) => have === "yes").length : null;
-}
-
-const followed = new Set<string>();
-
-/// Reads the hats anew once this game's pictures have been read. Followed
-/// from the page itself: the offer is drawn anew, and taken away by another
-/// element or a search, while a read goes on.
-function followHats(titleId: string): void {
-  if (followed.has(titleId)) return;
-  followed.add(titleId);
-  let was = figureRead(titleId).got;
-  followRead(root, () => {
-    const { got } = figureRead(titleId);
-    const ended = got !== null && was === null;
-    was = got;
-    if (ended) void arrived();
-  });
+  return rows.some(({ saves }) => saves.some(({ has }) => has !== null)) ? rows.filter(({ have }) => have === "yes").length : null;
 }
 
 function drawHats(top: boolean): void {
@@ -520,23 +505,25 @@ function drawHats(top: boolean): void {
     );
   }
   const parts: HTMLElement[] = [head];
-  const source = hats.hats.read_from;
-  if (source && !words) {
-    const { title } = source;
-    const why = source.again ? t("Get the pictures from {title} again to see its hats here.", { title }) : t("Get the pictures from {title} to see its hats here.", { title });
-    followHats(source.title_id);
-    parts.push(picturesOffer(source, why, () => {}));
+  const { read_from: sources, hats: read } = hats.hats;
+  const none = !read.some(({ picture }) => picture);
+  if (!words) {
+    if (sources.length > 0) parts.push(hatsRead(sources, none));
+    else if (none) parts.push(noHatPictures());
   }
   const note = hatsNote(hats, game);
-  if (note && all.length > 0 && !words) parts.push(node("p", "hats-note", note));
+  if (note && all.length > 0) parts.push(node("p", "hats-note", note));
+  const pictured = all.some(({ picture }) => picture);
   if (shown.length > 0) {
-    const grid = node("div", "figs hats");
-    grid.append(...shown.map((row) => hatTile(row, hatSort, hatKey(row) === open, () => show(hatKey(row) === open ? null : rowsOf("").find(({ id }) => id === row.id)!))));
+    const grid = node("div", pictured ? "figs hats" : "hats hat-lines");
+    grid.append(...shown.map((row) => hatTile(row, hatSort, hatKey(row) === open, pictured, () => show(hatKey(row) === open ? null : rowsOf("").find(({ id }) => id === row.id)!))));
     roving(grid)(grid.querySelector<HTMLElement>('[aria-pressed="true"]') ?? (grid.firstElementChild as HTMLElement));
     parts.push(grid);
   } else if (words) parts.push(emptyState(t("No hats match \"{query}\"", { query }), t("Try a hat's name or a Skylander's.")));
-  else if (all.length > 0 && kept === "saved") parts.push(emptyState(t("No hats collected yet"), t("Get one in the game. It shows here once the game has saved.")));
-  else if (all.length > 0 && had === null) parts.push(emptyState(t("Omoio can't tell which hats you're missing"), t("Omoio reads it from your saves in Trap Team, Giants on PS3 and Spyro's Adventure on Wii.")));
+  else if (all.length > 0 && all.some(({ have }) => have === "unknown")) {
+    const title = kept === "saved" ? t("Omoio can't tell which hats you've collected") : t("Omoio can't tell which hats you're missing");
+    parts.push(emptyState(title, t("Omoio reads it from your saves in Trap Team, and in Spyro's Adventure on Wii.")));
+  } else if (all.length > 0 && kept === "saved") parts.push(emptyState(t("No hats collected yet"), t("Get one in the game. It shows here once the game has saved.")));
   else if (all.length > 0) parts.push(emptyState(t("No hat is missing"), t("There is nothing here you don't have.")));
   keepFocus(stage, () => stage.replaceChildren(...parts));
   stage.scrollTop = top ? 0 : at;
@@ -546,7 +533,7 @@ function drawRail(): void {
   const here = entries.filter(inGame);
   const listed = rowsOf(game);
   const had = hatsHad(listed);
-  const anyHats = listed.length > 0 || hats.hats.read_from !== null;
+  const anyHats = listed.length > 0 || hats.hats.read_from.length > 0;
   // A villain in two traps is one villain caught.
   const count = (of: Section): [string, number] => {
     const all = here.filter((entry) => entry.section.includes(of));
@@ -706,6 +693,7 @@ async function readHats(ask: number): Promise<void> {
   const [read, collected] = await Promise.all([skylanderHats().catch(() => NO_HATS), collectedHats().catch((): CollectedHats[] => [])]);
   if (ask !== asked) return;
   hats = { hats: read, collected };
+  void readHatsByItself(() => hats.hats.read_from);
   // The figures come with them, once they are read.
   if (!collection) return;
   const at = section;
@@ -731,5 +719,8 @@ head.append(
   keptSpot
 );
 drawKept();
+onceRead(() => {
+  if (store.get().view === "skylanders") void arrived();
+});
 
 export const skylandersPlace = root;

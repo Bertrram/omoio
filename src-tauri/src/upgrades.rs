@@ -237,10 +237,10 @@ pub(crate) fn last_game(data: &Path, figure: &Path) -> Option<String> {
     sessions.into_iter().find(ran).map(|session| session.title_id)
 }
 
-/// The game in the library to read what is missing from: one `wanted` takes,
-/// and says which it is, whose folder of pictures hasn't got it yet, as `has` tells. The one
-/// last played first, then the newest.
-pub(crate) fn source(data: &Path, library: &Library, last: Option<&str>, wanted: impl Fn(&library::Game) -> Option<Game>, has: impl Fn(&Path) -> bool) -> Option<Source> {
+/// The games in the library to read what is missing from: those `wanted`
+/// takes, and says which they are, whose folder of pictures hasn't got it yet,
+/// as `has` tells. The one last played first, then the newest.
+pub(crate) fn sources(data: &Path, library: &Library, last: Option<&str>, wanted: impl Fn(&library::Game) -> Option<Game>, has: impl Fn(&Path) -> bool) -> Vec<Source> {
     let source = |game: &library::Game| {
         let which = wanted(game)?;
         let folder = is_plain_id(&game.title_id).then(|| data.join("figure-pictures").join(&game.title_id))?;
@@ -258,7 +258,9 @@ pub(crate) fn source(data: &Path, library: &Library, last: Option<&str>, wanted:
             ((last == Some(&*game.title_id), which, game.console == Console::Ps3), own)
         })
     };
-    library.games().iter().filter_map(source).max_by_key(|(rank, _)| *rank).map(|(_, own)| own)
+    let mut found: Vec<_> = library.games().iter().filter_map(source).collect();
+    found.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+    found.into_iter().map(|(_, own)| own).collect()
 }
 
 /// The upgrades of a saved Skylander, by its file's name without the
@@ -299,8 +301,8 @@ pub fn of(data: &Path, name: &str, can_read: bool) -> Option<SkylanderUpgrades> 
     }
 
     let read_from = can_read
-        .then(|| source(data, &library, last.as_deref(), |game| known(game).filter(|&which| figures::reads(which, id, variant)), |folder| read(folder).is_some()))
-        .flatten();
+        .then(|| sources(data, &library, last.as_deref(), |game| known(game).filter(|&which| figures::reads(which, id, variant)), |folder| read(folder).is_some()))
+        .and_then(|found| found.into_iter().next());
     Some(SkylanderUpgrades { paths: Vec::new(), upgrades: Vec::new(), read_from })
 }
 

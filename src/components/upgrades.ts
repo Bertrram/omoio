@@ -2,7 +2,6 @@ import "../styles/upgrades.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   skylanderUpgrades,
-  stopFigurePictures,
   type SkylanderUpgrade,
   type SkylanderUpgrades,
   type UsedSkylander,
@@ -11,7 +10,7 @@ import { nearest } from "../bigpicture/focus";
 import { image, node } from "../menu/dom";
 import { playTimeText } from "../playTime";
 import { skylanderElement, skylanderPicture } from "../skylanders";
-import { copyOffered, figureRead, followRead, gigabytes, readFigures } from "./figureRead";
+import { copyOffered, figureRead, followRead, gigabytes, readFigures, stopFigures } from "./figureRead";
 import { icon } from "./icons";
 import { locale, said, t } from "../language";
 
@@ -156,7 +155,7 @@ export function picturesOffer({ title_id: id, again: older }: NonNullable<Skylan
           ? said(read.said)
           : why;
   });
-  button.onclick = () => void (figureRead(id).running ? stopFigurePictures() : readFigures(id));
+  button.onclick = () => void (figureRead(id).running ? stopFigures(id) : readFigures(id));
   return line;
 }
 
