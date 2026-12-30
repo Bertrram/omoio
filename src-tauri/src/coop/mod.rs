@@ -25,6 +25,7 @@ pub mod heard;
 mod host;
 mod lender;
 pub mod meeting;
+mod own_pads;
 pub mod path;
 pub mod peer;
 pub mod relay;
@@ -331,6 +332,15 @@ struct Sitting {
     way: Way,
     pad: Arc<FriendPad>,
     turns: Arc<Mutex<Turns>>,
+    /// The pad the host pressed as the two tried theirs, by its device, which
+    /// they play on whoever's it is in the layout.
+    in_hand: Arc<Mutex<Option<String>>>,
+}
+
+impl Sitting {
+    fn new(way: Way) -> Sitting {
+        Sitting { way, pad: Arc::default(), turns: Arc::default(), in_hand: Arc::default() }
+    }
 }
 
 struct Seated {
@@ -598,7 +608,7 @@ fn sit_down(app: &AppHandle, title_id: &str, way_in: WayIn) -> Result<(Sitting, 
     let (Some(pid), Some(window)) = (session.pid(), session.window()) else {
         return Err("The game's window isn't there yet. Try again in a moment.".into());
     };
-    let place = Sitting { way: Way::Two, pad: Arc::default(), turns: Arc::default() };
+    let place = Sitting::new(Way::Two);
     let game = Now::On { window, pid, phase: Phase::Playing };
     hold(&app.state::<Coop>().on).seat =
         Some(Seated { game, waits_on: Some(way_in), ..Seated::new(title_id, place.clone()) });
@@ -666,7 +676,7 @@ fn invite(app: &AppHandle, title_id: &str, way: Way, place: Place, kind: Kind) -
         let way_in = free_place(app, backend, &game, way).ok_or("The game has to start again before a friend can join.")?;
         kept = Some(sit_down(app, title_id, way_in)?);
     }
-    let (sitting, game) = kept.unwrap_or_else(|| (Sitting { way, pad: Arc::default(), turns: Arc::default() }, Now::NotOn));
+    let (sitting, game) = kept.unwrap_or_else(|| (Sitting::new(way), Now::NotOn));
     let coop = app.state::<Coop>();
     let number = coop.count.fetch_add(1, Ordering::Relaxed) + 1;
     let mut on = hold(&coop.on);
@@ -722,7 +732,7 @@ pub fn starting(app: &AppHandle, game: &Game) -> Result<(), String> {
         let mut on = hold(&coop.on);
         let next = on.next.take().filter(|(title_id, _, asked)| *title_id == game.title_id && asked.elapsed() < STARTS_AGAIN);
         if let Some((_, way, _)) = next {
-            on.seat = Some(Seated::new(&game.title_id, Sitting { way, pad: Arc::default(), turns: Arc::default() }));
+            on.seat = Some(Seated::new(&game.title_id, Sitting::new(way)));
             on.game(Now::Starting);
             drop(on);
             strip::open(app);
@@ -782,6 +792,17 @@ pub fn seating(app: &AppHandle) -> Option<Seating> {
     let on = hold(&coop.on);
     let place = &on.seat.as_ref()?.place;
     Some(Seating { way: place.way, friend: place.pad.clone(), turns: place.turns.clone() })
+}
+
+/// The pad the host pressed as they and the friend tried theirs for this game,
+/// by its device.
+pub fn hosts_pad(app: &AppHandle, title_id: &str) -> Option<String> {
+    let coop = app.state::<Coop>();
+    let on = hold(&coop.on);
+    let seated = on.seat.as_ref().filter(|seat| seat.title_id == title_id).map(|seat| &seat.place);
+    let place = seated.or(on.host.as_ref().filter(|host| host.title_id == title_id).map(|host| &host.place))?;
+    let in_hand = hold(&place.in_hand).clone();
+    in_hand
 }
 
 /// The host pressed the menu button in the game. In `Way::Turns` one press
@@ -865,7 +886,7 @@ pub fn phase(app: &AppHandle, phase: Phase) {
     let Some(seat) = on.seat.as_mut() else { return };
     if let (true, Now::On { pid, .. }) = (let_in, seat.game) {
         if let Some(way_in) = seat.waits_on.take() {
-            let Sitting { way, pad, turns } = seat.place.clone();
+            let Sitting { way, pad, turns, .. } = seat.place.clone();
             put_in_now(app, seat.title_id.clone(), Seating { way, friend: pad, turns }, way_in, pid);
         }
     }
@@ -989,7 +1010,7 @@ mod tests {
 
     #[test]
     fn a_pad_that_never_went_in_is_said_until_the_game_starts_again() {
-        let mut seat = Seated::new("BLES01234", Sitting { way: Way::Two, pad: Arc::default(), turns: Arc::default() });
+        let mut seat = Seated::new("BLES01234", Sitting::new(Way::Two));
         assert!(seat.takes(Way::Two) && !seat.takes(Way::Turns) && seat.out().is_none());
         seat.never_in = true;
         assert!(!seat.takes(Way::Two), "the next friend needs the game to start again");

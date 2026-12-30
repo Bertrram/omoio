@@ -154,8 +154,9 @@ pub(super) trait Parts: Send {
     /// Starts the picture and sound, in place of any before. What came of it
     /// is told (`Told::Sending`).
     fn capture(&mut self, window: isize, pid: u32);
-    /// Whether anything is held on this PC's own pads.
-    fn pad_held(&self) -> bool;
+    /// Whether anything is held on the pad the host will play on, while the
+    /// two try theirs. A press on another of theirs makes it that one.
+    fn pad_held(&mut self) -> bool;
     fn show(&mut self, state: &CoopState);
     /// Lets go of the friend's connection, the picture and sound and what
     /// looks after their figures, and keeps only the way to them. The next

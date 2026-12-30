@@ -5,6 +5,7 @@ use super::{About, Game, Host, Parts, Told};
 use crate::coop::capture::{picture, View};
 use crate::coop::encode::Encoded;
 use crate::coop::meeting::{self, Press};
+use crate::coop::own_pads::{buttons, OwnPads};
 use crate::coop::path::{Heard, Path};
 use crate::coop::peer::{Keys, Out, Peer, Said};
 use crate::coop::sound::sound;
@@ -17,8 +18,10 @@ use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, Problem};
 use crate::core::coop::stopped::HostStopped;
+use crate::core::coop::turns::Way;
 use crate::core::coop::words::{FromHost, Why};
 use crate::core::coop::Side;
+use crate::core::pad_layout::Player;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -63,6 +66,8 @@ pub(in crate::coop) fn start(
         setting: Arc::new(Mutex::new(Rate::new(place).setting())),
         capture: Arc::default(),
         pad: sitting.pad.clone(),
+        in_hand: sitting.in_hand.clone(),
+        tried: OwnPads::default(),
         short: kind == Kind::Short,
         about: about.clone(),
         figures: None,
@@ -225,6 +230,9 @@ struct Real {
     setting: Arc<Mutex<Setting>>,
     capture: Arc<Mutex<Capture>>,
     pad: Arc<FriendPad>,
+    in_hand: Arc<Mutex<Option<String>>>,
+    /// The host's pads while the two try theirs.
+    tried: OwnPads,
     short: bool,
     about: About,
     /// What looks after what the friend brings and says what is on the portal,
@@ -376,8 +384,17 @@ impl Parts for Real {
         });
     }
 
-    fn pad_held(&self) -> bool {
-        !crate::pads::held_anywhere().is_empty()
+    fn pad_held(&mut self) -> bool {
+        let (app, about) = (&self.app, &self.about);
+        // One that is passed goes through Omoio, which can't read them all.
+        let may = |player: &Player| about.way == Way::Two || crate::pads::can_pass(player);
+        self.tried.look(|| crate::controllers::by_the_layout(app, &about.title_id), may);
+        let Some(player) = self.tried.in_hand().filter(|player| buttons(player) != 0) else { return false };
+        let before = hold(&self.in_hand).replace(player.pad.device.clone());
+        if before.as_ref() != Some(&player.pad.device) {
+            crate::omoio_log::line(&format!("with a friend, the host has {} ({})", player.pad.name, player.pad.device));
+        }
+        true
     }
 
     fn show(&mut self, state: &CoopState) {

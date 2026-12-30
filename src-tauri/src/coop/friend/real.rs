@@ -4,6 +4,7 @@
 use super::{Friend, Linked, Parts, Told};
 use crate::controllers;
 use crate::coop::meeting::{self, Press};
+use crate::coop::own_pads::{who_is_here, LOOK_UP_EVERY};
 use crate::coop::path::{Heard, Path};
 use crate::backends::rpcs3::overlay;
 use crate::coop::{hold, publish, relay, tries_a_pad, visit_in_front, Coop, Opened, Running, Visiting, NO_ADDRESS, VISIT};
@@ -291,9 +292,6 @@ const PRESSED_FOR: Duration = Duration::from_millis(150);
 const PAD_EVERY: Duration = Duration::from_millis(8);
 const SAY_EVERY: Duration = Duration::from_millis(50);
 
-/// How often it is looked up which pad that is.
-const LOOK_UP_EVERY: Duration = Duration::from_secs(1);
-
 impl Page {
     pub fn new(app: &AppHandle, page: Channel<ToPage>) -> Page {
         let pressed = Arc::<Mutex<Option<Instant>>>::default();
@@ -348,18 +346,10 @@ impl Hands {
     }
 }
 
-/// Player 1 as a game of this player's own would start, when that player is
-/// here, and every other pad here and the keyboard, each in its player's
-/// layout (`InHand`).
+/// Player 1 as a game of this player's own would start, and every other pad
+/// here and the keyboard.
 fn players(app: &AppHandle) -> (Option<Player>, Vec<Player>) {
-    let connected = crate::pads::connected();
-    let players = controllers::about_to_play(app, "");
-    let here = |pad: &Pad| pad.is_keyboard() || connected.iter().any(|other| other.device == pad.device);
-    let own = players.first().filter(|player| here(&player.pad)).cloned();
-    let is_own = |pad: &Pad| own.as_ref().is_some_and(|own| own.pad.device == pad.device);
-    let laid_out = |pad: Pad| players.iter().find(|player| player.pad.device == pad.device).cloned().unwrap_or_else(|| Player::on(pad));
-    let others = crate::pads::to_press().into_iter().chain([Pad::keyboard()]).filter(|pad| !is_own(pad)).map(laid_out).collect();
-    (own, others)
+    who_is_here(&controllers::about_to_play(app, ""), Some(Pad::keyboard()))
 }
 
 /// What is held on this player's pad or keyboard, for `InHand`. The mouse is

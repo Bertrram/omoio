@@ -71,7 +71,7 @@ impl Parts for Fake {
     fn capture(&mut self, window: isize, pid: u32) {
         self.did(format!("capture {window} of {pid}"));
     }
-    fn pad_held(&self) -> bool {
+    fn pad_held(&mut self) -> bool {
         self.0.lock().unwrap().held
     }
     fn show(&mut self, state: &CoopState) {
