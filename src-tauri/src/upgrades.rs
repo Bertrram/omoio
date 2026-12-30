@@ -245,11 +245,15 @@ pub(crate) fn source(data: &Path, library: &Library, last: Option<&str>, wants: 
     let source = |game: &library::Game| {
         let which = known(game).filter(|&which| wants(which))?;
         let folder = is_plain_id(&game.title_id).then(|| data.join("figure-pictures").join(&game.title_id))?;
-        // A PS3 disc image that needs its key gives no pictures either.
+        if has(&folder) {
+            return None;
+        }
+        // A PS3 disc image that needs its key gives no pictures either. Looked
+        // at last, since its drive may have to wake first.
         let locked = game.console == Console::Ps3
             && crate::import::is_image(&game.path)
             && crate::backends::rpcs3::image_encrypted(&game.path);
-        (!has(&folder) && !locked).then(|| {
+        (!locked).then(|| {
             let own = Source { title_id: game.title_id.clone(), title: which.name(), again: folder.is_dir() };
             // Of two of the same game, the one that needs no copy first.
             ((last == Some(&*game.title_id), which, game.console == Console::Ps3), own)

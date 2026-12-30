@@ -15,6 +15,7 @@ import {
   type Villain,
 } from "../api";
 import { HAT_ICON, HAT_SORTS, hatRows, hatsFrom, hatTable, sortHats, type HatRow, type HatSort } from "../components/hats";
+import { figureRead, followRead } from "../components/figureRead";
 import { icon } from "../components/icons";
 import { keepFocus, place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
 import { upgradePath } from "../components/upgradePath";
@@ -286,6 +287,12 @@ function questRows({ quest, trap }: Villain): [string, string][] {
   ];
 }
 
+/// The one of a figure's files the drawer shows.
+function shownFile({ figure, used }: Entry): CollectedFigure["saved"][number] | undefined {
+  const saved = figure?.saved ?? [];
+  return saved.find(({ name }) => name === file) ?? saved.find(({ name }) => name === used[0]?.name) ?? saved[0];
+}
+
 /// Everything about one: its picture large, how far it has come, its files
 /// and the games that take it.
 function details(entry: Entry): HTMLElement[] {
@@ -317,7 +324,7 @@ function details(entry: Entry): HTMLElement[] {
   }
 
   const { saved, games, nintendo_only: nintendo } = figure!;
-  const chosen = saved.find(({ name }) => name === file) ?? saved.find(({ name }) => name === entry.used[0]?.name) ?? saved[0];
+  const chosen = shownFile(entry);
   const used = entry.used.find(({ name }) => name === chosen?.name);
   if (used) {
     const stats = node("div", "fig-stats");
@@ -391,10 +398,26 @@ function fillDrawer(entry: Entry): void {
   drawer.setAttribute("aria-label", entry.name);
   keepFocus(drawer, () => drawer.replaceChildren(...details(entry)));
   drawer.scrollTop = at;
+  markWearer();
 }
 
-function show(entry: Entry | null): void {
-  if (entry?.key !== open) file = null;
+/// The file in the drawer. Two of one figure's can wear a hat each.
+function openFile(): string | undefined {
+  const entry = entries.find((each) => each.key === open);
+  return entry && shownFile(entry)?.name;
+}
+
+function markWearer(): void {
+  const shown = openFile();
+  for (const each of stage.querySelectorAll<HTMLElement>(".hat-who")) {
+    each.setAttribute("aria-pressed", String(each.dataset.file === shown));
+  }
+}
+
+/// `of` is which of its files, or else the most played.
+function show(entry: Entry | null, of: string | null = null): void {
+  const last = openFile();
+  if (of !== null || entry?.key !== open) file = of;
   const was = open;
   open = entry?.key ?? null;
   // Its button is about to go with the drawer. Past the drawer's last one the
@@ -410,23 +433,45 @@ function show(entry: Entry | null): void {
   for (const each of stage.querySelectorAll<HTMLElement>(".fig")) {
     each.setAttribute("aria-pressed", String(each.dataset.key === open));
   }
-  for (const each of stage.querySelectorAll<HTMLElement>(".hat-who")) {
-    each.setAttribute("aria-pressed", String(entry?.used.some(({ name }) => name === each.dataset.file) ?? false));
-  }
+  markWearer();
   // The tiles are laid out anew beside the drawer, which can take the one
   // picked, or the one just closed, off the screen.
   const key = entry?.key ?? was;
   const files = entries.find((each) => each.key === key)?.used.map(({ name }) => name) ?? [];
+  const wearers = [...stage.querySelectorAll<HTMLElement>(".hat-who")];
+  const shown = entry ? openFile() : last;
   const tile =
     stage.querySelector<HTMLElement>(`.fig[data-key="${CSS.escape(key ?? "")}"]`) ??
-    [...stage.querySelectorAll<HTMLElement>(".hat-who")].find((each) => files.includes(each.dataset.file!));
+    wearers.find((each) => each.dataset.file === shown) ??
+    wearers.find((each) => files.includes(each.dataset.file!));
   tile?.scrollIntoView({ block: "nearest" });
-  if (had) (entry ? drawer.querySelector<HTMLElement>(".d-close") : (tile ?? stage.querySelector<HTMLElement>('.fig[tabindex="0"]')))?.focus();
+  if (!had) return;
+  // It may have no place here: a figure with no hat among the hats, or one a
+  // filter took away.
+  const near = () => tile ?? stage.querySelector<HTMLElement>('.fig[tabindex="0"]') ?? wearers[0] ?? stage.querySelector("select") ?? list.querySelector<HTMLElement>("[aria-current]");
+  (entry ? drawer.querySelector<HTMLElement>(".d-close") : near())?.focus();
 }
 
 /// The hats to list, for the chosen game.
 function hatsHere(): HatRow[] {
   return hatRows(hats, entries.flatMap((entry) => entry.used), game);
+}
+
+const followed = new Set<string>();
+
+/// Reads the hats anew once this game's pictures have been read. Followed
+/// from the page itself: the offer is drawn anew, and taken away by another
+/// element or a search, while a read goes on.
+function followHats(titleId: string): void {
+  if (followed.has(titleId)) return;
+  followed.add(titleId);
+  let was = figureRead(titleId).got;
+  followRead(root, () => {
+    const { got } = figureRead(titleId);
+    const ended = got !== null && was === null;
+    was = got;
+    if (ended) void arrived();
+  });
 }
 
 function drawHats(top: boolean): void {
@@ -461,7 +506,8 @@ function drawHats(top: boolean): void {
       : source.again
         ? t("Get the pictures from {title} again to see what each hat adds.", { title })
         : t("Get the pictures from {title} to see what each hat adds.", { title });
-    parts.push(picturesOffer(source, why, () => void arrived()));
+    followHats(source.title_id);
+    parts.push(picturesOffer(source, why, () => {}));
   }
   const ownerOf = (figure: UsedSkylander) => entries.find((entry) => entry.used.includes(figure))!;
   if (shown.length > 0) {
@@ -469,14 +515,8 @@ function drawHats(top: boolean): void {
       hatTable(
         shown,
         hatSort,
-        (figure) => ownerOf(figure).key === open,
-        (figure) => {
-          const entry = ownerOf(figure);
-          if (entry.key === open) return show(null);
-          show(entry);
-          file = figure.name;
-          fillDrawer(entry);
-        }
+        (figure) => figure.name === openFile(),
+        (figure) => (figure.name === openFile() ? show(null) : show(ownerOf(figure), figure.name))
       )
     );
   } else if (words) parts.push(emptyState(t("No hats match \"{query}\"", { query }), t("Try a hat's name or a Skylander's.")));
@@ -628,23 +668,34 @@ let asked = 0;
 /// a figure. What is on the screen stays until the answer is there.
 async function arrived(): Promise<void> {
   const ask = ++asked;
-  const [found, used, villains, worn] = await Promise.all([
+  void readHats(ask);
+  const [found, used, villains] = await Promise.all([
     skylandersCollection().catch(() => null),
     usedSkylanders().catch((): UsedSkylander[] => []),
     listVillains().catch((): Villain[] => []),
-    skylanderHats().catch((): SkylanderHats => ({ hats: [], read_from: null })),
   ]);
   if (ask !== asked) return;
   unread = found === null;
   collection = found ?? { games: [], used: [], figures: [], pictures: {} };
   entries = readEntries(collection, used, villains);
-  hats = worn;
   drawGames();
   drawRail();
   drawStage(false);
   const still = entries.find((entry) => entry.key === open);
   if (still) fillDrawer(still);
   else show(null);
+}
+
+/// On their own, since they can wait for a disc image on a drive that sleeps.
+async function readHats(ask: number): Promise<void> {
+  const found = await skylanderHats().catch((): SkylanderHats => ({ hats: [], read_from: null }));
+  if (ask !== asked) return;
+  hats = found;
+  // The figures come with them, once they are read.
+  if (!collection) return;
+  const at = section;
+  drawRail();
+  if (at === "hats") drawStage(false);
 }
 
 const { root, head, list, stage, drawer } = place("skylanders", "Skylanders", () => void arrived(), () => show(null));
