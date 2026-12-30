@@ -1,5 +1,7 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { skylandersCollection, usedSkylanders, type SkylandersCollection, type UsedSkylander } from "../api";
 import { upgradePath } from "../components/upgradePath";
+import { image } from "../menu/dom";
 import { playTimeText } from "../playTime";
 import {
   NO_SKYLANDERS,
@@ -153,7 +155,19 @@ function skylanderScreen(kit: Kit, figure: UsedSkylander): Screen {
         side.append(path, open);
       }
       const list = h("div", "bp-list");
-      list.append(...facts.map(([label, value, more]) => row(`fact:${label}`, label, value, undefined, more)));
+      list.append(
+        ...facts.map(([label, value, more, picture]) => {
+          const line = row(`fact:${label}`, label, value, undefined, more);
+          if (picture) {
+            const art = h("span", "bp-row-art");
+            const shown = image(convertFileSrc(picture));
+            shown.onerror = () => art.remove();
+            art.append(shown);
+            line.prepend(art);
+          }
+          return line;
+        })
+      );
       side.append(list);
       page.append(skylanderPicture(figure), side);
       return page;

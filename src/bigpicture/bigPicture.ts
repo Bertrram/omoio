@@ -27,7 +27,6 @@ import {
   setModeOn,
   setStartInBigPicture,
   startModes,
-  stopFigurePictures,
   stopGame,
   useOpenGl,
   CONSOLE_SHORT,
@@ -44,7 +43,7 @@ import {
 } from "../api";
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
-import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures } from "../components/figureRead";
+import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures, stopFigures } from "../components/figureRead";
 import { firmwareIs, firmwareSays, followFirmware, getFirmware, getFirmwareSays, stopLooking } from "../components/firmware";
 import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
@@ -484,8 +483,8 @@ async function askThenBegin(game: Game, launch?: () => Promise<void>): Promise<v
 
 /// Reads the figures' pictures, asking first when that takes a temporary
 /// copy of the game. The game's page says how far it has come.
-async function readPictures(game: Game): Promise<void> {
-  await readFigures(game.title_id);
+async function readPictures(game: Game, copy = false): Promise<void> {
+  await readFigures(game.title_id, copy);
   const read = figureRead(game.title_id);
   if (!read.copy) return say(said(read.said) || plural(read.got ?? 0, "1 picture", "{n} pictures"));
   const [need, free] = [gigabytes(read.copy.need), gigabytes(read.copy.free)];
@@ -497,7 +496,7 @@ async function readPictures(game: Game): Promise<void> {
     title: t("Make a temporary copy?"),
     text: t("The pictures are packed inside the disc image, so what holds them is copied out first. The copy needs {need} for a few minutes, and {free} is free. Omoio deletes it afterwards, and your game stays as it is.", { need, free }),
     confirm: t("Make a copy"),
-    run: () => void readPictures(game),
+    run: () => void readPictures(game, true),
   });
 }
 
@@ -1637,7 +1636,7 @@ function gamePage(titleId: string, section: Section): Screen {
       if (game.figures_note) notes.append(h("p", "bp-page-note", said(game.figures_note)));
       if (game.toy_menu && game.figure_pictures && playable(game)) {
         const button = navButton("bp-btn gone", "game:pictures", () =>
-          void (figureRead(titleId).running ? stopFigurePictures() : readPictures(game))
+          void (figureRead(titleId).running ? stopFigures(titleId) : readPictures(game))
         );
         button.dataset.game = titleId;
         extras.append(button);

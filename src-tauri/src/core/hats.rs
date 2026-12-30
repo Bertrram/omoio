@@ -8,6 +8,11 @@ pub fn name(hat: u16) -> Option<&'static str> {
     HATS.iter().find(|(number, _)| *number == hat).map(|(_, name)| *name)
 }
 
+/// Every hat in the list, by number.
+pub fn all() -> impl Iterator<Item = (u16, &'static str)> {
+    HATS.iter().copied()
+}
+
 #[rustfmt::skip]
 const HATS: &[(u16, &str)] = &[
     (1, "Combat Hat"), (2, "Napoleon Hat"), (3, "Spy Gear"), (4, "Miner Hat"), (5, "General's Hat"),
