@@ -270,7 +270,7 @@ fn sticks_known(mapped: bool, vendor: Option<u16>) -> bool {
 type Rests = [Rest; 4];
 
 /// The directions held on the sticks, `values` in the order of `Rests`.
-fn stick_directions(values: [f32; 4]) -> Vec<&'static str> {
+pub(crate) fn stick_directions(values: [f32; 4]) -> Vec<&'static str> {
     const DIRECTIONS: [(&str, &str); 4] =
         [("LS X+", "LS X-"), ("LS Y+", "LS Y-"), ("RS X+", "RS X-"), ("RS Y+", "RS Y-")];
     let pushed = |(value, (plus, minus)): (f32, (&'static str, &'static str))| match value {
@@ -289,32 +289,34 @@ fn trusted(held: Vec<&'static str>, pushed: Pushed, mapped: bool, rests: &Rests)
     if !mapped && rests.iter().any(Rest::is_no_stick) { Default::default() } else { (held, pushed) }
 }
 
+/// Each place of a layout by gilrs' name for the button there.
+const PLACES: [(gilrs::Button, &str); 17] = [
+    (gilrs::Button::South, "South"),
+    (gilrs::Button::East, "East"),
+    (gilrs::Button::West, "West"),
+    (gilrs::Button::North, "North"),
+    (gilrs::Button::LeftTrigger, "LB"),
+    (gilrs::Button::RightTrigger, "RB"),
+    (gilrs::Button::LeftTrigger2, "LT"),
+    (gilrs::Button::RightTrigger2, "RT"),
+    (gilrs::Button::LeftThumb, "LS"),
+    (gilrs::Button::RightThumb, "RS"),
+    (gilrs::Button::DPadUp, "Up"),
+    (gilrs::Button::DPadDown, "Down"),
+    (gilrs::Button::DPadLeft, "Left"),
+    (gilrs::Button::DPadRight, "Right"),
+    (gilrs::Button::Select, "Back"),
+    (gilrs::Button::Start, "Start"),
+    (gilrs::Button::Mode, "Guide"),
+];
+
 /// What a pad gilrs reads has held, by place, and how far its sticks and
 /// triggers are pushed. Triggers are buttons on some pads and axes on
 /// others, so both are looked at. `rests` is what is known of where its
 /// sticks rest, `None` for a pad whose axes are certain.
 fn sdl_held(pad: &gilrs::Gamepad, rests: Option<&mut Rests>) -> (Vec<&'static str>, Pushed) {
     use gilrs::{Axis, Button};
-    const BUTTONS: [(Button, &str); 17] = [
-        (Button::South, "South"),
-        (Button::East, "East"),
-        (Button::West, "West"),
-        (Button::North, "North"),
-        (Button::LeftTrigger, "LB"),
-        (Button::RightTrigger, "RB"),
-        (Button::LeftTrigger2, "LT"),
-        (Button::RightTrigger2, "RT"),
-        (Button::LeftThumb, "LS"),
-        (Button::RightThumb, "RS"),
-        (Button::DPadUp, "Up"),
-        (Button::DPadDown, "Down"),
-        (Button::DPadLeft, "Left"),
-        (Button::DPadRight, "Right"),
-        (Button::Select, "Back"),
-        (Button::Start, "Start"),
-        (Button::Mode, "Guide"),
-    ];
-    let mut held: Vec<&'static str> = BUTTONS
+    let mut held: Vec<&'static str> = PLACES
         .iter()
         .filter(|(button, _)| pad.is_pressed(*button))
         .map(|(_, name)| *name)
@@ -347,6 +349,17 @@ fn sdl_held(pad: &gilrs::Gamepad, rests: Option<&mut Rests>) -> (Vec<&'static st
 /// Whether gilrs has this pad on its list, rather than guessing its buttons.
 fn is_mapped(pad: &gilrs::Gamepad) -> bool {
     pad.mapping_source() == gilrs::MappingSource::SdlMappings
+}
+
+/// Where a pad on gilrs' list has its buttons and sticks, for hid_pad.rs.
+fn hid_layout(pad: &gilrs::Gamepad) -> crate::hid_pad::Layout {
+    use gilrs::Axis;
+    let axis = |axis: Axis| pad.axis_code(axis).map(|code| code.into_u32());
+    let buttons = PLACES.iter().filter_map(|&(button, place)| Some((place, pad.button_code(button)?.into_u32())));
+    let triggers = [(Axis::LeftZ, "LT"), (Axis::RightZ, "RT")];
+    let triggers = triggers.into_iter().filter_map(|(each, place)| Some((place, axis(each)?)));
+    let sticks = [Axis::LeftStickX, Axis::LeftStickY, Axis::RightStickX, Axis::RightStickY];
+    crate::hid_pad::Layout::new(buttons.chain(triggers), sticks.map(axis))
 }
 
 /// A pad as gilrs last saw it.
@@ -823,6 +836,8 @@ fn watch() {
                 let mut pros = 0;
                 // Sony's pads likewise, among those of the same model.
                 let mut sonys: HashMap<u16, usize> = HashMap::new();
+                // And the ones hid_pad.rs reads.
+                let mut others: HashMap<(u16, u16), usize> = HashMap::new();
                 let gamepads: Vec<gilrs::Gamepad> = match gilrs.as_ref() {
                     Ok(gilrs) => gilrs.gamepads().map(|(_, pad)| pad).collect(),
                     Err(_) => Vec::new(),
@@ -848,6 +863,15 @@ fn watch() {
                         };
                         let (mut held, pushed) = sdl_held(&pad, rests);
                         let guessed = !certain && !is_mapped(&pad);
+                        // One whose buttons or sticks may be others than
+                        // gilrs says stays out of the games.
+                        if !certain && sticks_known(!guessed, ids.0) {
+                            if let (Some(vendor), Some(product)) = ids {
+                                let nth = others.entry((vendor, product)).or_insert(0);
+                                crate::hid_pad::learn(&device, (vendor, product), *nth, || hid_layout(&pad));
+                                *nth += 1;
+                            }
+                        }
                         if ids == (Some(NINTENDO), Some(PRO_CONTROLLER)) {
                             if let Some(full) = crate::switch_pro::held(pros) {
                                 held = full;
@@ -1154,6 +1178,17 @@ fn maybe_the_friends(pad: &Seen, apart: Option<usize>) -> bool {
 /// after an empty XInput slot takes Windows a while, so not many times a
 /// second once this has said `None`.
 pub fn state(player: &Player) -> Option<PadState> {
+    known_state(player).or_else(|| older_state(player))
+}
+
+/// `state` for a pad on gilrs' list that only hid_pad.rs hears in a game.
+fn older_state(player: &Player) -> Option<PadState> {
+    let (held, pushed) = crate::hid_pad::state(&player.pad.device).filter(|_| player.pad.handler == "SDL")?;
+    Some(through(player, &held, &pushed))
+}
+
+/// `state` for an Xbox pad, one of Sony's and a Pro Controller.
+fn known_state(player: &Player) -> Option<PadState> {
     let device = &player.pad.device;
     let (held, pushed) = match player.pad.handler.as_str() {
         "XInput" => {
@@ -1179,10 +1214,12 @@ pub fn state(player: &Player) -> Option<PadState> {
 /// game is played in such a window, and without this their pad worked
 /// everywhere in Omoio but in the game, with nothing to say so.
 pub fn state_in_front(player: &Player) -> Option<PadState> {
-    state(player).or_else(|| {
-        let seen = seen().lock().unwrap();
-        gilrs_state(player, seen.as_deref()?, apart())
-    })
+    known_state(player)
+        .or_else(|| {
+            let seen = seen().lock().unwrap();
+            gilrs_state(player, seen.as_deref()?, apart())
+        })
+        .or_else(|| older_state(player))
 }
 
 fn gilrs_state(player: &Player, seen: &[Seen], apart: Option<usize>) -> Option<PadState> {
@@ -1223,22 +1260,39 @@ fn through(player: &Player, held: &[&'static str], pushed: &Pushed) -> PadState 
     state
 }
 
+/// Whether Omoio plays this pad, an older one only hid_pad.rs reads, into a
+/// game (`dsu::add_own`). Not with an Xbox pad among those `connected`: people
+/// run such a pad through x360ce or Steam, which plug one in that does all the
+/// old one does, and each would play a player of its own. The Xbox one plays
+/// then, as player 1 when the old one was theirs (`stand_in`).
+pub fn plays_older(pad: &Pad, connected: &[Pad]) -> bool {
+    crate::hid_pad::reads(&pad.device) && !has_xbox(connected)
+}
+
+fn has_xbox(connected: &[Pad]) -> bool {
+    connected.iter().any(|pad| pad.handler == "XInput")
+}
+
 /// Whether this player can pass their pad to a friend and back: Omoio hears
 /// it while a game is in front. Not one only gilrs reads, which needs a
-/// window of Omoio's in front (`rescan`). A Pro Controller is heard once
+/// window of Omoio's in front (`rescan`), unless Omoio plays it into games
+/// itself (`plays_older`). A Pro Controller is heard once
 /// something has switched it to its full reports, as Steam and the emulators
 /// do (switch_pro.rs). A player with no controller, or on an Xbox pad that
 /// isn't plugged in yet, has nothing that stands in the way.
 pub fn can_pass(player: &Player) -> bool {
     match player.pad.handler.as_str() {
-        "SDL" => usb_ids(&player.pad.device).is_some_and(|(vendor, product, nth)| {
-            if (vendor, product) == (NINTENDO, PRO_CONTROLLER) {
-                crate::switch_pro::state(nth).is_some()
-            } else {
-                crate::sony_pad::reads(Some(vendor), Some(product))
-                    .is_some_and(|product| crate::sony_pad::heard(product, nth).is_some())
-            }
-        }),
+        "SDL" => {
+            let heard = |(vendor, product, nth)| {
+                if (vendor, product) == (NINTENDO, PRO_CONTROLLER) {
+                    crate::switch_pro::state(nth).is_some()
+                } else {
+                    crate::sony_pad::reads(Some(vendor), Some(product))
+                        .is_some_and(|product| crate::sony_pad::heard(product, nth).is_some())
+                }
+            };
+            plays_older(&player.pad, &connected()) || usb_ids(&player.pad.device).is_some_and(heard)
+        }
         _ => true,
     }
 }
@@ -1400,6 +1454,13 @@ mod tests {
         let held = trusted(vec!["South", "Guide"], Pushed::default(), true, &rests).0;
         assert_eq!(held, ["South", "Guide"]);
         assert!(sticks_known(true, Some(0x054C)));
+    }
+
+    #[test]
+    fn an_xbox_pad_plugged_in_keeps_an_older_one_out() {
+        let old = Pad { name: "Old".to_string(), handler: "SDL".to_string(), ..Pad::none() };
+        assert!(has_xbox(&[old.clone(), xinput_slot(1)]));
+        assert!(!has_xbox(&[old]));
     }
 
     #[test]

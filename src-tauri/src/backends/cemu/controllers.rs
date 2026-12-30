@@ -405,11 +405,20 @@ const KEYBOARD_SETTINGS: &str = "\t\t<axis>\n\t\t\t<deadzone>0.25</deadzone>\n\t
 ///   has real sticks, which don't rest quite in the middle, so theirs is
 ///   Cemu's own default, which an XInput player has as well. The triggers
 ///   travel as buttons and keep the default.
+/// - `{motion}` on for a pad leaned with the right stick (`with_tilt`),
+///   which is there for nothing else.
 const DSU_SETTINGS: &str = "\t\t<motion>{motion}</motion>\n\
      \t\t<axis>\n\t\t\t<deadzone>{deadzone}</deadzone>\n\t\t\t<range>1</range>\n\t\t</axis>\n\
      \t\t<rotation>\n\t\t\t<deadzone>{deadzone}</deadzone>\n\t\t\t<range>1</range>\n\t\t</rotation>\n\
      \t\t<trigger>\n\t\t\t<deadzone>0.25</deadzone>\n\t\t\t<range>1</range>\n\t\t</trigger>\n\
      \t\t<ip>127.0.0.1</ip>\n\t\t<port>{port}</port>\n";
+
+/// Has Cemu read a pad's own motion as the GamePad's (`settings.motion`,
+/// `InputManager::load`, InputManager.cpp lines 160 to 175, v2.6-2). It is off
+/// unless a file says so, and a pad without motion, such as a DualShock 4 made
+/// by someone else, counts as having none all the same
+/// (`SDLController::has_motion`, SDLController.h).
+const PADS_OWN_MOTION: &str = "\t\t<motion>true</motion>\n";
 
 /// How Cemu reads a player's pad.
 #[derive(Debug, Clone, PartialEq)]
@@ -421,7 +430,8 @@ enum Reader {
     /// Cemu's keyboard controller (`KeyboardController`, v2.6).
     Keyboard(Keymap),
     /// A pad Omoio serves, in this slot on this port: the keyboard and
-    /// mouse, or `friends`, one a friend plays.
+    /// mouse, or `friends`, a real pad: one a friend plays, or an older one
+    /// here.
     Dsu { slot: u8, port: u16, friends: bool },
 }
 
@@ -461,14 +471,16 @@ impl Reader {
         }
     }
 
-    /// What goes between the names and the mappings.
-    fn settings(&self) -> String {
+    /// What goes between the names and the mappings, for a player on `kind`.
+    fn settings(&self, kind: Kind) -> String {
         match self {
             Reader::Keyboard(_) => KEYBOARD_SETTINGS.to_string(),
             Reader::Dsu { slot, port, friends } => DSU_SETTINGS
                 .replace("{motion}", if *friends && *slot != crate::dsu::SLOT { "false" } else { "true" })
                 .replace("{deadzone}", if *friends { "0.25" } else { "0" })
                 .replace("{port}", &port.to_string()),
+            // Only the GamePad: a Pro Controller has no motion.
+            Reader::Sdl(_) if kind == Kind::GamePad => PADS_OWN_MOTION.to_string(),
             Reader::XInput(_) | Reader::Sdl(_) => String::new(),
         }
     }
@@ -588,7 +600,7 @@ fn profile(kind: Kind, player: &Player, reader: Option<&Reader>, stick_dpad: boo
                 })
                 .collect();
             let (api, uuid, display_name) = reader.names(player);
-            let settings = reader.settings();
+            let settings = reader.settings(kind);
             format!(
                 "\t<controller>\n\
                  \t\t<api>{api}</api>\n\
@@ -610,6 +622,30 @@ fn profile(kind: Kind, player: &Player, reader: Option<&Reader>, stick_dpad: boo
          </emulated_controller>\n",
         kind.cemu_name()
     )
+}
+
+/// `profile` with a second pad for its player, served by Omoio in `slot` on
+/// `port`, that only leans the GamePad (`dsu::add_tilt`). Cemu takes the
+/// buttons of every pad in a file and the motion of the first that has any
+/// (`EmulatedController::get_motion_data`, EmulatedController.cpp lines 113
+/// to 123, v2.6-2).
+fn with_tilt(profile: &str, slot: u8, port: u16) -> String {
+    let settings = DSU_SETTINGS
+        .replace("{motion}", "true")
+        .replace("{deadzone}", "0.25")
+        .replace("{port}", &port.to_string());
+    let tilt = format!(
+        "\t<controller>\n\
+         \t\t<api>DSUController</api>\n\
+         \t\t<uuid>{slot}</uuid>\n\
+         \t\t<display_name>Controller {}</display_name>\n\
+         {settings}\
+         \t\t<mappings />\n\
+         \t</controller>\n\
+         </emulated_controller>",
+        slot + 1
+    );
+    profile.replace("</emulated_controller>", &tilt)
 }
 
 /// The players as Cemu gets them, with `plugged` the pads plugged in now and
@@ -658,7 +694,11 @@ pub fn missing_first_player(app: &AppHandle, players: &[Player], connected: &[Pa
     let hid = hid_for(players, release::sdl(super::detect_version(app).as_deref()), sdl::hid_pads);
     let ids = |device: &str| crate::pads::usb_ids(device);
     let served = friend::served(players);
-    missing(players, connected, &|player: &Player| reader_for(player, &hid, &ids, &served).is_some())
+    // An older pad is played through Omoio once the game starts
+    // (`dsu::add_own`).
+    missing(players, connected, &|player: &Player| {
+        reader_for(player, &hid, &ids, &served).is_some() || crate::pads::plays_older(&player.pad, connected)
+    })
 }
 
 fn missing(players: &[Player], connected: &[Pad], usable: &dyn Fn(&Player) -> bool) -> Option<String> {
@@ -786,6 +826,7 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
     if !super::install_dir(app)?.join("Cemu.exe").is_file() {
         return Ok(());
     }
+    let players = &friend::as_served(players)[..];
     friend::is_served(players)?;
     let hid = hid_for(players, release::sdl(super::detect_version(app).as_deref()), sdl::hid_pads);
     let ids = |device: &str| crate::pads::usb_ids(device);
@@ -808,8 +849,17 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
         })
         .collect();
     crate::omoio_log::line(&format!("Cemu controllers: {}", told.join("; ")));
-    write_all(&profile_dir(app)?, &players, &readers)
-        .map_err(|_| "Couldn't save the controller settings for Cemu.".to_string())
+    let failed = |_| "Couldn't save the controller settings for Cemu.".to_string();
+    let dir = profile_dir(app)?;
+    write_all(&dir, &players, &readers).map_err(failed)?;
+    if let (Some((slot, port)), Some(Some(_))) = (crate::dsu::tilt(), readers.first()) {
+        for file in ["controller0.xml".to_string(), kept_as(0, Kind::GamePad)] {
+            let file = dir.join(file);
+            let profile = std::fs::read_to_string(&file).map_err(failed)?;
+            std::fs::write(&file, with_tilt(&profile, slot, port)).map_err(failed)?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether nobody can be playing on the controller Cemu has for `player`,
@@ -983,6 +1033,23 @@ mod tests {
         assert!(two.contains("<uuid>1</uuid>"));
         assert!(two.contains("<display_name>Controller 2</display_name>"));
         assert_eq!(two.matches("<entry>").count(), 24);
+    }
+
+    #[test]
+    fn a_pads_own_motion_is_the_gamepads_and_the_right_stick_stands_in_without_one() {
+        let gamepad = profile(Kind::GamePad, &Player::on(dualsense()), Some(&sdl_dualsense()), false);
+        assert!(gamepad.contains(PADS_OWN_MOTION), "{gamepad}");
+        let pro = profile(Kind::Pro, &Player::on(dualsense()), Some(&sdl_dualsense()), false);
+        assert!(!pro.contains("<motion>"), "{pro}");
+
+        let alone = on_xinput(Kind::GamePad, &Player::on(xinput(1)), false);
+        assert!(!alone.contains("<motion>"));
+        let both = with_tilt(&alone, 3, 26762);
+        assert_eq!(both.matches("<controller>").count(), 2);
+        let (first, second) = both.split_once("</controller>").unwrap();
+        assert!(alone.starts_with(first), "the pad is as it was: {both}");
+        assert!(second.contains("<api>DSUController</api>\n\t\t<uuid>3</uuid>") && second.contains(PADS_OWN_MOTION));
+        assert!(!second.contains("<entry>") && second.ends_with("</controller>\n</emulated_controller>\n"), "{second}");
     }
 
     #[test]

@@ -71,7 +71,7 @@ pub fn is_switch_2(vendor: u16, product: u16) -> bool {
 /// The vendor and product ids a HID device's path names. A cable's is
 /// `vid_057e&pid_2009`, Bluetooth's `vid&0002057e_pid&2009`, with the kind of
 /// vendor id before it.
-fn ids_in(path: &str) -> Option<(u16, u16)> {
+pub(crate) fn ids_in(path: &str) -> Option<(u16, u16)> {
     let lower = path.to_lowercase();
     let id = |name: &str| {
         let after = lower.get(lower.find(name)? + name.len() + 1..)?;

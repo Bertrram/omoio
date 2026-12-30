@@ -552,7 +552,9 @@ fn mouse_aim_option() -> crate::core::game_settings::Setting {
         hint: "What moving the mouse turns when you play on the keyboard and mouse. Left on default, it is \
                the left stick in Skylanders, whose right stick has nothing to do, and the stick your layout \
                gives it in other games. If the mouse doesn't aim something, such as a cannon, try the other \
-               stick. Tilt works in games played on the GamePad."
+               stick. GamePad tilt leans the GamePad the way the mouse goes and leaves it so until the mouse \
+               goes back, for puzzles you tilt. GamePad turn points it, for aiming. Both work only in games \
+               played on the GamePad."
             .to_string(),
         kind: "choice".to_string(),
         choices: &crate::keyboard_pad::AIM_CHOICES,
@@ -1810,7 +1812,7 @@ impl super::EmulatorBackend for Cemu {
         packs::apply(app);
         // Cemu asks for a served pad only as it starts.
         let aim = crate::keyboard_pad::Aim::for_game(mouse_aim(app, game).as_deref(), &game.title);
-        super::friend::serve_pads(app, &game.title_id, Some(aim))
+        super::friend::serve_pads(app, &game.title_id, Some(aim), gamepad_only(app, game))
     }
 
     /// Cemu's main window, once its title says a game is loading or running.

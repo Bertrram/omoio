@@ -515,7 +515,7 @@ impl super::EmulatorBackend for Dolphin {
             }
         }
         // Dolphin reads the keyboard and mouse itself.
-        super::friend::serve_pads(app, &game.title_id, None)
+        super::friend::serve_pads(app, &game.title_id, None, false)
     }
 
     fn portal_figures(&self, pid: u32) -> Result<Vec<String>, String> {
@@ -824,11 +824,11 @@ impl super::EmulatorBackend for Dolphin {
                 command.args(own_portal_args(&dolphin_ini, crate::own_portal::picked(app, &game.title_id)));
             }
         }
-        // Served only with a friend in the game (`prepare`).
-        if let Some(port) = [crate::dsu::SLOT, crate::dsu::FRIEND_SLOT].into_iter().find_map(crate::dsu::port) {
+        // Served only with a friend in the game or an older pad (`prepare`).
+        if crate::dsu::is_serving() {
             // A file that can't be read is taken as no servers of the player's.
             let own = ini::read(&user.join("Config").join("DSUClient.ini")).unwrap_or_default();
-            command.args(controllers::friends_server(&own, port));
+            command.args(controllers::friends_server(&own, crate::dsu::PORT));
         }
         if toy.is_some() {
             command.env("QT_QPA_PLATFORM", portal::QT_PLATFORM);

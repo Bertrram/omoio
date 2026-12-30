@@ -15,6 +15,7 @@
 use crate::core::figures;
 use crate::core::keys;
 use crate::core::pad_layout::{Player, INPUTS};
+use crate::core::tilt::Pose;
 use crate::dsu::PadState;
 use std::collections::HashSet;
 
@@ -26,12 +27,16 @@ pub enum Aim {
     Layout,
     LeftStick,
     RightStick,
-    /// The GamePad's tilt, through the motion the pad reports.
+    /// Leans the GamePad the way the mouse goes, and leaves it so until the
+    /// mouse goes back, for what is tilted by hand, such as the locks in
+    /// Giants.
     Tilt,
+    /// Points the GamePad, about its upright axis and up and down, for aiming.
+    Point,
 }
 
 /// The choices the game settings sheet offers, in the words it shows.
-pub const AIM_CHOICES: [&str; 3] = ["Right stick", "Left stick", "GamePad tilt"];
+pub const AIM_CHOICES: [&str; 4] = ["Right stick", "Left stick", "GamePad tilt", "GamePad turn"];
 
 impl Aim {
     /// What the mouse turns in a game: what was chosen for it, else the
@@ -49,6 +54,7 @@ impl Aim {
             Some("Right stick") => Aim::RightStick,
             Some("Left stick") => Aim::LeftStick,
             Some("GamePad tilt") => Aim::Tilt,
+            Some("GamePad turn") => Aim::Point,
             _ if figures::game_from_title(title).is_some() => Aim::LeftStick,
             _ => Aim::Layout,
         }
@@ -164,8 +170,16 @@ enum Turn {
     /// Presses a button while the mouse moves that way briskly.
     Press(u8),
     Stick { axis: usize, up: bool },
-    /// Turns the GamePad: about its upright axis (`yaw`) or across.
-    Tilt { yaw: bool, positive: bool },
+    /// Turns the GamePad.
+    Tilt { way: Way, positive: bool },
+}
+
+/// A way the GamePad turns, named and signed as `Pose` has them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    Roll,
+    Pitch,
+    Yaw,
 }
 
 fn turn(output: Output, aim: Aim) -> Turn {
@@ -174,7 +188,13 @@ fn turn(output: Output, aim: Aim) -> Turn {
         (Output::Stick { axis, up }, Aim::Layout) => Turn::Stick { axis, up },
         (Output::Stick { axis, up }, Aim::LeftStick) => Turn::Stick { axis: axis % 2, up },
         (Output::Stick { axis, up }, Aim::RightStick) => Turn::Stick { axis: axis % 2 + 2, up },
-        (Output::Stick { axis, up }, Aim::Tilt) => Turn::Tilt { yaw: axis % 2 == 0, positive: up },
+        (Output::Stick { axis, up }, Aim::Tilt) if axis % 2 == 0 => Turn::Tilt { way: Way::Roll, positive: up },
+        // The mouse going up puts the far edge down, so whatever rolls on the
+        // GamePad rolls where the mouse goes.
+        (Output::Stick { up, .. }, Aim::Tilt) => Turn::Tilt { way: Way::Pitch, positive: !up },
+        (Output::Stick { axis, up }, Aim::Point) => {
+            Turn::Tilt { way: if axis % 2 == 0 { Way::Yaw } else { Way::Pitch }, positive: up }
+        }
     }
 }
 
@@ -217,7 +237,8 @@ const LEAST: f32 = 0.25;
 const FULL: f32 = 1500.0;
 
 /// How fast the GamePad turns for each count a second of the mouse, in
-/// degrees a second: the same brisk sweep turns it 120 degrees a second.
+/// degrees a second: the same brisk sweep turns it 120 degrees a second,
+/// so a hand's breadth leans it as far as it goes.
 const TILT: f32 = 120.0 / FULL;
 
 /// A mouse direction held as a button counts while the stick it would push
@@ -267,6 +288,8 @@ pub struct Pad {
     speed: f32,
     /// The mouse's movement, added up and fading (`FADE`), across and down.
     moved: [f32; 2],
+    /// How the mouse has left the GamePad.
+    pose: Pose,
     wheel: [Notches; 2],
     wheel_seen: (u32, u32),
     /// Keys and buttons held when the game last got the front back, which
@@ -297,6 +320,7 @@ impl Pad {
             moves,
             speed: player.mouse as f32 / keys::DEFAULT_MOUSE as f32,
             moved: [0.0; 2],
+            pose: Pose::default(),
             wheel: Default::default(),
             wheel_seen: (0, 0),
             blocked_keys: HashSet::new(),
@@ -323,6 +347,7 @@ impl Pad {
         if !open {
             self.open = false;
             self.moved = [0.0; 2];
+            self.pose = Pose::default();
             self.wheel = Default::default();
             return PadState::rest();
         }
@@ -361,6 +386,7 @@ impl Pad {
 
         let velocity = self.velocity(input.dx, input.dy, dt);
         let deflection = deflection(velocity, self.speed);
+        let (mut pose, mut yaw) = (self.pose, 0.0);
         for &(dir, turn) in &self.moves {
             let (amount, rate) = match dir {
                 Dir::Right => (deflection[0].max(0.0), velocity[0].max(0.0)),
@@ -375,10 +401,13 @@ impl Pad {
                     let side = &mut push[axis][usize::from(!up)];
                     *side = side.max(amount);
                 }
-                Turn::Tilt { yaw, positive } if amount > 0.0 => {
-                    let turned = rate * self.speed * TILT * if positive { 1.0 } else { -1.0 };
-                    // The protocol's gyro is pitch, yaw, roll.
-                    state.gyro[usize::from(yaw)] += turned;
+                Turn::Tilt { way, positive } if amount > 0.0 => {
+                    let turning = rate * self.speed * TILT * if positive { 1.0 } else { -1.0 };
+                    match way {
+                        Way::Roll => pose.roll += turning * dt,
+                        Way::Pitch => pose.pitch += turning * dt,
+                        Way::Yaw => yaw += turning,
+                    }
                 }
                 Turn::Tilt { .. } => {}
             }
@@ -386,6 +415,9 @@ impl Pad {
         for (axis, [ahead, back]) in push.iter().enumerate() {
             state.sticks[axis] = stick_byte(ahead - back);
         }
+        let motion = self.pose.move_to(pose, yaw, dt);
+        state.accel = motion.accel;
+        state.gyro = motion.gyro;
         state
     }
 
@@ -585,9 +617,25 @@ mod tests {
         let mut pad = opened(&keyboard(), Aim::Tilt);
         let state = swept(&mut pad, (1500.0, 0.0));
         assert_eq!(state.sticks, [128; 4]);
-        assert!(state.gyro[1] > 100.0 && state.gyro[0] == 0.0, "turned about the upright axis: {:?}", state.gyro);
+        assert!(state.accel[0] > 0.3 && state.gyro[1].abs() < 1.0, "the right side goes down: {state:?}");
         let still = (0..40).map(|_| pad.step(&Snapshot::default(), TICK, true)).last().unwrap();
         assert_eq!(still.gyro, [0.0; 3], "and stops turning when the mouse stops");
+        assert!(still.accel[0] >= state.accel[0], "but stays tilted: {still:?}");
+        let back = (0..4).map(|_| swept(&mut pad, (-1500.0, 0.0))).last().unwrap();
+        assert!(back.accel[0] < -0.3, "until the mouse goes the other way: {back:?}");
+        assert_eq!(pad.step(&Snapshot::default(), TICK, false), PadState::rest(), "level once the game is left");
+        let away = swept(&mut opened(&keyboard(), Aim::Tilt), (0.0, -1500.0));
+        assert!(away.accel[2] < -0.3, "the mouse going up puts the far edge down: {away:?}");
+    }
+
+    #[test]
+    fn a_game_can_have_the_mouse_point_the_gamepad() {
+        let mut pad = opened(&keyboard(), Aim::Point);
+        let state = swept(&mut pad, (1500.0, 0.0));
+        assert!(state.gyro[1] > 100.0 && state.gyro[0] == 0.0, "turned about the upright axis: {:?}", state.gyro);
+        assert_eq!(state.accel, PadState::rest().accel, "and still flat");
+        let up = swept(&mut opened(&keyboard(), Aim::Point), (0.0, -1500.0));
+        assert!(up.gyro[0] > 100.0 && up.accel[2] > 0.3, "pointed up: {up:?}");
     }
 
     #[test]
@@ -597,6 +645,7 @@ mod tests {
         assert_eq!(Aim::for_game(Some("Right stick"), "Skylanders Trap Team"), Aim::RightStick);
         assert_eq!(Aim::for_game(None, "Mario Kart 8"), Aim::Layout);
         assert_eq!(Aim::for_game(Some("GamePad tilt"), "Mario Kart 8"), Aim::Tilt);
+        assert_eq!(Aim::for_game(Some("GamePad turn"), "Mario Kart 8"), Aim::Point);
         for choice in AIM_CHOICES {
             assert_ne!(Aim::for_game(Some(choice), "Mario Kart 8"), Aim::Layout, "{choice}");
         }

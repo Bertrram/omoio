@@ -15,6 +15,7 @@ pub mod core;
 mod event_log;
 mod figure_notes;
 mod hardware;
+mod hid_pad;
 mod keyboard_pad;
 mod leftovers;
 mod omoio_log;
