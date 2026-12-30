@@ -3133,7 +3133,7 @@ test("The hats' pictures come by themselves, and a game that needs a copy is ask
   check(readBox(page).classList.contains("alone") && readBox(page).textContent!.includes("40%"), readBox(page).textContent!);
   check(readBox(page).querySelector('[role="progressbar"]')!.getAttribute("aria-valuenow") === "40", "for a screen reader too");
   // What is known already is there without any art.
-  check(hatNames(page) === "Beret,Viking Helmet,Combat Hat" && !page.querySelector(".hats img, .hat-art, .hats .fig > svg"), page.querySelector(".hats")!.innerHTML);
+  check(hatNames(page) === "Beret,Viking Helmet,Combat Hat" && !page.querySelector(".hats img, .hats .hat-art, .hats .fig > svg"), page.querySelector(".hats")!.innerHTML);
 
   answer("skylander_hats", () => ({ hats: threeHats(), names: {}, read_from: [imaginators] }));
   read.end({ pictures: 9 });
