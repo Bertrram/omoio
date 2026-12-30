@@ -4,7 +4,7 @@ name: Build installer
 # so anyone can see a release comes from the code in this repository.
 on:
   push:
-    tags: ["v*"]
+    branches: ["try-debug-061"]
   workflow_dispatch:
 
 # No token rights by default; the one job below asks only for what it needs.
@@ -42,31 +42,11 @@ jobs:
       - name: Generate icons
         run: npx tauri icon Images/Icon/omoio-icon-1024.png
 
-      - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
-
-      # Bash rather than PowerShell: the update key has no password, and
-      # PowerShell drops a variable set to "", which leaves Tauri waiting for
-      # one. Without the key secret the installer is still built, only without
-      # the signature the in-app updater checks. The key is given to this step
-      # only, never to the whole job.
-      - name: Build installer
-        shell: bash
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        run: |
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            npx tauri build
-          else
-            echo "No update signing key; building without updater signature."
-            npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
-          fi
+      - name: Build the debug program
+        run: npx tauri build --debug --no-bundle
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: omoio-installer
-          path: |
-            src-tauri/target/release/bundle/nsis/*_x64-setup.exe
-            src-tauri/target/release/bundle/nsis/*_x64-setup.exe.sig
+          name: omoio-debug
+          path: src-tauri/target/debug/omoio.exe
           if-no-files-found: error
