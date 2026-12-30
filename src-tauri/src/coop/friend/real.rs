@@ -146,6 +146,7 @@ async fn open(
         }
         let reply = Reply { router: found.router, key: mine, name: me, at: found.at };
         path.reach(packet::key(&invite.secret, &invite.key, &mine), Side::Friend, &invite.at);
+        crate::omoio_log::line(&format!("a friend's PC: reached for, {:?}, the router here {:?}, there {:?}", invite.place, reply.router, invite.router));
         let path = Arc::new(path);
         let port = relay::start(path.clone())?;
         let linked = Linked {

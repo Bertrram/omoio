@@ -114,6 +114,10 @@ const GOODBYES: u8 = 4;
 /// on for as long as it is, so none of them has to arrive.
 const CALL_EVERY: Duration = Duration::from_millis(300);
 
+/// How long without any way before the log says what was seen of the other PC.
+/// Before either side gives up (`GIVE_UP`).
+const NO_WAY_NOTED: Duration = Duration::from_secs(20);
+
 /// A way that has been gone this long is looked for less often. A friend may
 /// be away all evening, and somebody else may have their address by then.
 const LONG_GONE: Duration = Duration::from_secs(360);
@@ -166,6 +170,9 @@ struct Now {
     servers: Vec<Asked>,
     /// Asked last, and answered last.
     servers_at: Instant,
+    /// A server named another outside address than before, so the one in the
+    /// code is no longer this PC's.
+    moved: bool,
     /// This side and the key, from `reach` on.
     signs: Option<(Side, [u8; 32])>,
     reached_at: Instant,
@@ -201,6 +208,10 @@ struct Now {
     trip_before: Option<i64>,
     goodbyes: u8,
     left: bool,
+    /// The other PC was heard from an address nothing is sent to.
+    refused: bool,
+    /// What came of reaching for the other PC is written down.
+    noted: bool,
 }
 
 /// This side's set-up.
@@ -254,6 +265,7 @@ impl Path {
             networks: wire.networks(),
             servers: asked,
             servers_at: began,
+            moved: false,
             signs: None,
             reached_at: began,
             counter: 0,
@@ -280,6 +292,8 @@ impl Path {
             trip_before: None,
             goodbyes: 0,
             left: false,
+            refused: false,
+            noted: false,
         };
         let shared = Arc::new(Shared {
             wire,
@@ -504,11 +518,14 @@ impl Shared {
             }
             Some(&(packet::PROBE | packet::REPORT | packet::SETUP)) => self.hear_signed(packet, from),
             Some(1) => {
-                for asked in &mut self.now().servers {
-                    if asked.server == from {
-                        asked.said = address::answer(packet, &asked.id).or(asked.said);
-                    }
+                let mut now = self.now();
+                let mut moved = false;
+                for asked in now.servers.iter_mut().filter(|asked| asked.server == from) {
+                    let said = address::answer(packet, &asked.id).or(asked.said);
+                    moved |= asked.said.is_some() && asked.said != said;
+                    asked.said = said;
                 }
+                now.moved |= moved;
             }
             _ => {}
         }
@@ -518,7 +535,11 @@ impl Shared {
         let mut now = self.now();
         let Some((side, key)) = now.signs else { return };
         let other = if side == Side::Host { Side::Friend } else { Side::Host };
-        if now.left || !address::allowed(from, self.place, &now.networks) {
+        if now.left {
+            return;
+        }
+        if !address::allowed(from, self.place, &now.networks) {
+            now.refused |= !now.noted && packet::read(packet, &key, other).is_some();
             return;
         }
         let Some(signed) = packet::read(packet, &key, other).filter(|signed| signed.counter > now.heard_counter) else { return };
@@ -622,6 +643,7 @@ impl Shared {
             now.up = true;
             self.say(Heard::Up { rtt_us: now.rtt_us });
         }
+        now.noted = true;
     }
 
     /// Sends what went out last while the way was gone. WebRTC says it again
@@ -689,6 +711,10 @@ impl Shared {
         if now.up && now.seen_at.elapsed() >= GONE {
             now.up = false;
             self.say(Heard::Down);
+        }
+        if !now.noted && now.reached_at.elapsed() >= NO_WAY_NOTED {
+            now.noted = true;
+            crate::omoio_log::line(&now.no_way());
         }
         let quiet = now.lost_sight();
         if quiet {
@@ -800,6 +826,19 @@ impl Now {
     /// Whether there is no way, or the one there is has gone quiet.
     fn lost_sight(&self) -> bool {
         self.route.is_none() || self.seen_at.elapsed() >= QUIET
+    }
+
+    /// What was seen of the other PC while there is no way to it, for a report
+    /// of a session that never connects. Without any address.
+    fn no_way(&self) -> String {
+        let (four, six): (Vec<_>, Vec<_>) = self.known.iter().partition(|known| known.at.is_ipv4());
+        let heard = match (self.heard_counter, self.refused) {
+            (1.., _) => "it is heard, and never answers",
+            (_, true) => "it is heard only from an address Omoio sends nothing to",
+            _ => "nothing is heard from it",
+        };
+        let moved = if self.moved { ", and this PC's address is another than when the code was made" } else { "" };
+        format!("a friend's PC: no way to it yet, asked at {} IPv4 and {} IPv6 addresses, {heard}{moved}", four.len(), six.len())
     }
 
     /// Where WebRTC's packets go, while there is a way and no one has left.
@@ -1166,6 +1205,8 @@ mod tests {
         assert!(!up(&two.host.2, TWO_SECONDS));
         let why = address::NoWay::why(Place::Elsewhere, (two.host.1.router, &two.host.1.at), (two.friend.1.router, &two.friend.1.at));
         assert_eq!(why, address::NoWay::BothChange);
+        let seen = two.host.0.shared.now().no_way();
+        assert!(seen.contains("1 IPv4 and 0 IPv6 addresses, nothing is heard from it"), "{seen}");
     }
 
     #[test]

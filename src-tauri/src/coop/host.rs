@@ -567,6 +567,7 @@ impl<P: Parts> Host<P> {
         let name = reply.name.as_str().to_string();
         let rate = Rate::new(invite.place);
         let key = crate::core::coop::packet::key(&invite.secret, &invite.key, &reply.key);
+        crate::omoio_log::line(&format!("a friend's PC: reached for, {:?}, the router here {:?}, there {:?}", invite.place, invite.router, reply.router));
         self.parts.reach(key, reply, rate.total_kbps());
         self.parts.send(rate.setting(), rate.total_kbps());
         self.state.step = Step::Connecting;
