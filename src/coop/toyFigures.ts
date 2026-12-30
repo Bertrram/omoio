@@ -71,13 +71,14 @@ export function hostPuts(visit: Visit): string | null {
 
 /// How this player gets into the game, where pressing any button isn't how.
 /// `button` is what the right face button is called on what they play with.
-/// Trap Team on the Wii U takes only the Wii U's A for it, and shows only now
-/// and then that it does (tried 25 December 2026). In the others player 2 is
+/// Trap Team and SWAP Force on the Wii U take only the Wii U's A for it, show
+/// only now and then that they do, and turn a second Skylander away before it
+/// (tried 25 and 30 December 2026). In the others player 2 is
 /// in once there is a Skylander for them, and no story answers them before a
 /// level. Imaginators and SuperChargers have races too, where that isn't so.
 export function joinWords(visit: Visit, button: string | null): string | null {
-  if (visit.way === "two" && visit.console === "wiiu" && /trap team/i.test(visit.title)) {
-    return button && t("In the game, press {button} when it shows Join Game.", { button });
+  if (visit.way === "two" && visit.console === "wiiu" && /trap team|swap force/i.test(visit.title)) {
+    return button && t("In the game, press {button} when it shows Join. Your Skylander goes on after that.", { button });
   }
   if (!needsSecond(visit)) return null;
   const host = visit.host ?? t("Your friend");

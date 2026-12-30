@@ -3544,18 +3544,21 @@ async function putHalf(entry: Entry, half: Half): Promise<boolean> {
   return false;
 }
 
-/// On the Wii U, Trap Team turns a second Skylander away as one too many
-/// until player 2 has joined, and shows only now and then how to (tried 25
-/// December 2026). Omoio can't see whether they have. Told once a second
+/// On the Wii U, Trap Team and SWAP Force turn a second Skylander away as one
+/// too many until player 2 has joined, and show only now and then how to (tried
+/// 25 and 30 December 2026). SWAP Force hears nobody join while it is on, so it
+/// comes off first. Omoio can't see whether they have. Told once a whole second
 /// Skylander has gone on, and it stays up until the next notice, since what it
 /// waits for comes later in the game.
 function tellJoining(): boolean {
-  if (!notice || toldJoining || game !== "trapteam" || !onWiiU || playing().length !== 2) return false;
+  if (!notice || toldJoining || (game !== "trapteam" && game !== "swapforce") || !onWiiU) return false;
+  const players = playing();
+  if (players.length !== 2 || players.some(({ slots }) => slots.length === 1 && halfIn(slots[0]))) return false;
   toldJoining = true;
   notify({
     ...notice,
     kind: "hint",
-    detail: t("For player 2? They press B, Circle on PlayStation or E on the keyboard, when the game shows Join Game. Then take this Skylander off and put it on again."),
+    detail: t("For player 2? Take this Skylander off. They press B, Circle on PlayStation or E on the keyboard, when the game shows Join. Then put it on again."),
   });
   return true;
 }
