@@ -691,16 +691,17 @@ fn one_that_was_on_to_be_made_stays_on_for_its_owner() {
     let begun = played(&bytes(made(4, 0)), 9);
     assert!(one.said() == [FromHost::Made { ask: 4, figure: begun.clone() }]);
     let there = one.portal.all();
-    one.game_writes(&played(&begun, 10));
+    // It is nobody's yet, so it has no note.
+    std::fs::write(&one.all_files()[0], played(&begun, 10).0.as_slice()).unwrap();
     one.put(13, &begun);
     assert_eq!(one.answer(), Ok(1));
     assert!(one.portal.all() == there, "never off in between");
     one.wait(200);
     one.wait(1_000);
-    assert!(one.said() == [version(13, 1, false, &played(&begun, 10))]);
+    assert!(one.said() == [version(13, 5, false, &played(&begun, 10))]);
     one.visitors.off(&trip(13), one.now);
     one.said();
-    one.have(13, 2);
+    one.have(13, 6);
     one.said();
     assert!(one.all_files().is_empty());
 
