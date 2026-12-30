@@ -660,7 +660,7 @@
     "has": "phrase"
   },
   "Player {1} is set up in Dolphin for this game, so your friend can't be player {number}. Set up the game's controllers yourself in Settings, under Controllers, then try again.": {},
-  "Player {number} is on a real Wii Remote in Dolphin, so your friend can't have that place. Choose an emulated one there in Dolphin's settings, then try again.": {},
+  "Player {number} uses a real Wii Remote, so your friend can't have that place. Switch it off in Settings, under Controllers, then try again.": {},
   "Playing with a friend doesn't work on this console yet.": {},
   "Playing with a friend needs Omoio's own Cemu. Switch to it in Settings, under Emulators.": {},
   "Playing with a friend needs a newer Cemu. Update it in Settings, under Emulators.": {},

@@ -1162,8 +1162,8 @@ fn taken(
     }
     if left.get(place) == Some(&true) {
         return Some(format!(
-            "Player {number} is on a real Wii Remote in Dolphin, so your friend can't have that place. \
-             Choose an emulated one there in Dolphin's settings, then try again."
+            "Player {number} uses a real Wii Remote, so your friend can't have that place. \
+             Switch it off in Settings, under Controllers, then try again."
         ));
     }
     if own {
@@ -2006,7 +2006,7 @@ mod tests {
         assert_eq!(asked(wii, 1, &[false; 4], "", false), None);
 
         let real = [false, true, false, false];
-        assert!(asked(wii, 1, &real, "", true).unwrap().contains("Player 2 is on a real Wii Remote"));
+        assert!(asked(wii, 1, &real, "", true).unwrap().contains("Player 2 uses a real Wii Remote"));
         assert_eq!(asked(wii, 0, &real, "", true), None, "player 1 can still be passed");
         assert!(asked(cube, 1, &real, "", true).unwrap().contains("GameCube port 2"));
 

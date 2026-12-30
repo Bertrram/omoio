@@ -1919,7 +1919,7 @@
   "Player {1} is set up in Dolphin for this game, so your friend can't be player {number}. Set up the game's controllers yourself in Settings, under Controllers, then try again.": "Spiller {1} er sat op i Dolphin til spillet, så din ven kan ikke være spiller {number}. Sæt selv spillets controllere op i Indstillinger, under Controllere, og prøv igen.",
   "Player {index}": "Spiller {index}",
   "Player {index} plays on the keyboard and mouse. Their keys are changed outside Big Picture, in Settings, under Controllers.": "Spiller {index} spiller med tastatur og mus. Tasterne ændres uden for Big Picture, i Indstillinger, under Controllere.",
-  "Player {number} is on a real Wii Remote in Dolphin, so your friend can't have that place. Choose an emulated one there in Dolphin's settings, then try again.": "Spiller {number} bruger en rigtig Wii-fjernbetjening i Dolphin, så din ven kan ikke få den plads. Vælg en emuleret dér i Dolphins indstillinger, og prøv igen.",
+  "Player {number} uses a real Wii Remote, so your friend can't have that place. Switch it off in Settings, under Controllers, then try again.": "Spiller {number} bruger en rigtig Wii-fjernbetjening, så din ven kan ikke få den plads. Slå den fra i Indstillinger under Controllere, og prøv igen.",
   "Player {n}": "Spiller {n}",
   "Player {n} has no controller, so games see no one there. Pick a pad above to give them one.": "Spiller {n} har ingen controller, så spillene ser ingen dér. Vælg en ovenfor.",
   "Player {n} picks one": "Spiller {n} vælger en",

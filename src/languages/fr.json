@@ -1919,7 +1919,7 @@
   "Player {1} is set up in Dolphin for this game, so your friend can't be player {number}. Set up the game's controllers yourself in Settings, under Controllers, then try again.": "Le joueur {1} est configuré dans Dolphin pour ce jeu, donc ton ami ne peut pas être le joueur {number}. Configure toi-même les manettes du jeu dans Paramètres, sous Manettes, puis réessaie.",
   "Player {index}": "Joueur {index}",
   "Player {index} plays on the keyboard and mouse. Their keys are changed outside Big Picture, in Settings, under Controllers.": "Le joueur {index} joue au clavier et à la souris. Ses touches se changent hors de Big Picture, dans Paramètres, sous Manettes.",
-  "Player {number} is on a real Wii Remote in Dolphin, so your friend can't have that place. Choose an emulated one there in Dolphin's settings, then try again.": "Le joueur {number} utilise une vraie télécommande Wii dans Dolphin, donc ton ami ne peut pas avoir cette place. Choisis-y une télécommande émulée dans les paramètres de Dolphin, puis réessaie.",
+  "Player {number} uses a real Wii Remote, so your friend can't have that place. Switch it off in Settings, under Controllers, then try again.": "Le joueur {number} utilise une vraie télécommande Wii, donc ton ami ne peut pas avoir cette place. Désactive-la dans Paramètres, sous Manettes, puis réessaie.",
   "Player {n}": "Joueur {n}",
   "Player {n} has no controller, so games see no one there. Pick a pad above to give them one.": "Le joueur {n} n'a pas de manette, donc les jeux n'y voient personne. Choisis-en une au-dessus.",
   "Player {n} picks one": "Le joueur {n} en choisit un",
