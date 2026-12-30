@@ -840,7 +840,13 @@ impl super::EmulatorBackend for Dolphin {
             // that can't be read counts as Dolphin's defaults.
             let dolphin_ini = ini::read(&user.join("Config").join("Dolphin.ini")).unwrap_or_default();
             command.args(controllers::gamecube_ports_off(&dolphin_ini));
-            command.args(controllers::look_for_remotes(&controllers::own_remotes(app)));
+            let own_remotes = controllers::own_remotes(app);
+            let bluetooth = own_remotes.contains(&true) && crate::pads::has_bluetooth();
+            if own_remotes.contains(&true) {
+                let radio = if bluetooth { "a" } else { "no" };
+                crate::omoio_log::line(&format!("Dolphin: looks for the players' own Wii Remotes; Windows has {radio} Bluetooth radio"));
+            }
+            command.args(controllers::look_for_remotes(&own_remotes, bluetooth));
             if crate::core::figures::is_skylanders(&game.title) {
                 command.args(own_portal_args(&dolphin_ini, crate::own_portal::picked(app, &game.title_id)));
             }

@@ -807,15 +807,24 @@ pub fn set_own_remote(app: &AppHandle, at: usize, own: bool) -> Result<(), Strin
 /// 651 to 745; `DiscoverAndPairWiimotes`, WiimoteReal/IOWin.cpp lines 307 to
 /// 340; `MAIN_WIIMOTE_CONTINUOUS_SCANNING`, off as it ships, Core/Config/
 /// MainSettings.cpp line 210, Dolphin 2609a, read 30 December 2026). For this
-/// run alone, as `gamecube_ports_off` says. Not yet tried with a remote, so
-/// what Dolphin finds, or why it can't, goes in its log of these games
-/// (`LogType::WIIMOTE`, Common/Logging/LogManager.cpp line 154).
-pub fn look_for_remotes(own: &[bool]) -> Vec<String> {
+/// run alone, as `gamecube_ports_off` says.
+///
+/// Not yet tried with a remote, so Dolphin's log of these games has its lines
+/// about them too (`LogType::WIIMOTE`, Common/Logging/LogManager.cpp line
+/// 154): each remote that connected and what failed, at the level Omoio asks
+/// for (log.rs), but not one that was only seen, which Dolphin notes a level
+/// lower. Not without a Bluetooth radio (`bluetooth`): Dolphin then writes an
+/// error twice in every look, about two looks a second for the whole game
+/// (`EnumerateRadios`, IOWin.cpp line 206), which would push the rest out of
+/// the log Omoio keeps. It looks all the same, so Bluetooth switched on
+/// during the game still counts.
+pub fn look_for_remotes(own: &[bool], bluetooth: bool) -> Vec<String> {
     if !own.contains(&true) {
         return Vec::new();
     }
-    ["Dolphin.Core.WiimoteContinuousScanning=True", "Logger.Logs.Wiimote=True"]
-        .iter()
+    let log = bluetooth.then_some("Logger.Logs.Wiimote=True");
+    std::iter::once("Dolphin.Core.WiimoteContinuousScanning=True")
+        .chain(log)
         .flat_map(|setting| ["--config".to_string(), setting.to_string()])
         .collect()
 }
@@ -2114,9 +2123,11 @@ mod tests {
 
     #[test]
     fn dolphin_looks_for_remotes_only_when_someone_has_their_own() {
-        assert!(look_for_remotes(&left_alone(Console::Wii, "[Wiimote1]\r\nSource = 1\r\n")).is_empty());
+        assert!(look_for_remotes(&left_alone(Console::Wii, "[Wiimote1]\r\nSource = 1\r\n"), true).is_empty());
         let own = left_alone(Console::Wii, "[Wiimote2]\r\nSource = 2\r\n");
-        assert_eq!(look_for_remotes(&own)[..2], ["--config", "Dolphin.Core.WiimoteContinuousScanning=True"]);
+        let looks = ["--config", "Dolphin.Core.WiimoteContinuousScanning=True"];
+        assert_eq!(look_for_remotes(&own, false), looks, "no errors in the log all game without Bluetooth");
+        assert_eq!(look_for_remotes(&own, true), [looks, ["--config", "Logger.Logs.Wiimote=True"]].concat());
     }
 
     #[test]

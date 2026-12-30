@@ -42,7 +42,9 @@ sysinfo = "0.39"
 # front, for the pad Omoio plays it through. See raw_input.rs. The event log
 # says what Windows wrote down about an emulator that ended on its own. See
 # event_log.rs. Windows' own joystick functions say whether a controller is
-# plugged in that Omoio can't read. See pads.rs, `windows_lists`. The clock
+# plugged in that Omoio can't read. See pads.rs, `windows_lists`. The
+# Bluetooth piece says whether there is a radio for a Wii Remote to reach.
+# See pads.rs, `has_bluetooth`. The clock
 # that stands still while the PC sleeps times a session. See session.rs.
 # Playing with a friend captures the game's window (Graphics Capture,
 # Direct3D 11), encodes it (Media Foundation), captures the emulator's sound
@@ -53,6 +55,7 @@ sysinfo = "0.39"
 windows = { version = "0.62", features = [
     "Graphics_Capture",
     "Graphics_DirectX_Direct3D11",
+    "Win32_Devices_Bluetooth",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_HumanInterfaceDevice",
     "Win32_Devices_Properties",

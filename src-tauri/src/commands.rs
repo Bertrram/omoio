@@ -2971,6 +2971,8 @@ pub struct ControllerView {
     /// Which players use their own Wii Remote in Wii games. Nothing while
     /// there is no emulator to use one in.
     pub own_remotes: Option<Vec<bool>>,
+    /// Whether Windows has a Bluetooth radio for those remotes.
+    pub bluetooth: bool,
 }
 
 /// The game controllers Windows lists that Omoio can't read, noted in
@@ -3036,6 +3038,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         switch_2: crate::pads::has_switch_2(),
         in_doubt: crate::pads::in_doubt(),
         own_remotes: crate::backends::for_console(Console::Wii).and_then(|backend| backend.own_remotes(&app)),
+        bluetooth: crate::pads::has_bluetooth(),
         inputs: crate::core::pad_layout::INPUTS.to_vec(),
         consoles: crate::backends::all()
             .iter()

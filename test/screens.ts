@@ -105,6 +105,7 @@ function controllers(more: object = {}): object {
     switch_2: false,
     in_doubt: [],
     own_remotes: null,
+    bluetooth: true,
     ...more,
   };
 }
@@ -133,12 +134,15 @@ test("A player can use their own Wii Remote, and is told when that can't be save
   const page = await controllersPage({ own_remotes: own });
   const switches = () => [...page.querySelectorAll<HTMLElement>('.set [role="switch"]')].slice(-4);
   check(switches().map((each) => each.getAttribute("aria-checked")).join() === own.join(), "who has one");
+  check(!page.textContent!.includes("had no Bluetooth"), "said with Bluetooth on");
   answer("set_own_remote", () => {
     throw "Close Dolphin first. It would write over this as it closes.";
   });
   switches()[0].click();
   await until(() => page.textContent!.includes("Close Dolphin first."), "why not");
   check(switches()[0].getAttribute("aria-checked") === "false", "the switch goes back");
+  const without = await controllersPage({ own_remotes: own, bluetooth: false });
+  check(without.textContent!.includes("had no Bluetooth"), "not said without Bluetooth");
 });
 
 test("A stick's label says what pressing it does", async () => {

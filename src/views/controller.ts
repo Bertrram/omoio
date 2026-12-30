@@ -277,11 +277,12 @@ function portalSection(): HTMLElement {
 /// A real Wii Remote for each player, for one who has a Wii game. Dolphin
 /// connects it through Windows' own Bluetooth
 /// (backends/dolphin/controllers.rs, `look_for_remotes`).
-function ownRemotesSection(own: boolean[]): HTMLElement {
+function ownRemotesSection(own: boolean[], bluetooth: boolean): HTMLElement {
   const about = row(
     t("Your own Wii Remote"),
     t("Needs Bluetooth on this PC. Switch it on for a player, start a Wii game, then press 1 and 2 on the remote at the same time. Do that each time you play. To point at the screen you also need a sensor bar with its own power. We haven't tried this ourselves yet.")
   );
+  if (!bluetooth) about.say(t("Windows had no Bluetooth when this page opened. Switch it on in Windows, or plug in a Bluetooth adapter."));
   const players = own.map((on, index) => {
     const player = row(t("Player {n}", { n: index + 1 }));
     const words = (next: boolean) =>
@@ -664,7 +665,7 @@ export async function renderController(): Promise<View> {
   const shown = (content: HTMLElement): View => {
     content.append(portalSection());
     const wii = game ? game.console === "wii" : (store.get().games ?? []).some((each) => each.console === "wii");
-    if (view.own_remotes && (wii || view.own_remotes.includes(true))) content.append(ownRemotesSection(view.own_remotes));
+    if (view.own_remotes && (wii || view.own_remotes.includes(true))) content.append(ownRemotesSection(view.own_remotes, view.bluetooth));
     followPads(content, view);
     return { title: game ? t("Controls for {title}", { title: game.title }) : t("Controllers"), subtitle: subtitleOf(view), content };
   };

@@ -1672,6 +1672,8 @@ export interface ControllerView {
   /// Which players use their own Wii Remote in Wii games. Null without
   /// Dolphin.
   own_remotes: boolean[] | null;
+  /// Windows has a Bluetooth radio for those remotes.
+  bluetooth: boolean;
 }
 
 export function controllerView(titleId: string): Promise<ControllerView> {
