@@ -130,8 +130,9 @@ export function upgradeLanded(el: HTMLElement): void {
   page.querySelector(".up-say")!.replaceChildren(head, ...(one.description ? [text] : []));
 }
 
-/// Offers to get a game's pictures, and `again` once they are there.
-function offer({ title_id: id, title, again: older }: NonNullable<SkylanderUpgrades["read_from"]>, again: () => void, nav: boolean): HTMLElement {
+/// Offers to get a game's pictures, for what `why` says, and calls `again`
+/// once they are there.
+export function picturesOffer({ title_id: id, again: older }: NonNullable<SkylanderUpgrades["read_from"]>, why: string, again: () => void, nav = false): HTMLElement {
   const line = node("div", "up-offer");
   const words = node("p", "");
   words.setAttribute("role", "status");
@@ -153,9 +154,7 @@ function offer({ title_id: id, title, again: older }: NonNullable<SkylanderUpgra
         ? t("The pictures can't be read from the game as it's stored. A temporary copy needs {need} for a few minutes, and {free} is free.", { need: gigabytes(read.copy.need), free: gigabytes(read.copy.free) })
         : read.said
           ? said(read.said)
-          : older
-            ? t("Get the pictures from {title} again to see what these upgrades are.", { title })
-            : t("Get the pictures from {title} to see what these upgrades are.", { title });
+          : why;
   });
   button.onclick = () => void (figureRead(id).running ? stopFigurePictures() : readFigures(id));
   return line;
@@ -182,6 +181,14 @@ export async function findUpgrades(figure: UsedSkylander): Promise<Found | null>
   // One is bought, and the game read can't say which it is.
   if (!upgrades.some(pow)) upgrades.push(...byNumber.upgrades.filter(pow));
   return { figure, known: { ...found, upgrades } };
+}
+
+function offer(from: NonNullable<SkylanderUpgrades["read_from"]>, again: () => void, nav: boolean): HTMLElement {
+  const { title } = from;
+  const why = from.again
+    ? t("Get the pictures from {title} again to see what these upgrades are.", { title })
+    : t("Get the pictures from {title} to see what these upgrades are.", { title });
+  return picturesOffer(from, why, again, nav);
 }
 
 /// The page itself. `nav` marks what a pad can land on, for Big Picture;

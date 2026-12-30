@@ -532,6 +532,8 @@ pub struct UsedSkylander {
     pub symbol: Option<PathBuf>,
     #[serde(flatten)]
     pub progress: figure_data::Progress,
+    /// What its hat does, once a game's hats have been read.
+    pub hat_does: Option<crate::hat_stats::Does>,
 }
 
 /// Every saved Skylander and Creation Crystal a game has written to, read
@@ -543,6 +545,7 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
     };
     let library = crate::core::library::Library::load(&data.join("library.json"));
     let (pictures, symbols) = crate::collection::pictures(&data, library.games());
+    let hats = crate::hat_stats::Hats::load(&data, &library);
     let files = folder(app).ok().and_then(|dir| std::fs::read_dir(dir).ok());
     files
         .into_iter()
@@ -552,7 +555,9 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
         .filter(|path| is_figure(path) && path.metadata().is_ok_and(|file| file.is_file() && file.len() == figure_data::SIZE as u64))
         .filter_map(|path| {
             let figure = as_it_was(&path)?;
-            let progress = figure_data::progress(&figure)?;
+            let mut progress = figure_data::progress(&figure)?;
+            let hat_does = progress.hat_id.and_then(|hat| hats.of(hat, crate::upgrades::last_game(&data, &path).as_deref()));
+            progress.hat = progress.hat.or_else(|| hats.name(progress.hat_id?).map(str::to_string));
             let (id, variant) = (figure_data::id(&figure), figure_data::variant(&figure));
             let element = figures::element(id);
             Some(UsedSkylander {
@@ -569,6 +574,7 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
                     symbols.get(&format!("element-{}", name.as_str()?)).cloned()
                 }),
                 progress,
+                hat_does,
             })
         })
         .collect()

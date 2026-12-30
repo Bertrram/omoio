@@ -17,7 +17,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The files omoio-portraits reads for each Skylanders game on the PS3,
 /// below PS3_GAME, as its main.rs names them (omoio-portraits v0.4.0,
 /// 52b6961, read 9 December 2026), and PARAM.SFO, by which it tells the
-/// game. Giants' badge for a Giant is read from the hub's level; the reader
+/// game. The hats' names are in Giants' and Trap Team's global.bld, and what
+/// they do in the init_setup.bld `characters` takes (v0.6.0's src/hats.rs,
+/// read 30 December 2026). Giants' badge for a Giant is read from the hub's level; the reader
 /// would look through every level for it when the hub has none, and an
 /// image's copy gives it the hub only.
 fn skylanders_files(game: Game) -> Option<&'static [&'static str]> {
@@ -36,6 +38,7 @@ fn skylanders_files(game: Game) -> Option<&'static [&'static str]> {
             "USRDIR/misc/UI_Collection_Champions.arc",
             "USRDIR/misc/ui_collection_traps.arc",
             "USRDIR/misc/ui_villainvault_stream.arc",
+            "USRDIR/permanent/global.bld",
         ],
         _ => return None,
     })
@@ -262,7 +265,7 @@ mod tests {
     #[test]
     fn only_skylanders_games_the_reader_knows_have_files_to_copy() {
         assert!(skylanders_files(Game::Spyro).is_some_and(|files| files.contains(&"USRDIR/uigameimage.str")));
-        assert!(skylanders_files(Game::TrapTeam).is_some_and(|files| files.len() == 4));
+        assert!(skylanders_files(Game::TrapTeam).is_some_and(|files| files.len() == 5 && files.contains(&"USRDIR/permanent/global.bld")));
         assert_eq!(skylanders_files(Game::SuperChargers), None);
         assert!([Game::Spyro, Game::Giants, Game::SwapForce, Game::TrapTeam]
             .iter()

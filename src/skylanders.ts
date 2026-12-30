@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import type { SkylandersGame, UsedSkylander } from "./api";
+import type { HatBonuses, SkylandersGame, UsedSkylander } from "./api";
 import { centreHalf, image, node, svg } from "./menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
 import { playTimeText, whenText } from "./playTime";
@@ -76,19 +76,47 @@ export function skylanderElement(figure: UsedSkylander): HTMLElement {
   return line;
 }
 
-/// Everything its own data says, a line each. What isn't known isn't there.
-export function skylanderFacts(figure: UsedSkylander): [string, string][] {
-  const facts: [string, string | null][] = [
+export type HatStat = keyof HatBonuses;
+
+/// In the order the games show them.
+export const HAT_STATS: [HatStat, string][] = [
+  ["critical", t("Critical hit")],
+  ["armor", t("Armor")],
+  ["speed", t("Speed")],
+  ["elemental", t("Elemental power")],
+];
+
+/// "+3 critical hit, +5 armor".
+export function bonusText({ critical, armor, speed, elemental }: HatBonuses): string {
+  const all = [
+    critical && t("+{n} critical hit", { n: critical }),
+    armor && t("+{n} armor", { n: armor }),
+    speed && t("+{n} speed", { n: speed }),
+    elemental && t("+{n} elemental power", { n: elemental }),
+  ];
+  return all.filter(Boolean).join(", ") || t("No bonus");
+}
+
+function hatDoes({ hat_does: does }: UsedSkylander): string | undefined {
+  if (!does) return undefined;
+  const bonuses = bonusText(does.bonuses);
+  return does.from ? t("{bonuses} in {game}", { bonuses, game: SKYLANDER_GAMES[does.from] }) : bonuses;
+}
+
+/// Everything its own data says, a line each, and what more there is to say
+/// of it. What isn't known isn't there.
+export function skylanderFacts(figure: UsedSkylander): [string, string, string?][] {
+  const facts: [string, string | null, string?][] = [
     [figure.kind === "crystal" ? t("Name") : t("Nickname"), figure.nickname],
     [t("Level"), figure.level?.toString() ?? null],
     [t("Experience"), figure.experience?.toLocaleString(locale) ?? null],
     [t("Gold"), figure.gold?.toLocaleString(locale) ?? null],
     [t("Time played"), figure.seconds === null ? null : playTimeText(figure.seconds)],
     [t("Last used"), figure.last_used && whenText(dayOf(figure.last_used))],
-    [t("Hat"), figure.hat],
+    [t("Hat"), figure.hat, hatDoes(figure)],
     [t("Hero points"), figure.hero_points?.toString() ?? null],
   ];
-  return facts.filter((fact): fact is [string, string] => fact[1] !== null);
+  return facts.filter((fact): fact is [string, string, string?] => fact[1] !== null);
 }
 
 /// Why something a player would look for isn't there.
