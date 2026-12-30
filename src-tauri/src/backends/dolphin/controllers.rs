@@ -146,18 +146,52 @@ pub enum Remote {
     Sideways,
 }
 
+/// The Wii games that want another remote than the one with a Nunchuk, by the
+/// first three characters of their id, which every region's disc shares, and
+/// what the settings sheet says of each. Wii Sports has the player take off
+/// whatever is plugged into the remote (Discord, 30 December 2026). All but
+/// Wii Sports, Wii Play and Wario Land have no Nunchuk among their
+/// accessories at GameTDB, and those three have it as optional (gametdb.com).
+/// How each is held is from Wikipedia's pages on the games ("holding the Wii
+/// Remote sideways" and the like, and Boxing as the one Wii Sports game and
+/// Tanks as the one Wii Play game for the Nunchuk) and, for Super Paper
+/// Mario, GameSpot's review. All read 30 December 2026, none tried by Omoio's
+/// makers.
+const WITHOUT_NUNCHUK: [(&str, Remote, &str); 6] = [
+    (
+        "RSP",
+        Remote::Alone,
+        "Wii Sports wants the Nunchuk taken off, except in Boxing. For Boxing, choose Remote and Nunchuk, with \
+         Nunchuk shake.",
+    ),
+    ("RHA", Remote::Alone, "This game is played with the remote on its own."),
+    ("SUK", Remote::Sideways, HELD_SIDEWAYS),
+    ("RK5", Remote::Sideways, HELD_SIDEWAYS),
+    ("RWL", Remote::Sideways, HELD_SIDEWAYS),
+    ("R8P", Remote::Sideways, HELD_SIDEWAYS),
+];
+const HELD_SIDEWAYS: &str = "This game is played with the remote held sideways.";
+
 /// The choices in the words the sheet shows, which Omoio's settings keep.
 pub const REMOTE_CHOICES: [&str; 4] =
     ["Remote and Nunchuk", "Remote and Nunchuk, with Nunchuk shake", "Remote on its own", "Remote held sideways"];
 
 impl Remote {
-    pub fn chosen(choice: Option<&str>) -> Self {
+    /// As chosen for the game, or as it wants the remote itself.
+    pub fn chosen(choice: Option<&str>, title_id: &str) -> Self {
         match REMOTE_CHOICES.iter().position(|known| Some(*known) == choice) {
+            Some(0) => Self::Nunchuk,
             Some(1) => Self::NunchukShake,
             Some(2) => Self::Alone,
             Some(3) => Self::Sideways,
-            _ => Self::Nunchuk,
+            _ => Self::wanted(title_id).map_or(Self::Nunchuk, |(remote, _)| remote),
         }
+    }
+
+    /// The remote a game of `WITHOUT_NUNCHUK` wants, and why.
+    pub fn wanted(title_id: &str) -> Option<(Self, &'static str)> {
+        let game = game_id(title_id)?.get(..3)?;
+        WITHOUT_NUNCHUK.iter().find(|(id, ..)| *id == game).map(|(_, remote, why)| (*remote, *why))
     }
 
     /// `WII` for the remote held this way, for the Controller screen.
@@ -2018,7 +2052,7 @@ mod tests {
     #[test]
     fn every_place_with_a_name_is_bound() {
         for choice in REMOTE_CHOICES {
-            let remote = Remote::chosen(Some(choice));
+            let remote = Remote::chosen(Some(choice), "");
             let mut named: Vec<&str> = remote.button_names().iter().map(|(place, _)| *place).collect();
             let mut bound: Vec<&str> = remote.keys().iter().flat_map(|(_, places)| places.iter().copied()).collect();
             named.sort();
@@ -2026,6 +2060,17 @@ mod tests {
             bound.dedup();
             assert_eq!(named, bound, "{choice}");
         }
-        assert_eq!(Remote::chosen(None), Remote::Nunchuk);
+    }
+
+    #[test]
+    fn a_game_without_a_nunchuk_gets_its_remote_until_another_is_chosen() {
+        assert_eq!(Remote::chosen(None, ""), Remote::Nunchuk);
+        assert_eq!(Remote::chosen(None, "SSPP52"), Remote::Nunchuk);
+        assert_eq!(Remote::chosen(None, "RSPP01"), Remote::Alone);
+        assert_eq!(Remote::chosen(None, "SUKE01"), Remote::Sideways);
+        assert_eq!(Remote::chosen(Some(REMOTE_CHOICES[0]), "RSPP01"), Remote::Nunchuk);
+        assert_eq!(Remote::chosen(Some(REMOTE_CHOICES[1]), "RSPP01"), Remote::NunchukShake);
+        // A PS3 game's id is no Wii game's, whatever it begins with.
+        assert_eq!(Remote::wanted("RSPE00001"), None);
     }
 }

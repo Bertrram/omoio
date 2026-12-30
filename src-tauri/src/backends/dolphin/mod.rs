@@ -310,7 +310,7 @@ fn omoio_settings(app: &AppHandle) -> Settings {
 
 /// How the Wii Remote is held in this game. An empty id is every game.
 fn remote(app: &AppHandle, title_id: &str) -> controllers::Remote {
-    controllers::Remote::chosen(omoio_settings(app).wii_remotes.get(title_id).map(String::as_str))
+    controllers::Remote::chosen(omoio_settings(app).wii_remotes.get(title_id).map(String::as_str), title_id)
 }
 
 impl Dolphin {
@@ -640,18 +640,26 @@ impl super::EmulatorBackend for Dolphin {
         if smooth.is_some() {
             game_config::beside_a_frame_rate(&mut options);
         }
+        let mut reasons = std::collections::BTreeMap::new();
+        let mut omoio_defaults = Vec::new();
         if self.console == Console::Wii {
             options.push(remote_option());
+            let wanted = controllers::Remote::wanted(&game.title_id);
+            if wanted.is_some() {
+                omoio_defaults.push(WII_REMOTE.to_string());
+            }
             if let Some(choice) = omoio_settings(app).wii_remotes.get(&game.title_id) {
                 chosen.insert(WII_REMOTE.to_string(), choice.clone());
+            } else if let Some((_, why)) = wanted {
+                reasons.insert(WII_REMOTE.to_string(), why.to_string());
             }
         }
         Ok(GameSettings {
             emulator: "Dolphin".to_string(),
             options,
             chosen,
-            reasons: std::collections::BTreeMap::new(),
-            omoio_defaults: Vec::new(),
+            reasons,
+            omoio_defaults,
             common_groups: [game_config::GROUP, game_config::PROCESSOR, "Controls"].map(String::from).to_vec(),
             picture: None,
             smooth,
