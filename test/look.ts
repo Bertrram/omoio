@@ -30,15 +30,17 @@ const lacking = q.has("nopic") ? 12 : -1;
 const state = q.get("state");
 const TT = { title_id: "BLES02055", title: "Skylanders Trap Team", console: "ps3", available: state !== "away" };
 const IMAG = { title_id: "WUD1", title: "Skylanders Imaginators", console: "wiiu", available: true };
-const from = !state || state === "nogame" ? [] : state.startsWith("copy") || state === "full" ? [IMAG] : [TT];
+const from = !state || state === "nogame" || state === "locked" ? [] : state === "both" ? [IMAG, TT] : state.startsWith("copy") || state === "full" ? [IMAG] : [TT];
 answer("skylander_hats", () => ({
   hats: unread ? [] : all.map(([id, name]) => ({ id, name, picture: id === lacking ? null : drawn(id), games: giants(id) ? ["trapteam", "giants"] : ["trapteam"], read: [{ game: "trapteam", bonuses: made(id) }, ...(id === 92 || id === 12 ? [{ game: "giants", bonuses: { ...zero, critical: 15, armor: 15 } }] : [])] })),
   names: Object.fromEntries(names as [number, string][]),
   read_from: from,
+  locked: state === "locked" ? "Skylanders Trap Team" : null,
 }));
 answer("may_read_by_itself", () => state !== "waiting");
 answer("stop_figure_pictures", () => null);
-answer("get_figure_pictures", () => {
+answer("get_figure_pictures", ({ titleId }) => {
+  if (state === "both") { if (titleId === "WUD1") return { copy: { need: 20 * 2 ** 30, free: 61 * 2 ** 30 } }; throw "Couldn't read the pictures out of the game."; }
   if (state === "copy") return { copy: { need: 20 * 2 ** 30, free: 61 * 2 ** 30 } };
   if (state === "full") return { copy: { need: 20 * 2 ** 30, free: 9 * 2 ** 30 } };
   if (state === "failed") throw "Couldn't read the pictures out of the game.";
