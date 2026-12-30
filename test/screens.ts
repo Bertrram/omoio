@@ -18,6 +18,7 @@ import { importDropped, importing, openImportSheet } from "../src/components/imp
 import { startUpdateChecks, updateControls } from "../src/components/omoioUpdate";
 import { watchForRealPortal } from "../src/components/realPortal";
 import { aboutStartingOver, openSaves } from "../src/components/savesSheet";
+import { readFigures } from "../src/components/figureRead";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPacks } from "../src/components/packsSheet";
 import { renderPlayingBar } from "../src/components/playingBar";
@@ -2919,7 +2920,7 @@ function hatOf(id: number, name: string, read: ReadHat["read"], picture: string 
 /// The Skylanders page at its hats, with these figures, what was read and
 /// what the saves say.
 async function atHats(used: UsedSkylander[], read: Partial<SkylanderHats>, collected: CollectedHats[] = []): Promise<HTMLElement> {
-  const hats: SkylanderHats = { hats: [], names: {}, read_from: [], ...read };
+  const hats: SkylanderHats = { hats: [], names: {}, read_from: [], locked: null, ...read };
   const figure = (id: number) => {
     const saved = used.filter((each) => each.id === id).map(({ name }) => ({ name, at: 1 }));
     return { id, variant: 0, name: saved[0].name, kind: "character", element: "fire", class: null, half: null, games: ["giants"], nintendo_only: false, picture: null, saved } as unknown as CollectedFigure;
@@ -3102,7 +3103,8 @@ test("A hat isn't called missing, nor none missing, on the word of saves that we
   choose(page, "Game", "");
 });
 
-const readBox = (page: HTMLElement) => page.querySelector<HTMLElement>(".hats-read")!;
+const readBoxes = (page: HTMLElement) => [...page.querySelectorAll<HTMLElement>(".hats-read:not(.gone)")];
+const readBox = (page: HTMLElement) => readBoxes(page)[0];
 const reads = () => called.filter((command) => command === "get_figure_pictures").length;
 /// Long enough for whatever starts by itself to have started.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
@@ -3179,9 +3181,104 @@ test("Stop keeps the hats from being read by themselves again", async () => {
   buttonSaying("Get pictures", page).click();
   await until(() => reads() === 2, "when asked");
   check(localStorage.getItem("pictures-stopped-HATS4") === null, "it is wanted now");
+  // Asked for again, so the next one goes on by itself.
+  read.fail("over");
+  await until(() => reads() === 3, "the next game");
+  check(readBox(page).textContent!.includes("Taking the hat pictures from Skylanders Giants"), readBox(page).textContent!);
   // Nothing is left running for the next test.
   read.fail("over");
   await settle();
+});
+
+const COPY = { copy: { need: 20 * 2 ** 30, free: 60 * 2 ** 30 } };
+
+test("A copy that was told of on a game's page isn't made by the Skylanders page, or by Get pictures", async () => {
+  const asked: { titleId: string; copy: boolean }[] = [];
+  answer("may_read_by_itself", () => true);
+  answer("get_figure_pictures", (args) => {
+    asked.push(args as (typeof asked)[number]);
+    return COPY;
+  });
+  await readFigures("HATS10");
+  const from = { read_from: [{ title_id: "HATS10", title: "Skylanders Imaginators", console: "wiiu" } as SkylanderHats["read_from"][number]] };
+  const page = await atHats([rocky()], from);
+  await settle();
+  check(asked.length === 1, "the page asked again by itself");
+  check(readBox(page).textContent!.includes("20 GB") && buttonSaying("Make a copy", page) !== null, readBox(page).textContent!);
+  await readFigures("HATS10");
+  check(asked.length === 2 && asked.every(({ copy }) => !copy), JSON.stringify(asked));
+});
+
+test("Big Picture asks before it makes a copy it already knew of", async () => {
+  const asked: { copy: boolean }[] = [];
+  answer("get_figure_pictures", (args) => {
+    asked.push(args as (typeof asked)[number]);
+    return COPY;
+  });
+  answer("figure_pictures", () => ({ folder: "", names: [], elsewhere: {}, to_get: true }));
+  answer("pads_connected", () => [PAD]);
+  answer("get_settings", () => ({}));
+  answer("portal_button", () => "Guide");
+  await readFigures("HATS11");
+  const page = onScreen(renderBigPicture());
+  store.setGames([{ ...OWNED, title_id: "HATS11", console: "wiiu", toy_menu: true, figure_pictures: true, set_up: true, available: true, last_played: 1_700_000_000, size_bytes: 0 } as Game]);
+  document.body.classList.add("bp-on");
+  store.setBigPicture({ on: true, suspended: false });
+  const dialog = () => page.querySelector<HTMLElement>(".bp-dialog.open");
+  try {
+    await until(() => page.querySelector('[data-game="HATS11"]'), "the game");
+    page.querySelector<HTMLElement>('[data-game="HATS11"]')!.click();
+    const get = () => page.querySelector<HTMLElement>('[data-key="game:pictures"]:not(.gone)');
+    await until(get, "Get pictures");
+    get()!.click();
+    await until(dialog, "the question");
+    check(dialog()!.textContent!.includes("Make a temporary copy?") && asked.length === 2 && asked.every(({ copy }) => !copy), JSON.stringify(asked));
+    buttonSaying("Make a copy", dialog()!).click();
+    await until(() => asked.length === 3, "the copy");
+    check(asked[2].copy, "once it was said yes to");
+    await settle();
+  } finally {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    store.setBigPicture({ on: false, suspended: false });
+    document.body.classList.remove("bp-on");
+    store.setGames([]);
+  }
+});
+
+test("A game stopped before Omoio was opened again says how asking for it went", async () => {
+  for (const [id, title] of [["HATS12", "Skylanders Giants"], ["HATS13", "Skylanders Imaginators"]]) {
+    localStorage.setItem(`pictures-stopped-${id}`, "yes");
+    const read = reading();
+    const page = await atHats([rocky()], { read_from: [{ title_id: id, title, console: "wiiu" } as SkylanderHats["read_from"][number]] });
+    await settle();
+    check(reads() === (id === "HATS12" ? 0 : 1) && readBox(page).textContent!.includes("You stopped it."), readBox(page).textContent!);
+    buttonSaying("Get pictures", page).click();
+    if (id === "HATS12") read.fail("No internet.");
+    else read.end(COPY);
+    await settle();
+    check(!readBox(page).textContent!.includes("Taking"), "as if it were still read");
+    if (id === "HATS12") check(readBox(page).textContent!.includes("No internet.") && buttonSaying("Try again", page) !== null, readBox(page).textContent!);
+    else check(readBox(page).textContent!.includes("20 GB") && buttonSaying("Make a copy", page) !== null, readBox(page).textContent!);
+    const before = reads();
+    store.setView("library");
+    store.setView("skylanders");
+    await settle();
+    check(reads() === before, "again by itself");
+  }
+});
+
+test("A read that failed is told beside the game that waits for a copy", async () => {
+  answer("may_read_by_itself", () => true);
+  answer("get_figure_pictures", ({ titleId }) => {
+    if (titleId === "HATS14") return COPY;
+    throw "The disc is damaged.";
+  });
+  const from = [{ title_id: "HATS14", title: "Skylanders Imaginators", console: "wiiu" }, { title_id: "HATS15", title: "Skylanders Trap Team" }];
+  const page = await atHats([rocky()], { read_from: from });
+  await until(() => readBoxes(page).length === 2, "both");
+  const [copy, failed] = readBoxes(page);
+  check(copy.textContent!.includes("20 GB") && buttonSaying("Make a copy", copy) !== null, copy.textContent!);
+  check(failed.textContent!.includes("The disc is damaged.") && buttonSaying("Try again", failed) !== null, failed.textContent!);
 });
 
 test("The hats wait for a game that runs, and go on after it", async () => {
@@ -3211,6 +3308,8 @@ test("Where no hat picture can come from is said plainly", async () => {
   answer("may_read_by_itself", () => true);
   const none = await atHats([rocky()], {}, []);
   check(readBox(none).textContent!.includes("Imaginators or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii") && !readBox(none).querySelector("button"), readBox(none).textContent!);
+  const locked = await atHats([rocky()], { locked: "Skylanders Trap Team" }, []);
+  check(readBox(locked).textContent!.includes("from Skylanders Trap Team") && readBox(locked).textContent!.includes("encrypted PS3 disc image") && !readBox(locked).textContent!.includes("your own copy"), readBox(locked).textContent!);
   const away = await atHats([rocky()], { read_from: [{ title_id: "HATS7", title: "Skylanders Trap Team", available: false } as SkylanderHats["read_from"][number]] }, []);
   check(readBox(away).textContent!.includes("Connect its drive"), readBox(away).textContent!);
   await settle();
@@ -3262,7 +3361,7 @@ test("The figures are shown before the hats have been looked for", async () => {
   }));
   store.setView("skylanders");
   await until(() => railItem(skylandersPlace, "Undead"), "the figures while the hats wait");
-  hatsRead({ hats: [hatOf(1, "Combat Hat", [{ game: "giants", bonuses: NO_BONUS }])], names: {}, read_from: [] });
+  hatsRead({ hats: [hatOf(1, "Combat Hat", [{ game: "giants", bonuses: NO_BONUS }])], names: {}, read_from: [], locked: null });
   await until(() => railItem(skylandersPlace, "Hats")?.textContent!.includes("1"), "the hats once they come");
 });
 

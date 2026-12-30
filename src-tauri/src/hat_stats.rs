@@ -123,6 +123,8 @@ pub struct Overview {
     /// The games in the library to read hats from, newer than those read. The
     /// newest first, and the next in case that one can't be read.
     read_from: Vec<Source>,
+    /// The newest left out of those because its disc image is encrypted.
+    locked: Option<&'static str>,
 }
 
 fn bonuses(read: &[ReadBonus]) -> Option<Bonuses> {
@@ -303,8 +305,8 @@ pub fn overview(data: &Path, can_read: bool) -> Overview {
     let had = hats.newest(|one| !one.pictures.is_empty()).min(hats.newest(|one| one.hats.values().any(|hat| hat.bonuses.is_some())));
     let wanted = |game: &library::Game| known(game).filter(|&which| had.is_none_or(|had| which > had));
     let has = |folder: &Path| read(folder).is_some() && folder.join(PICTURES).is_dir();
-    let read_from = if can_read { upgrades::sources(data, &library, None, wanted, has) } else { Vec::new() };
-    Overview { hats: hats.listed(), names: hats::all().collect(), read_from }
+    let (read_from, locked) = if can_read { upgrades::sources(data, &library, None, wanted, has) } else { Default::default() };
+    Overview { hats: hats.listed(), names: hats::all().collect(), read_from, locked }
 }
 
 #[cfg(test)]
@@ -474,6 +476,23 @@ mod tests {
             assert_eq!(from(), if id == "WUD1" { vec!["WUD2"] } else { vec![] }, "Trap Team's are taken over by it");
         }
         assert!(data.hats().picture(12).unwrap().to_string_lossy().contains("WUD2"));
+    }
+
+    #[test]
+    fn a_game_with_an_encrypted_image_is_named() {
+        let data = Data::new("locked");
+        let mut image = vec![0; 0x1000];
+        image[0xF70..0xF80].copy_from_slice(b"Encrypted 3K BLD");
+        std::fs::write(data.0.join("Trap Team.iso"), image).unwrap();
+        let path = serde_json::to_string(&data.0.join("Trap Team.iso")).unwrap();
+        let game = |id: &str, title: &str, path: &str| format!(r#"{{"console":"ps3","title_id":"{id}","title":"{title}","version":null,"update_version":null,"path":{path},"size_bytes":1}}"#);
+        let trap_team = game("BLES02055", "Skylanders Trap Team", &path);
+        data.write("library.json", &format!(r#"{{"games":[{trap_team}]}}"#));
+        let found = overview(&data.0, true);
+        assert_eq!((found.read_from.len(), found.locked), (0, Some(Game::TrapTeam.name())));
+        assert_eq!(overview(&data.0, false).locked, None, "with a reader that has none to give");
+        data.write("library.json", &format!(r#"{{"games":[{trap_team},{}]}}"#, game("BLES01689", "Skylanders Giants", r#""x""#)));
+        assert_eq!(overview(&data.0, true).read_from.len(), 1, "the one that can be read");
     }
 
     #[test]

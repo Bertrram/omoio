@@ -155,7 +155,7 @@ export function picturesOffer({ title_id: id, again: older }: NonNullable<Skylan
           ? said(read.said)
           : why;
   });
-  button.onclick = () => void (figureRead(id).running ? stopFigures(id) : readFigures(id));
+  button.onclick = () => void (figureRead(id).running ? stopFigures(id) : readFigures(id, copyOffered(figureRead(id))));
   return line;
 }
 
