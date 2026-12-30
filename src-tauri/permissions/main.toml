@@ -128,6 +128,7 @@ commands.allow = [
     "portal_menu_note",
     "portal_game",
     "portal_made_figures",
+    "portal_make",
     "pads_held",
     "steam_running",
     "figure_characters",

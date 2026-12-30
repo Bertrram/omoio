@@ -26,6 +26,7 @@ import {
   portalGuests,
   portalLoad,
   portalLoadHalves,
+  portalMake,
   portalGame,
   portalMadeFigures,
   portalMenuFamily,
@@ -3270,6 +3271,22 @@ async function putOn(name: string, figure: Figure | undefined, offer: Offer | un
   return done && Boolean(onPortal[slot]);
 }
 
+/// Has the emulator make a swapper's half and leaves it off the portal, for
+/// `putBothHalves`. True as well when this emulator can't, and then nothing
+/// is made.
+async function makeHalf(offer: Offer): Promise<boolean> {
+  const slot = await makeRoom(offer.kind);
+  if (slot < 0) return false;
+  const making: Notice = {
+    kind: "working",
+    title: t("Making {name}…", { name: offer.name }),
+    detail: t("A new figure, kept for next time."),
+    picture: [pictureOf(offer.id, offer.variant)],
+  };
+  // Going on is what's told of, and it follows at once.
+  return change(making, async () => ({ names: (await portalMake(slot, offer))?.names ?? [...onPortal] }), () => making);
+}
+
 /// Puts a swapper's saved halves on in one go: SWAP Force takes two that reach
 /// it a moment apart for one half and no Skylander. Says whether both are on.
 async function putBothHalves(figures: Figure[], called: string): Promise<boolean> {
@@ -3396,8 +3413,8 @@ function addWhy(why: string | null) {
   if (why && notice) notify({ ...notice, kind: notice.kind === "done" ? "info" : notice.kind, detail: [why, notice.detail].filter(Boolean).join(" ") });
 }
 
-/// Both halves of a swapper, one after the other, each the saved figure when
-/// there is one. The top and bottom may be of different characters, and then
+/// Both halves of a swapper, at once where they can be, each the saved figure
+/// when there is one. The top and bottom may be of different characters, and then
 /// they are kept as a pair in the Saved tab. From there one press asked for
 /// both (`together`), so a first half without its second comes off again. A
 /// half that is on already keeps its place, and the one it stood with makes
@@ -3445,8 +3462,15 @@ async function putSwapper(top: Offer, bottom: Offer, together = false) {
     // One standing in another swapper stays there, and this one gets its own.
     const fileFor = (half: Offer) =>
       onPortal.includes(half.name) ? mine.find((figure) => offerOf(figure)?.name === half.name && !isSavedOn(figure)) : savedFor(half);
-    const files = halves.flatMap((half) => (modes.bringsOwn(half.id) ? [] : (fileFor(half) ?? [])));
-    if (files.length === 2) return putBothHalves(files, called);
+    if (halves.length === 2 && !halves.some((half) => modes.bringsOwn(half.id))) {
+      // Made in its place, a new half would stand alone beside the others until
+      // the second is made: a third half where a swapper is on (halves.ts).
+      if (filled().length > 0) {
+        for (const half of halves) if (!fileFor(half) && !(await makeHalf(half))) return false;
+      }
+      const files = halves.flatMap((half) => fileFor(half) ?? []);
+      if (files.length === 2) return putBothHalves(files, called);
+    }
     for (const half of halves) {
       const second = onPortal.includes(half.name);
       const saved = fileFor(half);

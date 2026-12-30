@@ -417,6 +417,7 @@ pub fn run() {
             commands::portal_menu_note,
             commands::portal_game,
             commands::portal_made_figures,
+            commands::portal_make,
             commands::pads_held,
             commands::steam_running,
             commands::figure_characters,

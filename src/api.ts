@@ -2073,6 +2073,12 @@ export function portalCreate(slot: number, character: Character): Promise<{ name
   return invoke("portal_create", { slot, character });
 }
 
+/// `portalCreate`, with the figure off the portal afterwards. The slot has to
+/// be free. `null` when the emulator would need its windows for all of it.
+export function portalMake(slot: number, character: Character): Promise<{ names: string[]; path: string } | null> {
+  return invoke("portal_make", { slot, character });
+}
+
 /// The pad button that opens the portal menu while a Skylanders game runs,
 /// as a place such as "Guide".
 export function portalButton(): Promise<string> {

@@ -15,8 +15,9 @@ use std::time::{Duration, Instant};
 /// was measured on the Xbox 360 by the makers of SwapForceRecomp (issue 92,
 /// read 30 December 2026): with 0.1 to 0.28 seconds between them the game
 /// starts with the first half alone and asks for a Skylander again, and from
-/// 0.38 seconds on it takes the second as it comes. So halves go on right
-/// after each other, or this far apart.
+/// 0.38 seconds on it takes the second as it comes. They tried each gap twice,
+/// and whether the other consoles' versions do the same is not known. So halves
+/// go on right after each other, or this far apart.
 const HALVES_APART: Duration = Duration::from_millis(500);
 /// Within this they still count as at once.
 const AT_ONCE: Duration = Duration::from_millis(50);

@@ -3703,6 +3703,54 @@ pub async fn portal_create(
     Ok(Made { names: crate::portal_lock::as_shown(names), path })
 }
 
+/// `portal_create`, with the figure off the portal afterwards. `slot` has to be
+/// free, since one made by the emulator's own figure maker is on there for a
+/// moment. `None` where windows do all the work: the halves of a swapper, which
+/// this is for, never go on together there, and it would only take longer.
+#[tauri::command]
+pub async fn portal_make(app: AppHandle, slot: usize, character: crate::core::figures::Character) -> Result<Option<Made>, String> {
+    let (backend, pid) = running_emulator(&app)?;
+    let file = crate::portal_menu::new_figure(&app, &character.name)?;
+    let (path, made) = (file.clone(), character.clone());
+    let asked = std::time::Instant::now();
+    let names = tauri::async_runtime::spawn_blocking(move || {
+        backend.portal_is_quiet(pid).then(|| make_aside(backend, pid, slot, &character, &path))
+    })
+    .await;
+    // Even when the errand panicked, so the game is let hear again.
+    crate::portal_menu::take_front(&app);
+    let Some(names) = names.map_err(|e| e.to_string())? else { return Ok(None) };
+    let what = format!("made {} ({} {:#06x}) through slot {slot} and left it off", made.name, made.id, made.variant);
+    note_portal(&app, &what, asked, &names);
+    // As in `portal_create`, also after a problem.
+    if file.is_file() {
+        crate::portal_menu::made(&app, &file, &made);
+        crate::figure_notes::putting_on(pid, &file);
+    }
+    Ok(Some(Made { names: crate::portal_lock::as_shown(names?), path: file.to_string_lossy().into_owned() }))
+}
+
+/// Has the emulator make a figure of `character` into `file`, off the portal
+/// afterwards. One that can only make it by putting it on does so in `slot`.
+/// Gives what the portal holds.
+pub(crate) fn make_aside(
+    backend: &dyn EmulatorBackend,
+    pid: u32,
+    slot: usize,
+    character: &crate::core::figures::Character,
+    file: &Path,
+) -> Result<Vec<String>, String> {
+    if backend.portal_make(pid, character, file)? {
+        return Ok(crate::portal_lock::with(pid, |portal| portal.on.clone()));
+    }
+    let numbers = Some([character.id, character.variant]);
+    crate::portal_lock::host_puts(pid, slot, file, numbers, || backend.portal_create(pid, slot, character, file))?;
+    // Long enough for the game to have seen it, so it is told of the figure
+    // leaving too (portal_ipc.rs, `SETTLE`).
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    crate::portal_lock::clears(pid, slot, || backend.portal_clear(pid, slot))
+}
+
 /// The pad button that opens the portal menu, as a place on the pad.
 #[tauri::command]
 pub fn portal_button(app: AppHandle) -> String {
