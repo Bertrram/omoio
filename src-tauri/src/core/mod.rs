@@ -15,6 +15,7 @@ pub mod figure_notes;
 pub mod figures;
 pub mod files;
 pub mod game_settings;
+pub mod hat_saves;
 pub mod hats;
 pub mod imaginators;
 pub mod import_warning;
