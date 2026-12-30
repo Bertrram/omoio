@@ -862,6 +862,7 @@ pub fn write(app: &AppHandle, console: Console, title_id: &str, players: &[Playe
     if !super::install::exe_path(app)?.is_file() {
         return Ok(());
     }
+    let players = &friend::as_served(players)[..];
     friend::is_served(players)?;
     let plugged = crate::pads::connected();
     let ids = |device: &str| usb_ids(device);
@@ -1148,7 +1149,11 @@ fn without_own_profiles(text: &str, console: Console, game: &str) -> String {
 /// person about to press Play. `None` when they have one.
 pub fn missing_first_player(players: &[Player], connected: &[Pad]) -> Option<String> {
     let ids = |device: &str| usb_ids(device);
-    missing(players, connected, &|player: &Player| device(&player.pad, &ids).is_some())
+    missing(players, connected, &|player: &Player| {
+        // An older pad is played through Omoio once the game starts
+        // (`dsu::add_own`).
+        device(&player.pad, &ids).is_some() || crate::hid_pad::reads(&player.pad.device)
+    })
 }
 
 fn missing(players: &[Player], connected: &[Pad], usable: &dyn Fn(&Player) -> bool) -> Option<String> {

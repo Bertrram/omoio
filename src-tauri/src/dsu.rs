@@ -1,6 +1,6 @@
 //! Pads an emulator reads over the network, played by Omoio: the keyboard and
-//! mouse (keyboard_pad.rs), a friend's pad on another PC, or one the host and
-//! a friend pass between them. Each is in a slot of its own (`start`).
+//! mouse (keyboard_pad.rs), a friend's pad on another PC, one the host and a
+//! friend pass between them, or a pad here the emulator can't read itself. Each is in a slot of its own (`start`).
 //!
 //! Cemu reads pads from servers that speak the "cemuhook" protocol, the
 //! one DS4Windows and BetterJoy serve: UDP on this machine, Cemu asking and
@@ -53,7 +53,7 @@ use crate::backends::rpcs3::overlay;
 use crate::coop::Seating;
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::turns::{Turns, Way};
-use crate::core::pad_layout::Player;
+use crate::core::pad_layout::{Pad, Player};
 use crate::core::pad_state::LetGo;
 use crate::core::tilt::StickTilt;
 use crate::keyboard_pad::{self, Aim, Snapshot};
@@ -247,6 +247,8 @@ pub fn read_request(packet: &[u8]) -> Option<Request> {
 
 struct Running {
     slots: Vec<u8>,
+    /// The device of each `Source::Own` and its slot.
+    own: Vec<(String, u8)>,
     /// The slot of `Source::Tilt`, if it is one of them.
     tilt: Option<u8>,
     stop: Arc<AtomicBool>,
@@ -274,6 +276,8 @@ pub enum Source {
     Friend(Arc<FriendPad>),
     /// The host and a friend, passing one pad between them.
     Turns(Arc<Mutex<Turns>>, HostPad, Arc<FriendPad>),
+    /// A pad on this PC the emulator can't read itself (hid_pad.rs).
+    Own(Player),
     /// Only the motion of a pad on this PC that has none of its own, leaned
     /// with its right stick. The emulator reads its buttons itself.
     Tilt(Player, StickTilt),
@@ -323,15 +327,44 @@ pub fn seats(players: &[Player], seating: Option<&Seating>, aim: Option<Aim>) ->
     seats
 }
 
+/// A slot no seat has yet, the friend's and the keyboard's last.
+fn free_slot(seats: &[(u8, Source)]) -> Option<u8> {
+    [2, 3, 1, 0].into_iter().find(|slot| seats.iter().all(|(taken, _)| taken != slot))
+}
+
+/// Adds to `seats` each player's pad that the emulator can't read and Omoio
+/// can, as `reads` says. Nobody's but the two who play while they take turns,
+/// and not one whose place a friend has.
+pub fn add_own(
+    seats: &mut Vec<(u8, Source)>,
+    players: &[Player],
+    seating: Option<&Seating>,
+    reads: impl Fn(&Pad) -> bool,
+) {
+    let sits_out = match seating.map(|seating| seating.way) {
+        Some(Way::Turns) => return,
+        Some(Way::Two) => Some(crate::core::pad_layout::friends_place(Way::Two)),
+        None => None,
+    };
+    for (at, player) in players.iter().enumerate() {
+        if Some(at) == sits_out || !reads(&player.pad) {
+            continue;
+        }
+        if let Some(slot) = free_slot(seats) {
+            seats.push((slot, Source::Own(player.clone())));
+        }
+    }
+}
+
 /// Adds to `seats` a pad that leans with player 1's right stick, for a game
 /// where only they play, on the GamePad, and some of it is played by tilting
-/// that. Only for an Xbox pad: Cemu reads the motion of a PlayStation or
+/// that. Only for an Xbox pad or one of `add_own`'s: Cemu reads the motion of a PlayStation or
 /// Switch one itself, and the mouse tilts a keyboard player's
 /// (`Aim::Tilt`).
 pub fn add_tilt(seats: &mut Vec<(u8, Source)>, players: &[Player]) {
-    let first = players.first().filter(|first| first.pad.handler == "XInput");
-    let free = (0..SLOTS).rev().find(|slot| seats.iter().all(|(taken, _)| taken != slot));
-    if let (Some(first), Some(slot)) = (first, free) {
+    let own = |player: &Player| seats.iter().any(|(_, source)| matches!(source, Source::Own(it) if it == player));
+    let first = players.first().filter(|&first| first.pad.handler == "XInput" || own(first));
+    if let (Some(first), Some(slot)) = (first, free_slot(seats)) {
         seats.push((slot, Source::Tilt(first.clone(), StickTilt::default())));
     }
 }
@@ -413,7 +446,7 @@ impl Feed {
         let state = match &mut self.source {
             // It has a let-go rule of its own, key by key.
             Source::Keyboard(pad) => return pad.step(&(self.senses.keys)(), dt, (self.senses.typing)() && !hushed),
-            Source::Friend(_) if hushed => return PadState::rest(),
+            Source::Friend(_) | Source::Own(_) if hushed => return PadState::rest(),
             Source::Turns(_, host, _) if hushed => {
                 // The keys are still read, so what moved behind the menu
                 // doesn't come out after it.
@@ -423,6 +456,9 @@ impl Feed {
                 return PadState::rest();
             }
             Source::Friend(friend) => friend.state(now),
+            Source::Own(player) => {
+                return own_pad(player, &self.senses, &mut self.host_gate, &mut self.look_again, now);
+            }
             Source::Tilt(_, tilt) if hushed => {
                 tilt.level();
                 return PadState::rest();
@@ -450,7 +486,13 @@ impl Feed {
 
 /// The host's own pad while the game has the front, with what is held as it
 /// comes to the game out of it until let go, and at rest otherwise.
-fn own_pad(player: &Player, senses: &Senses, gate: &mut LetGo, look_again: &mut Option<Instant>, now: Instant) -> PadState {
+fn own_pad(
+    player: &Player,
+    senses: &Senses,
+    gate: &mut LetGo,
+    look_again: &mut Option<Instant>,
+    now: Instant,
+) -> PadState {
     let looks = look_again.is_none_or(|at| now >= at);
     let found = (looks && (senses.in_game)()).then(|| (senses.local)(player));
     *look_again = match found {
@@ -492,6 +534,12 @@ pub fn port(slot: u8) -> Option<u16> {
     running.as_ref().is_some_and(served).then_some(PORT)
 }
 
+/// The slot a pad of this PC's is served in (`add_own`), by its device.
+pub fn own_slot(device: &str) -> Option<u8> {
+    let slot = RUNNING.lock().unwrap().as_ref()?.own.iter().find(|(own, _)| own == device)?.1;
+    port(slot).map(|_| slot)
+}
+
 /// The slot and port of the pad leaned with player 1's right stick
 /// (`add_tilt`), while it is served.
 pub fn tilt() -> Option<(u8, u16)> {
@@ -513,6 +561,13 @@ pub fn start(seats: Vec<(u8, Source)>) -> Result<(), String> {
     stop();
     let slots: Vec<u8> = seats.iter().map(|&(slot, _)| slot).collect();
     let tilt = seats.iter().find(|(_, source)| matches!(source, Source::Tilt(..))).map(|&(slot, _)| slot);
+    let own = seats
+        .iter()
+        .filter_map(|(slot, source)| match source {
+            Source::Own(player) => Some((player.pad.device.clone(), *slot)),
+            _ => None,
+        })
+        .collect();
     let twice = slots.iter().enumerate().any(|(at, slot)| slots[..at].contains(slot));
     let keyboards = seats.iter().filter(|(_, source)| Feed::has_keyboard(source)).count();
     if slots.is_empty() || twice || keyboards > 1 || slots.iter().any(|&slot| slot >= SLOTS) {
@@ -529,7 +584,7 @@ pub fn start(seats: Vec<(u8, Source)>) -> Result<(), String> {
     let stop = Arc::new(AtomicBool::new(false));
     let stopping = stop.clone();
     let thread = std::thread::spawn(move || serve(&socket, seated, &stopping));
-    *RUNNING.lock().unwrap() = Some(Running { slots, tilt, stop, thread });
+    *RUNNING.lock().unwrap() = Some(Running { slots, own, tilt, stop, thread });
     Ok(())
 }
 
@@ -974,7 +1029,6 @@ mod tests {
 
     use crate::core::coop::pad as wire;
     use crate::core::coop::turns::Turn;
-    use crate::core::pad_layout::Pad;
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
 
@@ -1410,6 +1464,24 @@ mod tests {
     }
 
     #[test]
+    fn an_older_pad_plays_only_while_the_game_is_in_front_and_no_menu_is_over_it() {
+        let mut feed = Feed::new(Source::Own(Player::on(Pad::none())), PRETEND);
+        let now = Instant::now();
+        LOCAL.set(Some(holding(1)));
+        assert_eq!(feed.step(now, 0.004), holding(1));
+        MENU.set(true);
+        assert_eq!(feed.step(now, 0.004), PadState::rest());
+        MENU.set(false);
+        assert_eq!(feed.step(now, 0.004), PadState::rest(), "held since the menu");
+        LOCAL.set(Some(PadState::rest()));
+        feed.step(now, 0.004);
+        LOCAL.set(Some(holding(1)));
+        assert_eq!(feed.step(now, 0.004), holding(1));
+        IN_GAME.set(false);
+        assert_eq!(feed.step(now, 0.004), PadState::rest());
+    }
+
+    #[test]
     fn the_right_stick_leans_the_gamepad_and_nothing_else_of_the_pad_is_sent() {
         let mut feed = Feed::new(Source::Tilt(Player::on(crate::pads::xinput_slot(0)), StickTilt::default()), PRETEND);
         let mut now = Instant::now();
@@ -1450,6 +1522,7 @@ mod tests {
                         Source::Turns(_, HostPad::Keyboard(_), _) => "turns on the keyboard",
                         Source::Turns(_, HostPad::Local(_), _) => "turns on a pad",
                         Source::Tilt(..) => "tilt",
+                        Source::Own(_) => "own",
                     };
                     (*slot, what)
                 })
@@ -1471,11 +1544,22 @@ mod tests {
         assert_eq!(named(seats(&[], Some(&turns), aim)), [(0, "turns on a pad")]);
         let tilting = |players: &[Player]| {
             let mut all = seats(players, None, aim);
+            add_own(&mut all, players, None, |pad| pad.name == "Old");
             add_tilt(&mut all, players);
             named(all)
         };
-        assert_eq!(tilting(&[pad(), pad()]), [(3, "tilt")]);
-        assert_eq!(tilting(&[pad(), keys()]), [(0, "keyboard"), (3, "tilt")]);
+        let old = || Player::on(Pad { name: "Old".to_string(), handler: "SDL".to_string(), ..Pad::none() });
+        assert_eq!(tilting(&[pad(), pad()]), [(2, "tilt")]);
+        assert_eq!(tilting(&[pad(), keys()]), [(0, "keyboard"), (2, "tilt")]);
+        assert_eq!(tilting(&[old(), pad()]), [(2, "own"), (3, "tilt")]);
+        let owning = |players: &[Player], seating| {
+            let mut all = seats(players, seating, aim);
+            add_own(&mut all, players, seating, |pad| pad.name == "Old");
+            named(all)
+        };
+        assert_eq!(owning(&[old(), old(), old()], Some(&two)), [(1, "friend"), (2, "own"), (3, "own")]);
+        assert_eq!(owning(&[keys(), old(), old(), old()], None), [(0, "keyboard"), (2, "own"), (3, "own"), (1, "own")]);
+        assert_eq!(owning(&[pad(), old()], Some(&turns)), [(0, "turns on a pad")]);
         assert_eq!(tilting(&[keys(), pad()]), [(0, "keyboard")], "the mouse tilts for the keyboard");
         for (seating, slot) in [(&two, FRIEND_SLOT), (&turns, SLOT)] {
             assert_eq!(slot_for(seating.way), slot);

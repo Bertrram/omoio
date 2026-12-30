@@ -430,7 +430,8 @@ enum Reader {
     /// Cemu's keyboard controller (`KeyboardController`, v2.6).
     Keyboard(Keymap),
     /// A pad Omoio serves, in this slot on this port: the keyboard and
-    /// mouse, or `friends`, one a friend plays.
+    /// mouse, or `friends`, a real pad: one a friend plays, or an older one
+    /// here.
     Dsu { slot: u8, port: u16, friends: bool },
 }
 
@@ -693,7 +694,11 @@ pub fn missing_first_player(app: &AppHandle, players: &[Player], connected: &[Pa
     let hid = hid_for(players, release::sdl(super::detect_version(app).as_deref()), sdl::hid_pads);
     let ids = |device: &str| crate::pads::usb_ids(device);
     let served = friend::served(players);
-    missing(players, connected, &|player: &Player| reader_for(player, &hid, &ids, &served).is_some())
+    // An older pad is played through Omoio once the game starts
+    // (`dsu::add_own`).
+    missing(players, connected, &|player: &Player| {
+        reader_for(player, &hid, &ids, &served).is_some() || crate::hid_pad::reads(&player.pad.device)
+    })
 }
 
 fn missing(players: &[Player], connected: &[Pad], usable: &dyn Fn(&Player) -> bool) -> Option<String> {
@@ -821,6 +826,7 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
     if !super::install_dir(app)?.join("Cemu.exe").is_file() {
         return Ok(());
     }
+    let players = &friend::as_served(players)[..];
     friend::is_served(players)?;
     let hid = hid_for(players, release::sdl(super::detect_version(app).as_deref()), sdl::hid_pads);
     let ids = |device: &str| crate::pads::usb_ids(device);
@@ -846,7 +852,7 @@ pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(),
     let failed = |_| "Couldn't save the controller settings for Cemu.".to_string();
     let dir = profile_dir(app)?;
     write_all(&dir, &players, &readers).map_err(failed)?;
-    if let (Some((slot, port)), Some(Some(Reader::XInput(_)))) = (crate::dsu::tilt(), readers.first()) {
+    if let (Some((slot, port)), Some(Some(_))) = (crate::dsu::tilt(), readers.first()) {
         for file in ["controller0.xml".to_string(), kept_as(0, Kind::GamePad)] {
             let file = dir.join(file);
             let profile = std::fs::read_to_string(&file).map_err(failed)?;
