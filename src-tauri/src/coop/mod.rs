@@ -46,6 +46,7 @@ use crate::core::coop::turns::{Turn, Turns, Way};
 use crate::core::coop::words::{Bytes, Bytes16, Phase, Why};
 use crate::core::coop::{code, short, shown};
 use crate::core::library::Game;
+use crate::core::pad_layout::Pad;
 use crate::core::settings::Settings;
 use crate::session::Session;
 use host::{Game as Now, Kind};
@@ -332,9 +333,9 @@ struct Sitting {
     way: Way,
     pad: Arc<FriendPad>,
     turns: Arc<Mutex<Turns>>,
-    /// The pad the host pressed as the two tried theirs, by its device, which
-    /// they play on whoever's it is in the layout.
-    in_hand: Arc<Mutex<Option<String>>>,
+    /// The pad the host pressed as the two tried theirs, which they play on
+    /// whoever's it is in the layout.
+    in_hand: Arc<Mutex<Option<Pad>>>,
 }
 
 impl Sitting {
@@ -794,9 +795,8 @@ pub fn seating(app: &AppHandle) -> Option<Seating> {
     Some(Seating { way: place.way, friend: place.pad.clone(), turns: place.turns.clone() })
 }
 
-/// The pad the host pressed as they and the friend tried theirs for this game,
-/// by its device.
-pub fn hosts_pad(app: &AppHandle, title_id: &str) -> Option<String> {
+/// The pad the host pressed as they and the friend tried theirs for this game.
+pub fn hosts_pad(app: &AppHandle, title_id: &str) -> Option<Pad> {
     let coop = app.state::<Coop>();
     let on = hold(&coop.on);
     let seated = on.seat.as_ref().filter(|seat| seat.title_id == title_id).map(|seat| &seat.place);

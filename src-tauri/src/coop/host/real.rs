@@ -23,7 +23,7 @@ use crate::core::coop::stopped::HostStopped;
 use crate::core::coop::turns::Way;
 use crate::core::coop::words::{FromHost, Why};
 use crate::core::coop::Side;
-use crate::core::pad_layout::Player;
+use crate::core::pad_layout::{Pad, Player};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -233,7 +233,7 @@ struct Real {
     setting: Arc<Mutex<Setting>>,
     capture: Arc<Mutex<Capture>>,
     pad: Arc<FriendPad>,
-    in_hand: Arc<Mutex<Option<String>>>,
+    in_hand: Arc<Mutex<Option<Pad>>>,
     /// The host's pads while the two try theirs, and in the game.
     tried: OwnPads,
     played: OwnPads,
@@ -395,8 +395,8 @@ impl Parts for Real {
         let may = |player: &Player| about.way == Way::Two || crate::pads::can_pass(player);
         self.tried.look(|| crate::controllers::by_the_layout(app, &about.title_id), may);
         let Some(player) = self.tried.in_hand().filter(|player| buttons(player) != 0) else { return false };
-        let before = hold(&self.in_hand).replace(player.pad.device.clone());
-        if before.as_ref() != Some(&player.pad.device) {
+        let before = hold(&self.in_hand).replace(player.pad.clone());
+        if before.as_ref() != Some(&player.pad) {
             crate::omoio_log::line(&format!("with a friend, the host has {} ({})", player.pad.name, player.pad.device));
         }
         true
