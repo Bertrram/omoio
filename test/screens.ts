@@ -3137,7 +3137,9 @@ test("The hats' pictures come by themselves, and a game that needs a copy is ask
   // What is known already is there without any art.
   check(hatNames(page) === "Beret,Viking Helmet,Combat Hat" && !page.querySelector(".hats img, .hats .hat-art, .hats .fig > svg"), page.querySelector(".hats")!.innerHTML);
 
-  answer("skylander_hats", () => ({ hats: threeHats(), names: {}, read_from: [imaginators] }));
+  // One that loads, since a hat's picture goes again when it doesn't.
+  const loads = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=";
+  answer("skylander_hats", () => ({ hats: threeHats().map((hat) => ({ ...hat, picture: hat.picture && loads })), names: {}, read_from: [imaginators], locked: null }));
   read.end({ pictures: 9 });
   await until(() => page.querySelector(".hats .hat-art > img"), "the pictures");
   check(!readBox(page).classList.contains("alone") && readBox(page).textContent!.includes("haven't been taken from Skylanders Imaginators yet") && readBox(page).textContent!.includes("Cemu has to make a temporary copy") && readBox(page).textContent!.includes("20 GB"), readBox(page).textContent!);
@@ -3339,7 +3341,7 @@ test("Hats read while another element is shown are there on the way back", async
   const page = await atHats([rocky()], { read_from: [{ title_id: "HATS8", title: "Skylanders Giants" }] });
   await until(() => reads() === 1, "the read");
   railItem(page, "Every element").click();
-  answer("skylander_hats", () => ({ hats: [hatOf(12, "Viking Helmet", [{ game: "giants", bonuses: { ...NO_BONUS, critical: 3 } }], "viking.png")], names: {}, read_from: [] }));
+  answer("skylander_hats", () => ({ hats: [hatOf(12, "Viking Helmet", [{ game: "giants", bonuses: { ...NO_BONUS, critical: 3 } }], "viking.png")], names: {}, read_from: [], locked: null }));
   const looks = () => called.filter((command) => command === "skylander_hats").length;
   const before = looks();
   read.end({ pictures: 5 });
