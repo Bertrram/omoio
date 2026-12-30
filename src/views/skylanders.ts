@@ -424,6 +424,14 @@ function opened(): Entry | HatRow | undefined {
   return entries.find((entry) => entry.key === open) ?? rowsOf("").find((row) => hatKey(row) === open);
 }
 
+/// The tiles off the screen have a guessed height until they come near
+/// (`content-visibility`), so one brought up can end beside its place. Looked
+/// at again as they are drawn.
+function bringUp(tile: HTMLElement, times = 4): void {
+  tile.scrollIntoView({ block: "nearest" });
+  if (times > 1) requestAnimationFrame(() => bringUp(tile, times - 1));
+}
+
 /// `of` is which of its files, or else the most played.
 function show(shown: Entry | HatRow | null, of: string | null = null): void {
   const key = shown && ("key" in shown ? shown.key : hatKey(shown));
@@ -450,7 +458,7 @@ function show(shown: Entry | HatRow | null, of: string | null = null): void {
   // picked, or the one just closed, off the screen.
   const tileOf = (of: string | null) => (of === null ? null : stage.querySelector<HTMLElement>(`.fig[data-key="${CSS.escape(of)}"]`));
   const tile = tileOf(key ?? was) ?? tileOf(hat);
-  tile?.scrollIntoView({ block: "nearest" });
+  if (tile) bringUp(tile);
   if (!had) return;
   // It may have no place here: a figure among the hats, or one a filter took
   // away.
