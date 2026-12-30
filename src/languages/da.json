@@ -3248,6 +3248,7 @@
   "You played {title} with {name} for {time}.": "Du spillede {title} med {name} i {time}.",
   "You played {title} with {name}.": "Du spillede {title} med {name}.",
   "You put on the figures for both of you.": "Du sætter figurerne på for jer begge.",
+  "The game may not hear your controller for a second as one goes on.": "Spillet hører måske ikke din controller i et sekund, når en figur kommer på.",
   "You take turns": "I skiftes",
   "You take turns with one controller.": "I skiftes til at bruge én controller.",
   "You went back to this version. It stays until you press Update.": "Du gik tilbage til denne version. Den bliver, til du trykker på Opdater.",

@@ -3248,6 +3248,7 @@
   "You played {title} with {name} for {time}.": "Du hast {title} {time} lang mit {name} gespielt.",
   "You played {title} with {name}.": "Du hast {title} mit {name} gespielt.",
   "You put on the figures for both of you.": "Du stellst die Figuren für euch beide auf.",
+  "The game may not hear your controller for a second as one goes on.": "Das Spiel reagiert vielleicht eine Sekunde lang nicht auf deinen Controller, wenn eine Figur dazukommt.",
   "You take turns": "Ihr wechselt euch ab",
   "You take turns with one controller.": "Ihr wechselt euch mit einem Controller ab.",
   "You went back to this version. It stays until you press Update.": "Du bist zu dieser Version zurückgekehrt. Sie bleibt, bis du Aktualisieren drückst.",

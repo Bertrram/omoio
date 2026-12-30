@@ -3248,6 +3248,7 @@
   "You played {title} with {name} for {time}.": "Hai giocato a {title} con {name} per {time}.",
   "You played {title} with {name}.": "Hai giocato a {title} con {name}.",
   "You put on the figures for both of you.": "Le statuette per tutti e due le metti tu.",
+  "The game may not hear your controller for a second as one goes on.": "Il gioco potrebbe non rispondere al tuo controller per un secondo quando si aggiunge una statuetta.",
   "You take turns": "Giocate a turno",
   "You take turns with one controller.": "Giocate a turno con un solo controller.",
   "You went back to this version. It stays until you press Update.": "Sei tornato a questa versione. Resta finché non premi Aggiorna.",

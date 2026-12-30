@@ -28,6 +28,7 @@ import { openUpdates } from "../src/components/updatesSheet";
 import * as friend from "../src/coop/session";
 import { watchForOffline } from "../src/offline";
 import { whileStarting } from "../src/starts";
+import { toyLine } from "../src/coop/toy";
 import { figureMenu, hostPuts, joinWords, Offers, type Figures } from "../src/coop/toyFigures";
 import { after, over, start, turnNote } from "../src/coop/visitWords";
 import type { CoopState } from "../src/coop/types";
@@ -2802,6 +2803,14 @@ test("A friend whose game takes no figures of theirs is told who puts them on", 
   check(hostPuts(visit)!.startsWith("Mia puts the figures on for both of you."), "who puts them on");
   check(hostPuts({ ...visit, figures: true }) === null, "they have a menu for it");
   check(hostPuts({ ...visit, title: "Tekken 6" }) === null, "a game without figures");
+
+  // The host's side of it, before anyone is invited.
+  const line = (console: Console, figures: boolean) => toyLine({ console, toy: "skylanders", toy_menu: true } as Game, { ways: ["two"], tried: [], figures }, "two");
+  check(line("wiiu", true) === "Your friend can put their own figures on the portal.", line("wiiu", true));
+  for (const console of ["ps3", "wii"] as Console[]) {
+    check(line(console, true) === `${line("wiiu", true)} The game may not hear your controller for a second as one goes on.`, line(console, true));
+    check(line(console, false) === "You put on the figures for both of you.", line(console, false));
+  }
 });
 
 test("A friend is told how player 2 gets into a Skylanders game", async () => {
@@ -2815,8 +2824,9 @@ test("A friend is told how player 2 gets into a Skylanders game", async () => {
   check(joinWords(trapTeam, null) === null, "no button to name");
   const giants = of("ps3", "Skylanders Giants", false);
   check(joinWords(giants, "B")!.startsWith("In the story, your buttons work once Mia is in a level"), "nothing they press works yet");
-  const own = of("wiiu", "Skylanders Spyro's Adventure", true);
-  check(joinWords(own, "B")!.endsWith("your own Skylander is on. Choose one in the portal menu."), "they pick it themselves");
+  for (const own of [of("ps3", "Skylanders Trap Team", true), of("wii", "Skylanders Spyro's Adventure", true)]) {
+    check(joinWords(own, "B")!.endsWith("your own Skylander is on. Choose one in the portal menu."), "they pick it themselves");
+  }
   for (const other of [of("ps3", "Tekken 6", false), of("ps3", "LEGO Dimensions", false), { ...giants, way: "turns" as const }]) {
     check(joinWords(other, "B") === null, `${other.title}, ${other.way}`);
   }

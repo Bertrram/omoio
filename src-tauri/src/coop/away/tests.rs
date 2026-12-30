@@ -712,6 +712,17 @@ fn a_new_figure_is_saved_and_then_goes_out_like_any_other() {
     assert_eq!(std::fs::read(&path).unwrap(), better.0.as_slice());
 }
 
+/// Making one can take the host's emulator seconds, and the friend may leave
+/// meanwhile.
+#[test]
+fn a_new_figure_that_comes_after_leaving_goes_nowhere() {
+    let (home, mut trip, _) = Home::new("new-leaves");
+    trip.make(terrafin());
+    assert!(trip.leave().is_empty() && trip.is_home());
+    assert!(trip.hear(&FromHost::Made { ask: 1, figure: bytes(made(6, 0)) }, "B").is_none());
+    assert!(trip.is_home() && !home.0.join("figures").join("Terrafin.sky").exists());
+}
+
 #[test]
 fn only_the_new_figure_that_was_asked_for_is_saved() {
     let (home, mut trip, _) = Home::new("new-wrong");
