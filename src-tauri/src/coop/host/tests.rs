@@ -75,6 +75,9 @@ impl Parts for Fake {
     fn pad_held(&mut self) -> bool {
         self.0.lock().unwrap().held
     }
+    fn plays_on(&self) -> Option<String> {
+        Some("PS5 Controller".into())
+    }
     fn here(&mut self, _: isize) -> Here {
         self.0.lock().unwrap().here.unwrap_or(Here { in_front: true, asked: true, another: false })
     }
@@ -650,7 +653,7 @@ fn the_lights_are_lit_only_while_both_try_their_pads() {
     let mut one = Try::ready(Way::Two);
     one.fake.0.lock().unwrap().held = true;
     one.wait(50);
-    assert!(one.state().host_pad);
+    assert!(one.state().host_pad && one.state().host_on.as_deref() == Some("PS5 Controller"));
     let drifts = PadState { sticks: [131, 122, 128, 128], ..PadState::rest() };
     one.pad.hear(&pad::write(&drifts, false, 1), one.now);
     one.wait(1);
@@ -660,7 +663,7 @@ fn the_lights_are_lit_only_while_both_try_their_pads() {
     assert!(one.state().friend_pad);
     one.tell(Told::Game(Game::Starting));
     one.tell(Told::Game(ON));
-    assert!(!one.state().host_pad && !one.state().friend_pad);
+    assert!(!one.state().host_pad && !one.state().friend_pad && one.state().host_on.is_none());
 }
 
 #[test]

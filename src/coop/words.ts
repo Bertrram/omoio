@@ -142,7 +142,13 @@ export interface PadWords {
 }
 
 export function hostPad(state: CoopState, own: string): PadWords {
-  return { name: own || t("You"), line: state.way === "turns" ? t("Starts with the controller") : t("Player 1, this PC") };
+  const turns = state.way === "turns";
+  // Rust's name for it (Pad::keyboard, core/pad_layout.rs).
+  const on = state.hostOn === "Keyboard and mouse" ? KEYS : state.hostOn;
+  const line = on
+    ? turns ? t("Starts with: {controller}", { controller: on }) : t("Player 1: {controller}", { controller: on })
+    : turns ? t("Starts with the controller") : t("Player 1, this PC");
+  return { name: own || t("You"), line };
 }
 
 export function friendPad(state: CoopState): PadWords {

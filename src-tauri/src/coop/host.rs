@@ -158,6 +158,8 @@ pub(super) trait Parts: Send {
     /// Whether anything is held on the pad the host will play on, while the
     /// two try theirs. A press on another of theirs makes it that one.
     fn pad_held(&mut self) -> bool;
+    /// What the host will play on, by its name, as `pad_held` last found it.
+    fn plays_on(&self) -> Option<String>;
     /// How the game in `window` stands towards the pads.
     fn here(&mut self, window: isize) -> Here;
     fn show(&mut self, state: &CoopState);
@@ -954,6 +956,7 @@ impl<P: Parts> Host<P> {
         }
         let ready = self.state.step == Step::Ready;
         self.state.host_pad = ready && self.parts.pad_held();
+        self.state.host_on = if ready { self.parts.plays_on() } else { None };
         self.state.friend_pad = ready && self.pad.state(now).is_pressed();
         if let Some(until) = self.until {
             self.state.seconds_left = Some(seconds(until.saturating_duration_since(now)));

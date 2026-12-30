@@ -26,7 +26,7 @@ pub struct Here {
     pub in_front: bool,
     /// The emulator asks for the friend's pad, or Windows has it.
     pub asked: bool,
-    /// The host has pressed a pad that isn't player 1's, and not that one.
+    /// The host presses a pad that isn't player 1's, and never pressed that one.
     pub another: bool,
 }
 

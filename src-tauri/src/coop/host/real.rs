@@ -6,7 +6,7 @@ use crate::backends::rpcs3::overlay;
 use crate::coop::capture::{picture, View};
 use crate::coop::encode::Encoded;
 use crate::coop::meeting::{self, Press};
-use crate::coop::own_pads::{buttons, OwnPads};
+use crate::coop::own_pads::OwnPads;
 use crate::coop::path::{Heard, Path};
 use crate::coop::peer::{Keys, Out, Peer, Said};
 use crate::coop::sound::sound;
@@ -393,22 +393,32 @@ impl Parts for Real {
         let (app, about) = (&self.app, &self.about);
         // One that is passed goes through Omoio, which can't read them all.
         let may = |player: &Player| about.way == Way::Two || crate::pads::can_pass(player);
-        self.tried.look(|| crate::controllers::by_the_layout(app, &about.title_id), may);
-        let Some(player) = self.tried.in_hand().filter(|player| buttons(player) != 0) else { return false };
-        let before = hold(&self.in_hand).replace(player.pad.clone());
-        if before.as_ref() != Some(&player.pad) {
-            crate::omoio_log::line(&format!("with a friend, the host has {} ({})", player.pad.name, player.pad.device));
+        // Another program's keys are its own.
+        let typed = overlay::front_belongs_to(&[std::process::id()]);
+        let held = self.tried.look(|| crate::controllers::by_the_layout(app, &about.title_id), may, typed);
+        let Some(pad) = self.tried.in_hand().filter(|_| held).map(|player| &player.pad) else { return false };
+        // The layout has the keyboard already, where it can be in hand.
+        let now = Some(pad.clone()).filter(|pad| !pad.is_keyboard());
+        let before = std::mem::replace(&mut *hold(&self.in_hand), now.clone());
+        if before != now {
+            crate::omoio_log::line(&format!("with a friend, the host has {} ({})", pad.name, pad.device));
         }
         true
+    }
+
+    fn plays_on(&self) -> Option<String> {
+        let pressed = hold(&self.in_hand).clone();
+        pressed.or_else(|| self.tried.in_hand().map(|player| player.pad.clone())).map(|pad| pad.name)
     }
 
     fn here(&mut self, window: isize) -> Here {
         // The next time they try them, any of the host's can be chosen again.
         self.tried = OwnPads::default();
+        let front = overlay::front() == window;
         Here {
-            in_front: !crate::session::deaf_behind(self.about.console) || overlay::front() == window,
+            in_front: !crate::session::deaf_behind(self.about.console) || front,
             asked: crate::pads::apart().is_some() || crate::dsu::is_asked_for(crate::dsu::slot_for(self.about.way)),
-            another: self.about.way == Way::Two && self.played.is_another(crate::controllers::given),
+            another: self.about.way == Way::Two && self.played.is_another(crate::controllers::given, front),
         }
     }
 
