@@ -196,6 +196,7 @@ commands.allow = [
     "cancel_azahar_install",
     "skylanders_collection",
     "skylander_hats",
+    "collected_hats",
     "skylander_upgrades",
     "game_modes",
     "set_mode_on",
