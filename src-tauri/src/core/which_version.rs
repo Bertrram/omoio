@@ -58,8 +58,7 @@ pub const PICKS: [Pick; 8] = [
         console: Console::WiiU,
         tried: true,
         why: "It is tested with the portal menu, and you can duel a friend in it. The PS3 version is tested too.",
-        source: "tested.rs has both. This game's duels, and a friend's own figures, are on the Wii U alone \
-                 (coop/shown.rs, `DUELS` and `OWN_FIGURES`).",
+        source: "tested.rs has both. This game's duels are on the Wii U alone (coop/shown.rs, `DUELS`).",
     },
     Pick {
         toy: Toy::Skylanders,

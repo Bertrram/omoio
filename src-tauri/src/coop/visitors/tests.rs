@@ -65,6 +65,9 @@ pub(crate) struct Trouble {
     /// What the emulator can make, and why it doesn't after all.
     pub makes: Vec<Character>,
     pub cant_make: Option<Why>,
+    /// It makes one by putting it on in the friend's name, and the game writes
+    /// this to it at once.
+    pub made_on: Option<u8>,
 }
 
 impl Fake {
@@ -123,10 +126,22 @@ impl Portal for Fake {
     fn characters(&self) -> Vec<Character> {
         self.trouble().makes.clone()
     }
-    fn make(&mut self, character: &Character, file: &Path) -> Result<(), Why> {
+    fn make(&mut self, character: &Character, file: &Path) -> Result<Option<usize>, Why> {
         assert!(!file.exists(), "over a file that is there");
-        std::fs::write(file, made(character.id, character.variant)).unwrap();
-        self.trouble().cant_make.map_or(Ok(()), Err)
+        let mut figure = made(character.id, character.variant);
+        let made_on = self.trouble().made_on;
+        if let Some(mark) = made_on {
+            figure[0x80] = mark;
+        }
+        std::fs::write(file, figure).unwrap();
+        if let Some(why) = self.trouble().cant_make {
+            return Err(why);
+        }
+        if made_on.is_none() {
+            return Ok(None);
+        }
+        let on = Portal::put(self, file, character.id, character.variant)?;
+        Ok(self.off(on.slot, file).is_err().then_some(on.slot))
     }
     fn all(&self) -> Vec<Slot> {
         let all = self.0.lock().unwrap();
@@ -609,6 +624,48 @@ fn only_what_the_friend_was_told_of_is_made() {
     let no = |ask, why| FromHost::No { ask, why };
     assert!(one.said() == [no(2, Why::NotAFigure), no(3, Why::NotAFigure), no(4, Why::DuelOn)]);
     assert!(one.all_files().is_empty(), "half a figure stays behind");
+}
+
+/// RPCS3 and Dolphin put a figure on to make it.
+#[test]
+fn one_that_was_on_to_be_made_is_off_and_new_or_isnt_handed_over() {
+    let mut one = Try::new("makes-on");
+    let no = |ask| FromHost::No { ask, why: Why::Failed };
+    *one.portal.trouble() = Trouble { makes: vec![character(4), character(211)], made_on: Some(0), ..Trouble::default() };
+    one.wait(0);
+    one.said();
+    one.visitors.make(1, 4, 0, one.now);
+    assert!(one.said() == [FromHost::Made { ask: 1, figure: bytes(made(4, 0)) }]);
+    assert!(one.all_files().is_empty() && one.portal.all().len() == 1);
+
+    // The friend's own trap made way, and goes home with what it earned.
+    let trap = bytes(made(210, 0));
+    one.put(2, &trap);
+    one.game_writes(&played(&trap, 5));
+    one.said();
+    one.visitors.make(3, 211, 0, one.now);
+    assert!(one.said() == [version(2, 1, true, &played(&trap, 5)), FromHost::Made { ask: 3, figure: bytes(made(211, 0)) }]);
+    one.have(2, 1);
+    one.said();
+
+    // The game had begun on it.
+    one.portal.trouble().made_on = Some(9);
+    one.wait(1_000);
+    one.visitors.make(4, 4, 0, one.now);
+    assert!(one.said() == [no(4)] && one.all_files().is_empty());
+
+    // The emulator keeps it, and is asked until it lets go.
+    one.portal.trouble().holds_on = 2;
+    one.wait(1_000);
+    one.visitors.make(5, 4, 0, one.now);
+    assert!(one.said() == [no(5)]);
+    assert_eq!(one.portal.all().len(), 2);
+    one.visitors.end(false, one.now);
+    assert!(!one.visitors.is_home(false), "not over while it is on");
+    one.wait(5_000);
+    one.wait(5_000);
+    assert!(one.portal.all().len() == 1 && one.all_files().is_empty() && one.visitors.is_home(false));
+    assert!(one.said().is_empty(), "nobody is owed it");
 }
 
 #[test]

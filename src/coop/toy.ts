@@ -19,11 +19,17 @@ const THEIR_OWN: Record<Toy, string> = {
 
 export const MENU: Record<Toy, string> = { skylanders: t("Portal menu"), infinity: t("Base menu"), toypad: t("Toy Pad menu") };
 
+/// Whether the emulator puts a friend's figure on, or makes it, in a window of
+/// its own. It is out of sight, but the game hears no controller while that
+/// window has the keyboard. RPCS3 needs one for a new figure only.
+const windowed = (game: Game) => game.toy === "skylanders" && (game.console === "ps3" || game.console === "wii");
+
 /// Who puts the figures on, under each way to play.
 export function toyLine(game: Game, friend: WithFriend, way: Way): string {
   if (!game.toy || !game.toy_menu) return "";
   if (way === "turns") return TURNS[game.toy];
-  return friend.figures ? THEIR_OWN[game.toy] : t("You put on the figures for both of you.");
+  if (!friend.figures) return t("You put on the figures for both of you.");
+  return windowed(game) ? `${THEIR_OWN[game.toy]} ${t("The game may not hear your controller for a second as one goes on.")}` : THEIR_OWN[game.toy];
 }
 
 /// The toy whose menu works over the running game, if one does.

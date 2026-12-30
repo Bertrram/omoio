@@ -639,8 +639,10 @@ impl Trip {
         Some(FromFriend::Off { trip: one.trip.clone() })
     }
 
-    /// Asks for all of them back.
+    /// Asks for all of them back. A new one that is still being made isn't
+    /// waited for, or it would go on after this.
     pub fn leave(&mut self) -> Vec<FromFriend> {
+        self.making = None;
         self.out.iter_mut().filter_map(|one| {
             one.leaving = true;
             one.slot.map(|_| FromFriend::Off { trip: one.trip.clone() })

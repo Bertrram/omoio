@@ -215,10 +215,13 @@ home networks can't connect to each other, so tell us how it goes.
   that, or if they left, they press **Join again** and you let them in, without a
   new code, while the game runs and within an hour. For this you both need 0.6.0 or newer.
 
-In a Skylanders game on PS3 or Wii, you put on the figures for both of you. In
-the Wii U games, as two players, your friend can also put their own Skylanders on
-your portal, and what they earn goes home with them. This has been tried in SWAP
-Force and Imaginators.
+In a Skylanders game, as two players, your friend can put their own Skylanders on
+your portal, and what they earn goes home with them. They can also pick a new one,
+which is saved on their PC. For a new one you both need 0.6.1 or newer, and on PS3
+and Wii you need it for any of this. Put yours on first. On PS3 and Wii the game
+may not hear your controller for a second as a figure goes on. This has been tried
+in SWAP Force, Imaginators and Trap Team on Wii U, Trap Team and Giants on PS3 and
+Spyro's Adventure on Wii.
 
 You can also duel: best of three, with fully upgraded Skylanders that Omoio
 lends you both. You fight in Spyro's Adventure on Wii, Giants on PS3 and SWAP
