@@ -11,12 +11,16 @@ const CONNECT: Duration = Duration::from_secs(15);
 const QUIET: Duration = Duration::from_secs(30);
 
 pub fn client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .connect_timeout(CONNECT)
-        .read_timeout(QUIET)
+    with_limits(reqwest::Client::builder())
         .build()
         // `Client::new` stops the program on the same failure.
         .expect("Windows' network functions start")
+}
+
+/// The same limits for a client that needs more of its own, such as the one
+/// that knows Sony's key (backends/rpcs3/updates.rs).
+pub fn with_limits(client: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    client.connect_timeout(CONNECT).read_timeout(QUIET)
 }
 
 /// What `host` answers when asked for `what`, or why the player can't have
