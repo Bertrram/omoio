@@ -10,8 +10,10 @@ export type HatSort = "worn" | "name" | HatStat;
 
 export const HAT_SORTS: [HatSort, string][] = [["worn", t("Worn by yours")], ["name", t("Name")], ...HAT_STATS];
 
-/// A hat drawn for Omoio: the games' own hats have no pictures here.
-export const HAT_MARK = '<path d="M2 17.5c2.2 2.3 6 3.3 10 3.3s7.8-1 10-3.3"/><path d="M6.3 18.6 5.5 5.2c-.1-1.2 2.8-2 6.5-2s6.6.8 6.5 2l-.8 13.4"/><path d="M5.9 13.2c1.5.8 3.7 1.2 6.1 1.2s4.6-.4 6.1-1.2"/>';
+/// Omoio's own drawing, in the manner of icons.ts. The games' hats have no
+/// pictures here.
+export const HAT_ICON =
+  '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17.5c2.2 2.3 6 3.3 10 3.3s7.8-1 10-3.3"/><path d="M6.3 18.6 5.5 5.2c-.1-1.2 2.8-2 6.5-2s6.6.8 6.5 2l-.8 13.4"/><path d="M5.9 13.2c1.5.8 3.7 1.2 6.1 1.2s4.6-.4 6.1-1.2"/></g></svg>';
 
 export interface HatRow {
   id: number;

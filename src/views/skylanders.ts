@@ -14,7 +14,7 @@ import {
   type UsedSkylander,
   type Villain,
 } from "../api";
-import { HAT_MARK, HAT_SORTS, hatRows, hatsFrom, hatTable, sortHats, type HatRow, type HatSort } from "../components/hats";
+import { HAT_ICON, HAT_SORTS, hatRows, hatsFrom, hatTable, sortHats, type HatRow, type HatSort } from "../components/hats";
 import { icon } from "../components/icons";
 import { keepFocus, place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
 import { upgradePath } from "../components/upgradePath";
@@ -520,7 +520,7 @@ function drawRail(): void {
       ...item("every", icon("layout-grid"), t("Every element")),
       ...(anyHats
         ? [
-            railItem(svg(HAT_MARK), t("Hats"), listed.length > 0 ? String(listed.length) : "", section === "hats", () => {
+            railItem(HAT_ICON, t("Hats"), listed.length > 0 ? String(listed.length) : "", section === "hats", () => {
               section = "hats";
               drawKept();
               drawStage(true);

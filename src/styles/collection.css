@@ -354,6 +354,8 @@
 }
 .hats {
   width: 100%;
+  /* Further apart, a name and its numbers no longer read as one line. */
+  max-width: 1040px;
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--fs-base);
@@ -393,13 +395,12 @@
   font-weight: 400;
 }
 .hats td {
-  color: var(--mute);
   font-family: var(--mono);
   font-size: 13px;
   white-space: nowrap;
 }
 .hats td.on {
-  color: var(--ink);
+  font-weight: 700;
 }
 .hats td.none {
   color: var(--dim);
