@@ -1533,7 +1533,7 @@ test("Trap Team on the Wii U says how player 2 joins, with the second Skylander 
       await until(() => on.includes(name) && notice().includes(`${name} is on the portal`), `${name} on the portal`);
       await until(() => !notice().includes("Putting"), "the end of it");
       await new Promise((done) => setTimeout(done, 50));
-      const told = notice().includes("when the game shows Join Game");
+      const told = notice().includes("when the game shows Join.");
       check(told === (console === "wiiu" && name === "Wildfire"), `${console}, ${name}: ${notice()}`);
     }
   }
@@ -1752,6 +1752,20 @@ test("A friend's trap stays, and a game mode with new figures uses only traps of
   await until(() => !document.getElementById("portal")!.textContent!.includes("One element"), "the menu without the mode");
 });
 
+test("SWAP Force on the Wii U says how player 2 joins once both have a whole Skylander", async () => {
+  const half = [saved("Wash Buckler (Top)", 2015), saved("Wash Buckler (Bottom)", 1015)];
+  const menu = await portalMenu("swapforce", "wiiu", "none", [...half, saved("Snap Shot", 455)], MADE);
+  const on = workingPortal(["", "", "", ""]);
+  await pressSaved(menu, "Snap Shot");
+  await until(() => notice().includes("Snap Shot is on the portal"), "player 1's");
+  await pressSaved(menu, "Wash Buckler (Top)");
+  await until(() => on.includes("Wash Buckler (Top)") && notice().includes("is on the portal"), "the first half on");
+  await new Promise((done) => setTimeout(done, 50));
+  check(!notice().includes("shows Join."), `half a swapper: ${notice()}`);
+  await pressSaved(menu, "Wash Buckler (Bottom)");
+  await until(() => on.includes("Wash Buckler (Bottom)") && notice().includes("shows Join."), "the word about player 2");
+});
+
 test("An item put on beside two Skylanders says nothing about player 2", async () => {
   const figures = [saved("Snap Shot", 455), saved("Wildfire", 460), { ...saved("Anvil Rain", 200), kind: "item" } as Partial<Figure>];
   const menu = await portalMenu("trapteam", "wiiu", "none", figures, MADE);
@@ -1760,7 +1774,7 @@ test("An item put on beside two Skylanders says nothing about player 2", async (
     await pressSaved(menu, name);
     await until(() => notice().includes(`${name} is on the portal`), name);
   }
-  await until(() => notice().includes("Join Game"), "the word about player 2");
+  await until(() => notice().includes("shows Join."), "the word about player 2");
   // An empty portal has it said again, and then both are back.
   await portalMenu("trapteam", "wiiu", "none", figures, MADE);
   await new Promise((done) => setTimeout(done, 50));
@@ -1771,7 +1785,7 @@ test("An item put on beside two Skylanders says nothing about player 2", async (
   await pressSaved(menu, "Anvil Rain");
   await until(() => notice().includes("Anvil Rain is on the portal"), "the item on the portal");
   await new Promise((done) => setTimeout(done, 50));
-  check(!notice().includes("Join Game"), notice());
+  check(!notice().includes("shows Join."), notice());
 });
 
 test("A game mode for two on the Wii U says how player 2 joins too", async () => {
@@ -1794,7 +1808,7 @@ test("A game mode for two on the Wii U says how player 2 joins too", async () =>
   await pressSaved(menu, "Snap Shot");
   await until(() => slots.length === 1, "the first one on");
   await pressSaved(menu, "Wildfire");
-  await until(() => slots.length === 2 && notice().includes("Join Game"), "the word about player 2");
+  await until(() => slots.length === 2 && notice().includes("shows Join."), "the word about player 2");
   answer("run_here", () => ({ run: null, slots: [], others: [], unread: 0 }));
   send("portal-menu", { open: false, family: "keyboard" });
   send("portal-menu", { open: true, family: "keyboard" });
@@ -2796,11 +2810,12 @@ test("A friend is told how player 2 gets into a Skylanders game", async () => {
     return after(after(met, { t: "plays", way: "two", figures }), { t: "phase", now: "playing" });
   };
   const trapTeam = of("wiiu", "Skylanders Trap Team", true);
-  check(turnNote(trapTeam, joinWords(trapTeam, "Circle")) === "You are player 2. In the game, press Circle when it shows Join Game.", "the button by its name");
+  check(turnNote(trapTeam, joinWords(trapTeam, "Circle")) === "You are player 2. In the game, press Circle when it shows Join. Your Skylander goes on after that.", "the button by its name");
+  check(joinWords(of("wiiu", "Skylanders SWAP Force", true), "B")!.startsWith("In the game, press B"), "SWAP Force has them join first too");
   check(joinWords(trapTeam, null) === null, "no button to name");
   const giants = of("ps3", "Skylanders Giants", false);
   check(joinWords(giants, "B")!.startsWith("In the story, your buttons work once Mia is in a level"), "nothing they press works yet");
-  const own = of("wiiu", "Skylanders Swap Force", true);
+  const own = of("wiiu", "Skylanders Spyro's Adventure", true);
   check(joinWords(own, "B")!.endsWith("your own Skylander is on. Choose one in the portal menu."), "they pick it themselves");
   for (const other of [of("ps3", "Tekken 6", false), of("ps3", "LEGO Dimensions", false), { ...giants, way: "turns" as const }]) {
     check(joinWords(other, "B") === null, `${other.title}, ${other.way}`);
