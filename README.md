@@ -72,6 +72,10 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
   them.
 - A Skylanders page with every Skylander you've used: its level, gold, time
   played and upgrades, read from the file your game wrote.
+- Every hat with its picture on the same page: which you've collected, what each
+  one adds and who wears it. The pictures come from your copy of Trap Team or
+  Giants on PS3 or Spyro's Adventure on Wii, and which you have from your saves in
+  those and in Trap Team on Wii U.
 - The trophies of a PS3 game, the ones you have and the ones you don't, with a
   hidden one kept secret until you press it.
 - Play time for every game, and when you last played it. The library can be
