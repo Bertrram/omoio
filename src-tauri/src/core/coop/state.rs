@@ -122,6 +122,10 @@ pub struct CoopState {
     /// Whether a pad is held on each side right now, for its light.
     pub friend_pad: bool,
     pub host_pad: bool,
+    /// The controller the host will play on, or the keyboard, while the two
+    /// try theirs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_on: Option<String>,
     /// How long an invite still works, or how long a lost line is waited for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seconds_left: Option<u32>,

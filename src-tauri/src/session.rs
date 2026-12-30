@@ -997,7 +997,7 @@ impl SoundOutput {
 /// window in front. RPCS3 and Dolphin are kept so by Omoio (backends/rpcs3/
 /// launch.rs, backends/dolphin/settings.rs). Cemu hears one from anywhere, so
 /// the friend plays on while the host is in another program.
-fn deaf_behind(console: Console) -> bool {
+pub fn deaf_behind(console: Console) -> bool {
     console != Console::WiiU
 }
 

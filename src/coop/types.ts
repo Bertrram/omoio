@@ -63,6 +63,8 @@ export interface CoopState {
   /// Whether a pad is held on each side right now, for its light.
   friendPad: boolean;
   hostPad: boolean;
+  /// What the host will play on, by its name, while the two try theirs.
+  hostOn?: string;
   /// How long an invite still works, or how long a lost line is waited for.
   secondsLeft?: number;
   problem?: { text: string; can: ("swap" | "home" | "again" | "code" | "long")[] };

@@ -22,6 +22,7 @@ use super::{hold, pad_out_says, unreadable, Trouble, INVITE_LASTS, KEPT_WITHOUT_
 use crate::core::console::Console;
 use crate::core::coop::address::{NoWay, GIVE_UP};
 use crate::core::coop::code::{self, Fingerprint, Invite, Name, Place, Reply};
+use crate::core::coop::links::{Broken, Comes, Here, Links};
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{self, Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, DuelShown, Line, Problem, Step, Who};
@@ -154,8 +155,13 @@ pub(super) trait Parts: Send {
     /// Starts the picture and sound, in place of any before. What came of it
     /// is told (`Told::Sending`).
     fn capture(&mut self, window: isize, pid: u32);
-    /// Whether anything is held on this PC's own pads.
-    fn pad_held(&self) -> bool;
+    /// Whether anything is held on the pad the host will play on, while the
+    /// two try theirs. A press on another of theirs makes it that one.
+    fn pad_held(&mut self) -> bool;
+    /// What the host will play on, by its name, as `pad_held` last found it.
+    fn plays_on(&self) -> Option<String>;
+    /// How the game in `window` stands towards the pads.
+    fn here(&mut self, window: isize) -> Here;
     fn show(&mut self, state: &CoopState);
     /// Lets go of the friend's connection, the picture and sound and what
     /// looks after their figures, and keeps only the way to them. The next
@@ -273,6 +279,11 @@ pub(super) struct Host<P> {
     /// The portal is still kept for the duel.
     kept: bool,
     lend_said: Option<String>,
+    links: Links,
+    /// What `links` was last found to be wrong.
+    broken: Option<Broken>,
+    /// The friend's pad is out of the game, which is said already.
+    pad_out: bool,
     ending: Option<Ending>,
 }
 
@@ -299,7 +310,7 @@ impl<P: Parts> Host<P> {
             duels: about.duels.is_some(),
             ..CoopState::default()
         };
-        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: Captured::default(), state, until: None, shown: None, brought: false, duel: Table::new(Side::Host), placing: None, lent: false, kept: false, lend_said: None, ending: None };
+        let mut host = Host { parts, about, pad, turns, stage: Stage::Code, game, captured: Captured::default(), state, until: None, shown: None, brought: false, duel: Table::new(Side::Host), placing: None, lent: false, kept: false, lend_said: None, links: Links::default(), broken: None, pad_out: false, ending: None };
         host.look(Instant::now());
         host
     }
@@ -377,6 +388,7 @@ impl<P: Parts> Host<P> {
                 }
                 if game == Game::NotOn {
                     self.captured = Captured::default();
+                    (self.links, self.pad_out) = (Links::default(), false);
                 }
                 self.game = game;
             }
@@ -390,6 +402,7 @@ impl<P: Parts> Host<P> {
                 }
             }
             Told::PadOut(out) => {
+                self.pad_out = out.is_some();
                 let name = self.state.name.as_deref();
                 let says = |out| pad_out_says(out, self.about.way, name);
                 if let Some(out) = out {
@@ -567,6 +580,7 @@ impl<P: Parts> Host<P> {
         let name = reply.name.as_str().to_string();
         let rate = Rate::new(invite.place);
         let key = crate::core::coop::packet::key(&invite.secret, &invite.key, &reply.key);
+        crate::omoio_log::line(&format!("a friend's PC: reached for, {:?}, the router here {:?}, there {:?}", invite.place, invite.router, reply.router));
         self.parts.reach(key, reply, rate.total_kbps());
         self.parts.send(rate.setting(), rate.total_kbps());
         self.state.step = Step::Connecting;
@@ -934,6 +948,7 @@ impl<P: Parts> Host<P> {
                     return;
                 }
                 if matches!(self.stage, Stage::Linked(_)) {
+                    self.look_at_links(now);
                     self.look_at_duel(now);
                 }
             }
@@ -941,11 +956,47 @@ impl<P: Parts> Host<P> {
         }
         let ready = self.state.step == Step::Ready;
         self.state.host_pad = ready && self.parts.pad_held();
+        self.state.host_on = if ready { self.parts.plays_on() } else { None };
         self.state.friend_pad = ready && self.pad.state(now).is_pressed();
         if let Some(until) = self.until {
             self.state.seconds_left = Some(seconds(until.saturating_duration_since(now)));
         }
         self.show();
+    }
+
+    /// Says which part of the way from a press to the game doesn't work, for
+    /// as long as it doesn't.
+    fn look_at_links(&mut self, now: Instant) {
+        // Away is another program in front of a game that then hears no pad. A
+        // menu over the game and Big Picture are meant to be there.
+        let on = match self.game {
+            Game::On { window, phase: phase @ (Phase::Playing | Phase::Away), .. } if self.state.step == Step::Playing && !self.pad_out => {
+                Some((window, phase == Phase::Away))
+            }
+            _ => None,
+        };
+        let broken = if let Some((window, away)) = on {
+            // A friend who waits for their turn has nothing to press.
+            let friend = if self.state.turn == Some(Turn::Host) { Comes::Idle } else { self.pad.comes(now) };
+            let here = self.parts.here(window);
+            self.links.look(friend, Here { in_front: here.in_front && !away, ..here }, now)
+        } else {
+            self.links.look_away();
+            None
+        };
+        let friend = self.state.name.as_deref().unwrap_or("Your friend");
+        let says = |broken: Broken| broken.words(friend);
+        let said = self.state.problem.as_ref().map(|problem| &problem.text);
+        // The picture's own trouble takes its place, and then goes.
+        if let Some(broken) = broken.filter(|_| self.broken != broken || said.is_none()) {
+            if self.broken != Some(broken) {
+                crate::omoio_log::line(&format!("with a friend in the game, a press doesn't get to it: {broken:?}"));
+            }
+            self.state.problem = Some(Problem { text: says(broken), can: Vec::new() });
+        } else if broken.is_none() && self.broken.is_some_and(|before| said == Some(&says(before))) {
+            self.state.problem = None;
+        }
+        self.broken = broken;
     }
 
     fn look_at_friend(&mut self, now: Instant) {

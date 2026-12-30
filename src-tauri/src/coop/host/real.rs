@@ -2,9 +2,11 @@
 //! network, WebRTC, and the capture of the game's picture and sound.
 
 use super::{About, Game, Host, Parts, Told};
+use crate::backends::rpcs3::overlay;
 use crate::coop::capture::{picture, View};
 use crate::coop::encode::Encoded;
 use crate::coop::meeting::{self, Press};
+use crate::coop::own_pads::OwnPads;
 use crate::coop::path::{Heard, Path};
 use crate::coop::peer::{Keys, Out, Peer, Said};
 use crate::coop::sound::sound;
@@ -12,13 +14,16 @@ use crate::coop::lender::{self, Lend};
 use crate::coop::visitors::{self, Job};
 use crate::coop::{clock_us, hold, publish, Opened, Running, Sitting, Trouble, NO_ADDRESS};
 use crate::core::coop::code::{self, Fingerprint, Invite, Place, Reply};
+use crate::core::coop::links::Here;
 use crate::core::coop::packet::What;
 use crate::core::coop::pad::FriendPad;
 use crate::core::coop::rate::{Rate, Setting};
 use crate::core::coop::state::{Can, CoopState, Problem};
 use crate::core::coop::stopped::HostStopped;
+use crate::core::coop::turns::Way;
 use crate::core::coop::words::{FromHost, Why};
 use crate::core::coop::Side;
+use crate::core::pad_layout::{Pad, Player};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -63,6 +68,9 @@ pub(in crate::coop) fn start(
         setting: Arc::new(Mutex::new(Rate::new(place).setting())),
         capture: Arc::default(),
         pad: sitting.pad.clone(),
+        in_hand: sitting.in_hand.clone(),
+        tried: OwnPads::default(),
+        played: OwnPads::default(),
         short: kind == Kind::Short,
         about: about.clone(),
         figures: None,
@@ -225,6 +233,10 @@ struct Real {
     setting: Arc<Mutex<Setting>>,
     capture: Arc<Mutex<Capture>>,
     pad: Arc<FriendPad>,
+    in_hand: Arc<Mutex<Option<Pad>>>,
+    /// The host's pads while the two try theirs, and in the game.
+    tried: OwnPads,
+    played: OwnPads,
     short: bool,
     about: About,
     /// What looks after what the friend brings and says what is on the portal,
@@ -376,8 +388,38 @@ impl Parts for Real {
         });
     }
 
-    fn pad_held(&self) -> bool {
-        !crate::pads::held_anywhere().is_empty()
+    fn pad_held(&mut self) -> bool {
+        self.played = OwnPads::default();
+        let (app, about) = (&self.app, &self.about);
+        // One that is passed goes through Omoio, which can't read them all.
+        let may = |player: &Player| about.way == Way::Two || crate::pads::can_pass(player);
+        // Another program's keys are its own.
+        let typed = overlay::front_belongs_to(&[std::process::id()]);
+        let held = self.tried.look(|| crate::controllers::by_the_layout(app, &about.title_id), may, typed);
+        let Some(pad) = self.tried.in_hand().filter(|_| held).map(|player| &player.pad) else { return false };
+        // The layout has the keyboard already, where it can be in hand.
+        let now = Some(pad.clone()).filter(|pad| !pad.is_keyboard());
+        let before = std::mem::replace(&mut *hold(&self.in_hand), now.clone());
+        if before != now {
+            crate::omoio_log::line(&format!("with a friend, the host has {} ({})", pad.name, pad.device));
+        }
+        true
+    }
+
+    fn plays_on(&self) -> Option<String> {
+        let pressed = hold(&self.in_hand).clone();
+        pressed.or_else(|| self.tried.in_hand().map(|player| player.pad.clone())).map(|pad| pad.name)
+    }
+
+    fn here(&mut self, window: isize) -> Here {
+        // The next time they try them, any of the host's can be chosen again.
+        self.tried = OwnPads::default();
+        let front = overlay::front() == window;
+        Here {
+            in_front: !crate::session::deaf_behind(self.about.console) || front,
+            asked: crate::pads::apart().is_some() || crate::dsu::is_asked_for(crate::dsu::slot_for(self.about.way)),
+            another: self.about.way == Way::Two && self.played.is_another(crate::controllers::given, front),
+        }
     }
 
     fn show(&mut self, state: &CoopState) {
