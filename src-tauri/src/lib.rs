@@ -15,6 +15,7 @@ pub mod core;
 mod event_log;
 mod figure_notes;
 mod hardware;
+mod hat_stats;
 mod hid_pad;
 mod keyboard_pad;
 mod leftovers;
@@ -382,6 +383,7 @@ pub fn run() {
             portal_lock::portal_guests,
             commands::skylanders_collection,
             commands::skylander_upgrades,
+            commands::skylander_hats,
             runs::game_modes,
             runs::set_mode_on,
             runs::start_modes,

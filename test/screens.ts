@@ -3,7 +3,7 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
-import type { Console, Figure, Game, Listing, Mode, ModesSetup, Offer, OfferedFigure, OwnFigure, Run, RunMember } from "../src/api";
+import type { Console, CollectedFigure, Figure, Game, Listing, Mode, ModesSetup, Offer, OfferedFigure, OwnFigure, Run, RunMember, SkylanderHats, UsedSkylander } from "../src/api";
 import { askOverBigPicture, playAsked, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import "../src/styles/modes.css";
 import type { Kit, Screen } from "../src/bigpicture/kit";
@@ -46,6 +46,7 @@ import { renderEmulators } from "../src/views/emulators";
 import { renderHomebrew } from "../src/views/homebrew";
 import { renderLibrary } from "../src/views/library";
 import { renderLogs } from "../src/views/logs";
+import { skylanderFacts } from "../src/skylanders";
 import { skylandersPlace } from "../src/views/skylanders";
 import { renderUpdates } from "../src/views/updates";
 
@@ -2874,6 +2875,95 @@ test("A villain on the Skylanders page says whether its quest is done and where 
   check(left.includes("QuestNot done in this trap") && left.includes("Switch to the villain there"), left);
   const loose = open("Kaos");
   check(loose.includes("Quest is inSkylanders Academy") && !loose.includes("done") && !loose.includes("Chapter") && !loose.includes("Given by"), loose);
+});
+
+const NO_BONUS = { critical: 0, armor: 0, speed: 0, elemental: 0 };
+
+/// A Skylander with a hat on, saved as `name`.
+function wearing(name: string, id: number, more: Partial<UsedSkylander>): UsedSkylander {
+  return {
+    name, id, variant: 0, element: "fire", kind: "character", class: null, half: null, picture: null, symbol: null,
+    seconds: 600, level: 3, experience: 900, gold: 10, path: null, upgrades: null, nickname: null, hat: null, hat_id: null,
+    hat_does: null, hero_points: null, last_used: null, ...more,
+  };
+}
+
+/// The Skylanders page at its hats, with these figures and what was read.
+async function atHats(used: UsedSkylander[], hats: SkylanderHats): Promise<HTMLElement> {
+  const figure = ({ name, id }: UsedSkylander) =>
+    ({ id, variant: 0, name, kind: "character", element: "fire", class: null, half: null, games: ["giants"], nintendo_only: false, picture: null, saved: [{ name, at: 1 }] }) as unknown as CollectedFigure;
+  answer("skylanders_collection", () => ({ games: ["giants", "trapteam"], used: [], figures: used.map(figure), pictures: {} }));
+  answer("used_skylanders", () => used);
+  answer("villains", () => []);
+  answer("skylander_hats", () => hats);
+  store.setView("library");
+  const page = onScreen(skylandersPlace);
+  store.setView("skylanders");
+  const rail = () => [...page.querySelectorAll<HTMLButtonElement>(".rail-item")].find((each) => each.textContent!.startsWith("Hats"));
+  await until(() => rail() && page.querySelectorAll(".fig, .hats").length > 0 && called.includes("skylander_hats"), "the hats in the rail");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  rail()!.click();
+  return page;
+}
+
+test("What a hat adds stands under it, with the game when it isn't the last one played", async () => {
+  const hat = (figure: Partial<UsedSkylander>) => skylanderFacts(wearing("Bash", 4, figure)).find(([label]) => label === "Hat");
+  const bonuses = { ...NO_BONUS, critical: 3, armor: 5 };
+  check(hat({ hat: "Viking Helmet", hat_does: { bonuses, from: null } })!.join("|") === "Hat|Viking Helmet|+3 critical hit, +5 armor", "from the game last played");
+  check(hat({ hat: "Viking Helmet", hat_does: { bonuses, from: "trapteam" } })![2] === "+3 critical hit, +5 armor in Trap Team", "from another");
+  check(hat({ hat: "Viking Helmet", hat_does: { bonuses: NO_BONUS, from: null } })![2] === "No bonus", "one that adds nothing");
+  check(hat({ hat: "Viking Helmet" })![2] === undefined, "one not read has its name alone");
+  check(hat({}) === undefined, "no hat");
+});
+
+test("The hats are listed with what each adds and who wears it", async () => {
+  const used = [wearing("Bash", 4, { hat: "Viking Helmet", hat_id: 12, nickname: "Rocky", hat_does: { bonuses: { ...NO_BONUS, critical: 3 }, from: null } }), wearing("Eruptor", 10, {})];
+  const page = await atHats(used, {
+    hats: [
+      { id: 1, name: "Combat Hat", read: [{ game: "trapteam", bonuses: { ...NO_BONUS, armor: 7 } }] },
+      { id: 12, name: "Viking Helmet", read: [{ game: "trapteam", bonuses: { ...NO_BONUS, armor: 2 } }, { game: "giants", bonuses: { ...NO_BONUS, critical: 3 } }] },
+      { id: 15, name: "Beret", read: [{ game: "giants", bonuses: { ...NO_BONUS, speed: 4 } }] },
+    ],
+    read_from: null,
+  });
+  const lines = () => [...page.querySelectorAll<HTMLElement>(".hats tbody tr")].map((line) => [...line.children].map((cell) => cell.textContent).join("|"));
+  check(lines().length === 3 && lines()[0] === "Viking HelmetFrom Trap Team · In Giants: +3 critical hitRocky|–|+2|–|–", `the worn one first: ${lines()}`);
+  check(page.querySelector(".stage-h")!.textContent!.includes("3 hats · 1 worn · Read from Trap Team, Giants"), page.querySelector(".stage-h")!.textContent!);
+
+  const sort = page.querySelector<HTMLSelectElement>(".stage-h select")!;
+  sort.value = "armor";
+  sort.dispatchEvent(new Event("change"));
+  check(lines().map((line) => line.split("|")[0].slice(0, 5)).join() === "Comba,Vikin,Beret", `by armor: ${lines()}`);
+  check(page.querySelector('.hats [aria-sort="descending"]')!.textContent === "Armor", "the column it goes by");
+
+  buttonSaying("Not worn", page).click();
+  check(lines().length === 2 && !lines().join().includes("Viking"), "those nobody wears");
+  buttonSaying("All", page).click();
+  const search = page.querySelector<HTMLInputElement>(".search input")!;
+  const type = (text: string) => {
+    search.value = text;
+    search.dispatchEvent(new Event("input"));
+  };
+  type("rocky");
+  check(lines().length === 1 && lines()[0].startsWith("Viking"), "found by who wears it");
+  type("");
+
+  const who = page.querySelector<HTMLButtonElement>(".hat-who")!;
+  who.click();
+  check(who.getAttribute("aria-pressed") === "true", "the one open");
+  const drawer = page.querySelector(".fig-drawer")!;
+  check(drawer.textContent!.includes("HatViking Helmet+3 critical hit"), `what the figure's own game says: ${drawer.textContent}`);
+  who.click();
+  check(drawer.classList.contains("hidden"), "pressed again it closes");
+});
+
+test("Hats that aren't read are offered from a game, and one worn has its name meanwhile", async () => {
+  const from = { title_id: "BLES02055", title: "Skylanders Trap Team", again: true };
+  const page = await atHats([wearing("Bash", 4, { hat: "Viking Helmet", hat_id: 12 })], { hats: [], read_from: from });
+  check(page.querySelectorAll(".hats thead th").length === 1, "columns with nothing in them");
+  check(page.querySelector(".hats tbody")!.textContent === "Viking HelmetBash", page.querySelector(".hats tbody")!.textContent!);
+  check(page.querySelector(".up-offer")!.textContent!.includes("Get the pictures from Skylanders Trap Team again to see what each hat adds."), "where they come from");
+  buttonSaying("Get pictures again", page);
 });
 
 test("A game whose drive comes back is no longer Offline, without a restart", async () => {

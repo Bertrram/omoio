@@ -4066,6 +4066,12 @@ pub async fn skylander_upgrades(app: AppHandle, name: String) -> Result<Option<c
     Ok(crate::upgrades::of(&omoio_data_dir(&app)?, &name, crate::figure_pictures::READS_UPGRADES))
 }
 
+/// What every hat read from the user's games does, for the Skylanders page.
+#[tauri::command]
+pub async fn skylander_hats(app: AppHandle) -> Result<crate::hat_stats::Overview, String> {
+    Ok(crate::hat_stats::overview(&omoio_data_dir(&app)?, crate::figure_pictures::READS_HATS))
+}
+
 #[tauri::command]
 pub fn stop_figure_pictures() {
     crate::figure_pictures::stop();

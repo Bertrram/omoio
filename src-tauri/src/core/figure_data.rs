@@ -272,7 +272,9 @@ pub struct Progress {
     pub path: Option<Path>,
     pub upgrades: Option<Upgrades>,
     pub nickname: Option<String>,
-    pub hat: Option<&'static str>,
+    pub hat: Option<String>,
+    /// The hat's number, also for one with no name here.
+    pub hat_id: Option<u16>,
     pub hero_points: Option<u16>,
     /// The day it was last put on a portal, as year, month and day.
     pub last_used: Option<[u16; 3]>,
@@ -419,7 +421,8 @@ pub fn progress(figure: &[u8; SIZE]) -> Option<Progress> {
     }];
     if whole {
         let mut worn = worn.into_iter().filter(|&hat| hat != 0);
-        found.hat = worn.next().filter(|_| worn.next().is_none()).and_then(hats::name);
+        found.hat_id = worn.next().filter(|_| worn.next().is_none());
+        found.hat = found.hat_id.and_then(hats::name).map(str::to_string);
     }
 
     let bits = kept(&area, 0x10);
@@ -714,7 +717,7 @@ pub(crate) mod tests {
         assert!(upgrades.soul_gem && upgrades.wow_pow);
         assert_eq!(upgrades.other_path, [false; 3]);
         assert_eq!(found.nickname.as_deref(), Some("Flash"));
-        assert_eq!(found.hat, Some("Viking Helmet"));
+        assert_eq!((found.hat.as_deref(), found.hat_id), (Some("Viking Helmet"), Some(12)));
         assert_eq!(found.hero_points, Some(40));
         assert_eq!(found.last_used, Some([2026, 10, 22]));
         // The same data is no Skylander on a trap, and a new figure has none.
@@ -742,7 +745,7 @@ pub(crate) mod tests {
         // Both gone: the level isn't known, and neither is the hat.
         plain[17 * BLOCK + 4] ^= 0xFF;
         let found = progress(&encrypted(&plain)).unwrap();
-        assert_eq!((found.gold, found.level, found.experience, found.hat), (Some(729), None, None, None));
+        assert_eq!((found.gold, found.level, found.experience, found.hat_id), (Some(729), None, None, None));
 
         // The day and hero points are under the third checksum alone.
         let day = (36..).filter(|&b| !sector_end(b)).nth(4).unwrap() * BLOCK + 2;

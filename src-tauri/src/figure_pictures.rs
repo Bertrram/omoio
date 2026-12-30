@@ -38,14 +38,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
-const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.5.0/omoio-portraits.exe";
-const READER_SHA256: &str = "421665feaca6c4455b14b47d79d4ae375f1649d90cceaaee14f3b644b30447c1";
+const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.6.0/omoio-portraits.exe";
+const READER_SHA256: &str = "c9639c3f3bcf051d36f36f18ead67bdfc139f9fcf5c606bbdc596f41b23f737c";
 const READER: &str = "omoio-portraits.exe";
 /// Whether the reader at `READER_URL` writes each Skylander's upgrades too
 /// (upgrades.rs) and takes the language for them. v0.5.0 is the first that
 /// does. v0.4.0 stops at an argument it doesn't know, so this goes with the
 /// address and fingerprint above.
 pub const READS_UPGRADES: bool = true;
+/// Whether it writes what each hat does (hat_stats.rs). v0.6.0 is the first
+/// that does, so this goes with the address and fingerprint too.
+pub const READS_HATS: bool = true;
 
 /// The games, on the consoles whose disc images need a copy, whose pictures
 /// the reader at `READER_URL` knows (its README). A copy of a disc image is
@@ -549,6 +552,9 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
     if READS_UPGRADES {
         crate::upgrades::note_none(game, &fresh);
     }
+    if READS_HATS {
+        crate::hat_stats::note_none(game, &fresh);
+    }
     let _ = std::fs::remove_dir_all(folder);
     std::fs::rename(&fresh, folder).map_err(|_| "Couldn't keep the pictures in Omoio's folder.".to_string())?;
     Ok(written)
@@ -619,8 +625,9 @@ mod tests {
     }
 
     #[test]
-    fn the_first_reader_with_upgrades_switches_them_on() {
+    fn the_first_reader_with_upgrades_and_with_hats_switches_them_on() {
         assert_eq!(READS_UPGRADES, !READER_URL.contains("/v0.4.0/"));
+        assert_eq!(READS_HATS, !READER_URL.contains("/v0.4.0/") && !READER_URL.contains("/v0.5.0/"));
     }
 
     #[test]
