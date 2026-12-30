@@ -628,6 +628,43 @@ pub fn has_switch_2() -> bool {
     crate::switch_pro::game_controllers().iter().any(|&(vendor, product)| crate::switch_pro::is_switch_2(vendor, product))
 }
 
+/// Whether Windows has a Bluetooth radio to use now, asked the way Dolphin
+/// asks before it looks for Wii Remotes (`EnumerateRadios`, Core/HW/
+/// WiimoteReal/IOWin.cpp line 196, Dolphin 2609a). Looked up as it is needed,
+/// not linked, so a Windows without that DLL still starts Omoio.
+pub fn has_bluetooth() -> bool {
+    use windows::core::{s, w};
+    use windows::Win32::Devices::Bluetooth::BLUETOOTH_FIND_RADIO_PARAMS;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+    type FindFirst = unsafe extern "system" fn(*const BLUETOOTH_FIND_RADIO_PARAMS, *mut HANDLE) -> HANDLE;
+    type FindClose = unsafe extern "system" fn(HANDLE) -> i32;
+
+    // SAFETY: both functions have the shape bluetoothapis.h gives them, the
+    // DLL is never unloaded, and what the first opened is closed once.
+    unsafe {
+        let Ok(dll) = LoadLibraryExW(w!("bluetoothapis.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else {
+            return false;
+        };
+        let (Some(first), Some(close)) =
+            (GetProcAddress(dll, s!("BluetoothFindFirstRadio")), GetProcAddress(dll, s!("BluetoothFindRadioClose")))
+        else {
+            return false;
+        };
+        let first: FindFirst = std::mem::transmute(first);
+        let close: FindClose = std::mem::transmute(close);
+        let params = BLUETOOTH_FIND_RADIO_PARAMS { dwSize: std::mem::size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32 };
+        let mut radio = HANDLE::default();
+        let found = first(&params, &mut radio);
+        if found.0.is_null() {
+            return false;
+        }
+        let _ = CloseHandle(radio);
+        close(found);
+        true
+    }
+}
+
 /// What is kept of a DualSense or DualShock 4 between looks, to tell whether
 /// gilrs still hears it.
 #[derive(Debug, Clone, PartialEq)]

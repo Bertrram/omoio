@@ -349,6 +349,7 @@ pub fn run() {
             commands::cancel_compatibility,
             commands::controller_view,
             commands::set_up_controller,
+            commands::set_own_remote,
             commands::save_controller,
             commands::undo_controllers,
             commands::forget_controller,

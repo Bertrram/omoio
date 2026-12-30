@@ -1669,6 +1669,11 @@ export interface ControllerView {
   switch_2: boolean;
   /// The pads plugged in whose buttons Omoio may read as others.
   in_doubt: { name: string; eight_bit_do: boolean }[];
+  /// Which players use their own Wii Remote in Wii games. Null without
+  /// Dolphin.
+  own_remotes: boolean[] | null;
+  /// Windows has a Bluetooth radio for those remotes.
+  bluetooth: boolean;
 }
 
 export function controllerView(titleId: string): Promise<ControllerView> {
@@ -1678,6 +1683,11 @@ export function controllerView(titleId: string): Promise<ControllerView> {
 /// Whether Steam is open, which can keep a pad to itself.
 export function steamRunning(): Promise<boolean> {
   return invoke("steam_running");
+}
+
+/// `number` is the player, counted from 1.
+export function setOwnRemote(number: number, own: boolean): Promise<void> {
+  return invoke("set_own_remote", { number, own });
 }
 
 export function setUpController(titleId: string): Promise<void> {

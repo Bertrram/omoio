@@ -2968,6 +2968,11 @@ pub struct ControllerView {
     pub switch_2: bool,
     /// The pads plugged in whose buttons Omoio may read as others.
     pub in_doubt: Vec<crate::pads::Doubt>,
+    /// Which players use their own Wii Remote in Wii games. Nothing while
+    /// there is no emulator to use one in.
+    pub own_remotes: Option<Vec<bool>>,
+    /// Whether Windows has a Bluetooth radio for those remotes.
+    pub bluetooth: bool,
 }
 
 /// The game controllers Windows lists that Omoio can't read, noted in
@@ -3032,6 +3037,8 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         unread,
         switch_2: crate::pads::has_switch_2(),
         in_doubt: crate::pads::in_doubt(),
+        own_remotes: crate::backends::for_console(Console::Wii).and_then(|backend| backend.own_remotes(&app)),
+        bluetooth: crate::pads::has_bluetooth(),
         inputs: crate::core::pad_layout::INPUTS.to_vec(),
         consoles: crate::backends::all()
             .iter()
@@ -3059,6 +3066,19 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
 #[tauri::command]
 pub fn set_up_controller(app: AppHandle, title_id: String) -> Result<(), String> {
     crate::controllers::restore_defaults(&app, &title_id)
+}
+
+/// `number` is the player, counted from 1. Not while the emulator is open,
+/// which writes its own file over this as it closes.
+#[tauri::command]
+pub fn set_own_remote(app: AppHandle, number: usize, own: bool) -> Result<(), String> {
+    const FAILED: &str = "Couldn't save the controller settings.";
+    let backend = crate::backends::for_console(Console::Wii).ok_or(FAILED)?;
+    let at = number.checked_sub(1).filter(|at| *at < crate::core::pad_layout::PLAYERS).ok_or(FAILED)?;
+    if backend.is_running(&app) {
+        return Err(format!("Close {} first. It would write over this as it closes.", backend.name()));
+    }
+    backend.set_own_remote(&app, at, own)
 }
 
 /// `number` is the player, counted from 1.

@@ -310,7 +310,7 @@ fn omoio_settings(app: &AppHandle) -> Settings {
 
 /// How the Wii Remote is held in this game. An empty id is every game.
 fn remote(app: &AppHandle, title_id: &str) -> controllers::Remote {
-    controllers::Remote::chosen(omoio_settings(app).wii_remotes.get(title_id).map(String::as_str))
+    controllers::Remote::chosen(omoio_settings(app).wii_remotes.get(title_id).map(String::as_str), title_id)
 }
 
 impl Dolphin {
@@ -640,18 +640,26 @@ impl super::EmulatorBackend for Dolphin {
         if smooth.is_some() {
             game_config::beside_a_frame_rate(&mut options);
         }
+        let mut reasons = std::collections::BTreeMap::new();
+        let mut omoio_defaults = Vec::new();
         if self.console == Console::Wii {
             options.push(remote_option());
+            let wanted = controllers::Remote::wanted(&game.title_id);
+            if wanted.is_some() {
+                omoio_defaults.push(WII_REMOTE.to_string());
+            }
             if let Some(choice) = omoio_settings(app).wii_remotes.get(&game.title_id) {
                 chosen.insert(WII_REMOTE.to_string(), choice.clone());
+            } else if let Some((_, why)) = wanted {
+                reasons.insert(WII_REMOTE.to_string(), why.to_string());
             }
         }
         Ok(GameSettings {
             emulator: "Dolphin".to_string(),
             options,
             chosen,
-            reasons: std::collections::BTreeMap::new(),
-            omoio_defaults: Vec::new(),
+            reasons,
+            omoio_defaults,
             common_groups: [game_config::GROUP, game_config::PROCESSOR, "Controls"].map(String::from).to_vec(),
             picture: None,
             smooth,
@@ -764,7 +772,19 @@ impl super::EmulatorBackend for Dolphin {
         crate::core::pad_layout::xinput_pads(players.get(..1).unwrap_or_default())
     }
 
-    fn missing_first_player(&self, _app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {
+    fn own_remotes(&self, app: &AppHandle) -> Option<Vec<bool>> {
+        let there = self.console == Console::Wii && install::exe_path(app).is_ok_and(|exe| exe.is_file());
+        there.then(|| controllers::own_remotes(app))
+    }
+
+    fn set_own_remote(&self, app: &AppHandle, at: usize, own: bool) -> Result<(), String> {
+        controllers::set_own_remote(app, at, own)
+    }
+
+    fn missing_first_player(&self, app: &AppHandle, players: &[Player], connected: &[Pad]) -> Option<String> {
+        if self.console == Console::Wii && controllers::own_remotes(app)[0] {
+            return None;
+        }
         controllers::missing_first_player(players, connected)
     }
 
@@ -820,6 +840,13 @@ impl super::EmulatorBackend for Dolphin {
             // that can't be read counts as Dolphin's defaults.
             let dolphin_ini = ini::read(&user.join("Config").join("Dolphin.ini")).unwrap_or_default();
             command.args(controllers::gamecube_ports_off(&dolphin_ini));
+            let own_remotes = controllers::own_remotes(app);
+            let bluetooth = own_remotes.contains(&true) && crate::pads::has_bluetooth();
+            if own_remotes.contains(&true) {
+                let radio = if bluetooth { "a" } else { "no" };
+                crate::omoio_log::line(&format!("Dolphin: looks for the players' own Wii Remotes; Windows has {radio} Bluetooth radio"));
+            }
+            command.args(controllers::look_for_remotes(&own_remotes, bluetooth));
             if crate::core::figures::is_skylanders(&game.title) {
                 command.args(own_portal_args(&dolphin_ini, crate::own_portal::picked(app, &game.title_id)));
             }

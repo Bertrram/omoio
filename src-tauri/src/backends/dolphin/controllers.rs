@@ -146,18 +146,52 @@ pub enum Remote {
     Sideways,
 }
 
+/// The Wii games that want another remote than the one with a Nunchuk, by the
+/// first three characters of their id, which every region's disc shares, and
+/// what the settings sheet says of each. Wii Sports has the player take off
+/// whatever is plugged into the remote (Discord, 30 December 2026). All but
+/// Wii Sports, Wii Play and Wario Land have no Nunchuk among their
+/// accessories at GameTDB, and those three have it as optional (gametdb.com).
+/// How each is held is from Wikipedia's pages on the games ("holding the Wii
+/// Remote sideways" and the like, and Boxing as the one Wii Sports game and
+/// Tanks as the one Wii Play game for the Nunchuk) and, for Super Paper
+/// Mario, GameSpot's review. All read 30 December 2026, none tried by Omoio's
+/// makers.
+const WITHOUT_NUNCHUK: [(&str, Remote, &str); 6] = [
+    (
+        "RSP",
+        Remote::Alone,
+        "Wii Sports wants the Nunchuk taken off, except in Boxing. For Boxing, choose Remote and Nunchuk, with \
+         Nunchuk shake.",
+    ),
+    ("RHA", Remote::Alone, "This game is played with the remote on its own."),
+    ("SUK", Remote::Sideways, HELD_SIDEWAYS),
+    ("RK5", Remote::Sideways, HELD_SIDEWAYS),
+    ("RWL", Remote::Sideways, HELD_SIDEWAYS),
+    ("R8P", Remote::Sideways, HELD_SIDEWAYS),
+];
+const HELD_SIDEWAYS: &str = "This game is played with the remote held sideways.";
+
 /// The choices in the words the sheet shows, which Omoio's settings keep.
 pub const REMOTE_CHOICES: [&str; 4] =
     ["Remote and Nunchuk", "Remote and Nunchuk, with Nunchuk shake", "Remote on its own", "Remote held sideways"];
 
 impl Remote {
-    pub fn chosen(choice: Option<&str>) -> Self {
+    /// As chosen for the game, or as it wants the remote itself.
+    pub fn chosen(choice: Option<&str>, title_id: &str) -> Self {
         match REMOTE_CHOICES.iter().position(|known| Some(*known) == choice) {
+            Some(0) => Self::Nunchuk,
             Some(1) => Self::NunchukShake,
             Some(2) => Self::Alone,
             Some(3) => Self::Sideways,
-            _ => Self::Nunchuk,
+            _ => Self::wanted(title_id).map_or(Self::Nunchuk, |(remote, _)| remote),
         }
+    }
+
+    /// The remote a game of `WITHOUT_NUNCHUK` wants, and why.
+    pub fn wanted(title_id: &str) -> Option<(Self, &'static str)> {
+        let game = game_id(title_id)?.get(..3)?;
+        WITHOUT_NUNCHUK.iter().find(|(id, ..)| *id == game).map(|(_, remote, why)| (*remote, *why))
     }
 
     /// `WII` for the remote held this way, for the Controller screen.
@@ -743,6 +777,58 @@ fn left_alone_in(console: Console, config: &Path) -> std::io::Result<Vec<bool>> 
 /// (`WiimoteSource`, Core/HW/Wiimote.h).
 const REAL_REMOTE: u32 = 2;
 
+/// Which players use a Wii Remote of their own. Dolphin's own file is where
+/// it is kept, so one set up in Dolphin's window counts the same. A file that
+/// can't be read counts as nobody.
+pub fn own_remotes(app: &AppHandle) -> Vec<bool> {
+    config_dir(app)
+        .ok()
+        .and_then(|config| left_alone_in(Console::Wii, &config).ok())
+        .unwrap_or_else(|| vec![false; PLAYERS])
+}
+
+/// Gives player `at`, counted from 0, their own Wii Remote in every Wii game,
+/// or their place in Omoio's layout back, which `write` fills in before the
+/// next game.
+pub fn set_own_remote(app: &AppHandle, at: usize, own: bool) -> Result<(), String> {
+    let file = config_dir(app)?.join(every_game_file(Console::Wii));
+    let section = format!("Wiimote{}", at + 1);
+    let source = if own { REAL_REMOTE.to_string() } else { u32::from(at == 0).to_string() };
+    ini::update(&file, &[(section.as_str(), "Source", source.as_str())])
+        .map_err(|_| "Couldn't save the controller settings for Dolphin.".to_string())
+}
+
+/// Dolphin's arguments that have it look for Wii Remotes for as long as a
+/// player waits for theirs. Without it Dolphin takes only a remote Windows is
+/// connected to already. With it, Dolphin finds one whose 1 and 2 are pressed
+/// and has Windows' own Bluetooth connect it, with Windows' own driver and no
+/// pairing, and stops looking once every player set to a real one has it
+/// (`WiimoteScanner::ThreadFunc`, Core/HW/WiimoteReal/WiimoteReal.cpp lines
+/// 651 to 745; `DiscoverAndPairWiimotes`, WiimoteReal/IOWin.cpp lines 307 to
+/// 340; `MAIN_WIIMOTE_CONTINUOUS_SCANNING`, off as it ships, Core/Config/
+/// MainSettings.cpp line 210, Dolphin 2609a, read 30 December 2026). For this
+/// run alone, as `gamecube_ports_off` says.
+///
+/// Not yet tried with a remote, so Dolphin's log of these games has its lines
+/// about them too (`LogType::WIIMOTE`, Common/Logging/LogManager.cpp line
+/// 154): each remote that connected and what failed, at the level Omoio asks
+/// for (log.rs), but not one that was only seen, which Dolphin notes a level
+/// lower. Not without a Bluetooth radio (`bluetooth`): Dolphin then writes an
+/// error twice in every look, about two looks a second for the whole game
+/// (`EnumerateRadios`, IOWin.cpp line 206), which would push the rest out of
+/// the log Omoio keeps. It looks all the same, so Bluetooth switched on
+/// during the game still counts.
+pub fn look_for_remotes(own: &[bool], bluetooth: bool) -> Vec<String> {
+    if !own.contains(&true) {
+        return Vec::new();
+    }
+    let log = bluetooth.then_some("Logger.Logs.Wiimote=True");
+    std::iter::once("Dolphin.Core.WiimoteContinuousScanning=True")
+        .chain(log)
+        .flat_map(|setting| ["--config".to_string(), setting.to_string()])
+        .collect()
+}
+
 /// The same player in a profile of Dolphin's, for one game.
 fn profile(console: Console, player: &Player, device: Option<&str>, remote: Remote) -> String {
     let mut text = "[Profile]\r\n".to_string();
@@ -927,6 +1013,12 @@ pub fn write(app: &AppHandle, console: Console, title_id: &str, players: &[Playe
     }
     let values: Vec<(&str, &str, &str)> = settings.iter().map(|(k, v)| ("Controls", k.as_str(), v.as_str())).collect();
     let game_settings = super::install::user_dir(app)?.join("GameSettings").join(format!("{game}.ini"));
+    // What Omoio wrote there for a player before their place became their own.
+    let before = ini::read(&game_settings).map_err(failed)?;
+    let text = without_own_profiles(&before, console, game, |at| left[at]);
+    if text != before {
+        ini::write(&game_settings, &text).map_err(failed)?;
+    }
     ini::update(&game_settings, &values).map_err(failed)?;
     // After the game's own, so a file for every game that can't be read
     // keeps nothing of the game's from being written.
@@ -1080,8 +1172,8 @@ fn taken(
     }
     if left.get(place) == Some(&true) {
         return Some(format!(
-            "Player {number} is on a real Wii Remote in Dolphin, so your friend can't have that place. \
-             Choose an emulated one there in Dolphin's settings, then try again."
+            "Player {number} uses a real Wii Remote, so your friend can't have that place. \
+             Switch it off in Settings, under Controllers, then try again."
         ));
     }
     if own {
@@ -1116,7 +1208,7 @@ pub fn forget(app: &AppHandle, console: Console, title_id: &str) -> Result<(), S
     let game_settings = user.join("GameSettings").join(format!("{game}.ini"));
     let failed = |_| "Couldn't save the controller settings for Dolphin.".to_string();
     let before = ini::read(&game_settings).map_err(failed)?;
-    let text = without_own_profiles(&before, console, game);
+    let text = without_own_profiles(&before, console, game, |_| true);
     for at in 0..PLAYERS {
         let _ = std::fs::remove_file(profiles.join(format!("{}.ini", profile_name(game, at))));
     }
@@ -1127,11 +1219,12 @@ pub fn forget(app: &AppHandle, console: Console, title_id: &str) -> Result<(), S
 }
 
 /// A game's settings without the ones naming Omoio's profiles for it, nor
-/// the Wii Remote's source Omoio set beside each.
-fn without_own_profiles(text: &str, console: Console, game: &str) -> String {
+/// the Wii Remote's source Omoio set beside each, for the players `whose`
+/// says.
+fn without_own_profiles(text: &str, console: Console, game: &str, whose: impl Fn(usize) -> bool) -> String {
     let (_, key) = profile_kind(console);
     let mut text = text.to_string();
-    for at in 0..PLAYERS {
+    for at in (0..PLAYERS).filter(|at| whose(*at)) {
         let profile_key = format!("{key}Profile{}", at + 1);
         if ini::get(&text, "Controls", &profile_key).as_deref() != Some(profile_name(game, at).as_str()) {
             continue;
@@ -1762,11 +1855,11 @@ mod tests {
         let text = "[Controls]\r\nWiimoteProfile1 = Omoio SSPP52 1\r\nWiimoteSource0 = 1\r\n\
                     WiimoteProfile2 = My remote\r\nWiimoteSource1 = 2\r\n[Core]\r\nCPUThread = False\r\n";
         assert_eq!(
-            without_own_profiles(text, Console::Wii, "SSPP52"),
+            without_own_profiles(text, Console::Wii, "SSPP52", |_| true),
             "[Controls]\r\nWiimoteProfile2 = My remote\r\nWiimoteSource1 = 2\r\n[Core]\r\nCPUThread = False\r\n"
         );
         // The GameCube's are asked about the same id, and have none there.
-        assert_eq!(without_own_profiles(text, Console::GameCube, "SSPP52"), text);
+        assert_eq!(without_own_profiles(text, Console::GameCube, "SSPP52", |_| true), text);
     }
 
     /// A friend beside a host on an Xbox pad, as `write` works them out.
@@ -1927,7 +2020,7 @@ mod tests {
         assert_eq!(asked(wii, 1, &[false; 4], "", false), None);
 
         let real = [false, true, false, false];
-        assert!(asked(wii, 1, &real, "", true).unwrap().contains("Player 2 is on a real Wii Remote"));
+        assert!(asked(wii, 1, &real, "", true).unwrap().contains("Player 2 uses a real Wii Remote"));
         assert_eq!(asked(wii, 0, &real, "", true), None, "player 1 can still be passed");
         assert!(asked(cube, 1, &real, "", true).unwrap().contains("GameCube port 2"));
 
@@ -2023,7 +2116,7 @@ mod tests {
     #[test]
     fn every_place_with_a_name_is_bound() {
         for choice in REMOTE_CHOICES {
-            let remote = Remote::chosen(Some(choice));
+            let remote = Remote::chosen(Some(choice), "");
             let mut named: Vec<&str> = remote.button_names().iter().map(|(place, _)| *place).collect();
             let mut bound: Vec<&str> = remote.keys().iter().flat_map(|(_, places)| places.iter().copied()).collect();
             named.sort();
@@ -2031,6 +2124,36 @@ mod tests {
             bound.dedup();
             assert_eq!(named, bound, "{choice}");
         }
-        assert_eq!(Remote::chosen(None), Remote::Nunchuk);
+    }
+
+    #[test]
+    fn dolphin_looks_for_remotes_only_when_someone_has_their_own() {
+        assert!(look_for_remotes(&left_alone(Console::Wii, "[Wiimote1]\r\nSource = 1\r\n"), true).is_empty());
+        let own = left_alone(Console::Wii, "[Wiimote2]\r\nSource = 2\r\n");
+        let looks = ["--config", "Dolphin.Core.WiimoteContinuousScanning=True"];
+        assert_eq!(look_for_remotes(&own, false), looks, "no errors in the log all game without Bluetooth");
+        assert_eq!(look_for_remotes(&own, true), [looks, ["--config", "Logger.Logs.Wiimote=True"]].concat());
+    }
+
+    #[test]
+    fn a_player_on_their_own_remote_loses_only_their_part_of_a_games_layout() {
+        let before = "[Controls]\r\nWiimoteProfile1 = Omoio SUKE01 1\r\nWiimoteSource0 = 1\r\n\
+                      WiimoteProfile2 = Omoio SUKE01 2\r\nWiimoteSource1 = 1\r\n";
+        assert_eq!(
+            without_own_profiles(before, Console::Wii, "SUKE01", |at| at == 0),
+            "[Controls]\r\nWiimoteProfile2 = Omoio SUKE01 2\r\nWiimoteSource1 = 1\r\n"
+        );
+    }
+
+    #[test]
+    fn a_game_without_a_nunchuk_gets_its_remote_until_another_is_chosen() {
+        assert_eq!(Remote::chosen(None, ""), Remote::Nunchuk);
+        assert_eq!(Remote::chosen(None, "SSPP52"), Remote::Nunchuk);
+        assert_eq!(Remote::chosen(None, "RSPP01"), Remote::Alone);
+        assert_eq!(Remote::chosen(None, "SUKE01"), Remote::Sideways);
+        assert_eq!(Remote::chosen(Some(REMOTE_CHOICES[0]), "RSPP01"), Remote::Nunchuk);
+        assert_eq!(Remote::chosen(Some(REMOTE_CHOICES[1]), "RSPP01"), Remote::NunchukShake);
+        // A PS3 game's id is no Wii game's, whatever it begins with.
+        assert_eq!(Remote::wanted("RSPE00001"), None);
     }
 }

@@ -90,6 +90,7 @@ commands.allow = [
     "cancel_compatibility",
     "controller_view",
     "set_up_controller",
+    "set_own_remote",
     "save_controller",
     "undo_controllers",
     "forget_controller",
