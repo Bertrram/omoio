@@ -45,6 +45,7 @@ mod self_update;
 pub mod session;
 mod signed;
 mod slow;
+mod no_sound;
 mod sony_pad;
 mod start_game;
 mod switch_pro;
@@ -232,6 +233,8 @@ pub fn run() {
             commands::open_own_textures,
             slow::slow_steps,
             slow::slow_change,
+            no_sound::sound_steps,
+            no_sound::sound_change,
             coop::commands::coop_state,
             coop::commands::coop_waits,
             coop::commands::coop_check,

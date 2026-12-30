@@ -67,7 +67,8 @@ import { showButtonsAs } from "../components/padNames";
 import { h, navButton, type Choice, type Kit, type Question, type Screen, type Section } from "./kit";
 import { skylandersScreen } from "./skylanders";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, trophiesScreen, type Category } from "./settings";
-import { slowScreen } from "./slow";
+import { helpScreen } from "./slow";
+import { SLOW, SOUND } from "../components/slowSheet";
 import { locale, parts, plural, said, saidAs, t } from "../language";
 
 /// Big Picture: Omoio for the sofa. The whole screen, big type, and every
@@ -1549,7 +1550,8 @@ function gamePage(titleId: string, section: Section): Screen {
       const extras = h("div", "bp-page-actions bp-page-extras");
       const offers: [boolean, string, string, () => Screen][] = [
         [game.features.settings, "settings", t("Settings"), () => gameOptionsScreen(kit, game, section)],
-        [game.features.settings, "slow", t("Runs slowly?"), () => slowScreen(kit, game, section, openGame)],
+        [game.features.settings, "slow", SLOW.title, () => helpScreen(SLOW, kit, game, section, openGame)],
+        [game.features.settings, "sound", SOUND.title, () => helpScreen(SOUND, kit, game, section, openGame)],
         [game.features.packs, "packs", t("Community packs"), () => packsScreen(kit, game, section)],
         [game.features.saves, "saves", t("Saved games"), () => savesScreen(kit, game, section)],
       ];

@@ -29,7 +29,7 @@ function formatSize(bytes: number): string {
 /// `afterPlay` is whether Omoio takes them by itself.
 export function aboutCopies(emulator: string, beforeUpdates: boolean, afterPlay: boolean): string {
   if (afterPlay) {
-    return t("Omoio copies them after you play, and keeps the newest 10. Copies you make yourself stay until you delete them.");
+    return t("Omoio copies them after you play. It keeps the newest 10, and the last one from each of the latest 4 days you played. Copies you make yourself stay until you delete them.");
   }
   const stay = t("Reinstalling {emulator} doesn't touch the copies.", { emulator });
   return beforeUpdates ? `${t("Omoio takes a copy before every update.")} ${stay}` : stay;
@@ -151,6 +151,7 @@ export async function openSaves(game: Game, onChanged: () => void): Promise<void
       note.textContent = hasSaves ? t("Nothing kept yet") : t("No saves yet");
     } else {
       note.textContent = plural(backups.length, "1 copy kept", "{n} copies kept");
+      list.append(message(t("If the game begins as new, or stops when it loads your save, put back a copy from before that.")));
       for (const backup of backups) {
         list.appendChild(backupRow(backup));
       }

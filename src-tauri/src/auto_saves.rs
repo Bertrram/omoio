@@ -27,6 +27,8 @@ use tauri::{AppHandle, Emitter, Manager};
 struct Limits {
     /// Copies of one game.
     copies: usize,
+    /// The days played whose last copy stays, however many came after it.
+    days: usize,
     /// All of one game's together.
     together: u64,
     /// One copy.
@@ -35,7 +37,7 @@ struct Limits {
     leave_free: u64,
 }
 
-const LIMITS: Limits = Limits { copies: 10, together: 1 << 30, one: 250 << 20, leave_free: 2 << 30 };
+const LIMITS: Limits = Limits { copies: 10, days: 4, together: 1 << 30, one: 250 << 20, leave_free: 2 << 30 };
 
 /// How long the thread waits for the emulator to be gone. Dolphin, asked to
 /// close, can take eight seconds (`backends::close`).
@@ -204,6 +206,7 @@ pub fn take_owed(app: &AppHandle, patient: bool) {
             taken = take(&now, &backups, free_space(&backups), &LIMITS);
         }
         settle(app, backend, &title_id, taken);
+        write_down(app, backend, &game, "after it was played");
         done(&title_id);
     }
 }
@@ -285,14 +288,21 @@ fn take(now: &dyn Fn() -> Vec<SaveFolder>, backups: &Path, free: Option<u64>, li
 }
 
 /// Removes Omoio's own copies past the limits, the oldest first, and never
-/// `latest` or one of the player's.
+/// `latest` or one of the player's. The last copy of a day is kept longer than
+/// the others: a game whose save is lost begins as new and saves again, so ten
+/// tries at it in one evening would push out every copy of what was lost
+/// (Discord, cuetara, Giants on the Wii U, 30 December 2026).
 fn prune(backups: &Path, latest: u64, limits: &Limits) {
-    let (mut copies, mut together) = (0, 0);
-    // Newest first.
+    let (mut copies, mut together, mut days, mut day) = (0, 0, 0, None);
+    // Newest first, so the first of a day here is its last.
     for copy in saves::list_in(backups).into_iter().filter(|copy| copy.automatic) {
         copies += 1;
         together += copy.bytes;
-        if copy.made == latest || (copies <= limits.copies && together <= limits.together) {
+        let of = Some(copy.made / 86_400);
+        let last_of_day = std::mem::replace(&mut day, of) != of;
+        days += usize::from(last_of_day);
+        let kept = copies <= limits.copies || (last_of_day && days <= limits.days);
+        if copy.made == latest || (kept && together <= limits.together) {
             continue;
         }
         // Out of the list before it goes, so one removed only half is never
@@ -300,6 +310,43 @@ fn prune(backups: &Path, latest: u64, limits: &Limits) {
         let gone = saves::part_named(backups, copy.made);
         if files::move_folder(&backups.join(copy.made.to_string()), &gone).is_ok() {
             let _ = std::fs::remove_dir_all(&gone);
+        }
+    }
+}
+
+/// Writes down what saves a game has as it starts and once it is over. A
+/// report of a game that began as new said nothing of whether its save was
+/// gone, smaller or only not read.
+pub fn write_down(app: &AppHandle, backend: &dyn EmulatorBackend, game: &crate::core::library::Game, when: &str) {
+    if let Ok(backups) = saves::backups_dir(app, &game.title_id) {
+        let saves = told(&backend.save_folders(app, game), &backups);
+        crate::omoio_log::line(&format!("Saves of {} {when}: {saves}", game.title_id));
+    }
+}
+
+fn told(folders: &[SaveFolder], backups: &Path) -> String {
+    let count = |n: usize, one: &str, more: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {more}") };
+    let stamp = |at: SystemTime| {
+        let since = at.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+        crate::omoio_log::stamp(since.as_millis() as u64)
+    };
+    let files = fingerprint(folders);
+    let now = if files.is_empty() {
+        "none".to_string()
+    } else {
+        // The accounts of a Wii U game, or a PS3 game's save folders.
+        let names: Vec<_> = folders.iter().flat_map(|folder| &folder.saves).filter_map(|save| save.file_name()).collect();
+        let listed = names.iter().take(6).map(|name| name.to_string_lossy()).collect::<Vec<_>>().join(", ");
+        let bytes: u64 = files.iter().map(|(_, bytes, _)| bytes).sum();
+        let last = files.iter().filter_map(|(_, _, written)| *written).max().map_or("unknown".to_string(), stamp);
+        format!("{listed}: {}, {bytes} bytes, last written {last}", count(files.len(), "file", "files"))
+    };
+    let copies = saves::list_in(backups);
+    match copies.first() {
+        None => format!("{now}, and no copies kept"),
+        Some(newest) => {
+            let from = crate::omoio_log::stamp(newest.made * 1000);
+            format!("{now}; {} kept, the newest from {from}", count(copies.len(), "copy", "copies"))
         }
     }
 }
@@ -452,6 +499,38 @@ mod tests {
     }
 
     #[test]
+    fn the_last_copy_of_an_earlier_day_outlives_an_evening_of_new_ones() {
+        let tree = Tree::new("days");
+        let few = Limits { copies: 2, days: 3, ..LIMITS };
+        const DAY: u64 = 86_400;
+        // Two copies on each of four days, long ago.
+        for day in [100, 101, 102, 103] {
+            for made in [day * DAY + 10, day * DAY + 20] {
+                tree.file(&format!("backups/{made}/00000001/BLES01234/DATA.BIN"), b"old");
+                tree.file(&format!("backups/{made}/omoio-automatic"), b"");
+            }
+        }
+        for played in ["1", "2", "3", "4"] {
+            tree.file("savedata/BLES01234/DATA.BIN", played.as_bytes());
+            assert!(matches!(tree.take(&few), Taken::Copied(_)));
+        }
+        let made: Vec<u64> = tree.made().iter().map(|(made, _)| *made).collect();
+        assert_eq!(made.len(), 4, "{made:?}");
+        assert_eq!(made[2..], [103 * DAY + 20, 102 * DAY + 20]);
+    }
+
+    #[test]
+    fn the_log_tells_a_save_from_none() {
+        let tree = Tree::new("line");
+        assert_eq!(told(&tree.now(), &tree.backups()), "none, and no copies kept");
+        tree.file("savedata/BLES01234/DATA.BIN", b"level 20");
+        tree.file("backups/1766912400/EUR/a.gci", b"mine");
+        let line = told(&tree.now(), &tree.backups());
+        assert!(line.starts_with("BLES01234: 1 file, 8 bytes, last written 20"), "{line}");
+        assert!(line.ends_with("; 1 copy kept, the newest from 2025-12-28 09:00:00.000"), "{line}");
+    }
+
+    #[test]
     fn a_kept_one_is_the_players_and_outlives_the_rest() {
         let tree = Tree::new("kept");
         let few = Limits { copies: 2, ..LIMITS };
@@ -513,7 +592,7 @@ mod tests {
     #[test]
     fn a_full_drive_and_large_saves_are_left_alone_and_nothing_is_removed() {
         let tree = Tree::new("room");
-        let few = Limits { copies: 1, together: 10, one: 100, leave_free: 1000 };
+        let few = Limits { copies: 1, days: 1, together: 10, one: 100, leave_free: 1000 };
         tree.file("savedata/BLES01234/DATA.BIN", &[1; 60]);
         tree.file("backups/7/EUR/a.gci", b"mine");
         tree.file("backups/8/EUR/a.gci", b"an old one");

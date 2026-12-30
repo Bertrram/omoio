@@ -667,6 +667,15 @@ export async function slowChange(titleId: string, id: string): Promise<Slow> {
   return slowSaid(await invoke("slow_change", { titleId, id }));
 }
 
+/// "No sound?" (src-tauri/src/no_sound.rs), answered as "Runs slowly?" is.
+export async function soundSteps(titleId: string): Promise<Slow> {
+  return slowSaid(await invoke("sound_steps", { titleId }));
+}
+
+export async function soundChange(titleId: string, id: string): Promise<Slow> {
+  return slowSaid(await invoke("sound_change", { titleId, id }));
+}
+
 /// How many bytes of the graphics made ready for a game can be cleared.
 export function preparedGraphics(titleId: string): Promise<number> {
   return invoke("prepared_graphics", { titleId });
@@ -1669,6 +1678,8 @@ export interface ControllerView {
   switch_2: boolean;
   /// The pads plugged in whose buttons Omoio may read as others.
   in_doubt: { name: string; eight_bit_do: boolean }[];
+  /// A controller keeps leaving Windows and coming back.
+  dropping: boolean;
   /// Which players use their own Wii Remote in Wii games. Null without
   /// Dolphin.
   own_remotes: boolean[] | null;

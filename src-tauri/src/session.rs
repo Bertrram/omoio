@@ -934,18 +934,12 @@ impl Behind {
 /// start again, and at the level Omoio keeps its log it says nothing of that
 /// (`wasapi_stream_render_loop`, src/cubeb_wasapi.cpp in the cubeb Dolphin
 /// 2609a is built with). The device's name may be the player's own, so it is
-/// left out.
+/// left out. And whether Windows lets the emulator be heard (no_sound.rs).
 fn note_sound_output(app: &AppHandle, pid: u32) {
-    use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
-    };
-    let all: IMMDeviceEnumerator = unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        match CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) {
-            Ok(all) => all,
-            Err(_) => return,
-        }
+    use windows::Win32::Media::Audio::{eConsole, eRender};
+    use windows::Win32::System::Com::CoTaskMemFree;
+    let Some(all) = crate::no_sound::devices() else {
+        return;
     };
     // None while no device is there to play sound.
     let output = || unsafe {
@@ -956,10 +950,17 @@ fn note_sound_output(app: &AppHandle, pid: u32) {
     };
     let mut heard = SoundOutput::at_first(output());
     let session = app.state::<Session>();
+    let mut watch = session.playing().and_then(|playing| {
+        let backend = crate::backends::for_console(playing.console)?;
+        Some(crate::no_sound::Watch::new(playing.title_id, backend.name()))
+    });
     while session.pid() == Some(pid) {
         std::thread::sleep(std::time::Duration::from_secs(2));
         if let Some(said) = heard.look(output()) {
             session.note(said);
+        }
+        if let Some(said) = watch.as_mut().and_then(|watch| watch.look(&all, pid)) {
+            session.note(&said);
         }
     }
 }

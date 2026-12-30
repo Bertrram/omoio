@@ -1688,6 +1688,7 @@ impl crate::start_game::Steps for ToStart<'_> {
     fn launch(&mut self) -> Result<Self::Started, String> {
         self.starting.go_on()?;
         crate::omoio_log::line(&crate::report::start_line(self.app, self.backend, self.game));
+        crate::auto_saves::write_down(self.app, self.backend, self.game, "as it starts");
         self.backend.launch(self.app, self.game)
     }
 
@@ -2968,6 +2969,8 @@ pub struct ControllerView {
     pub switch_2: bool,
     /// The pads plugged in whose buttons Omoio may read as others.
     pub in_doubt: Vec<crate::pads::Doubt>,
+    /// Whether a controller keeps leaving Windows and coming back.
+    pub dropping: bool,
     /// Which players use their own Wii Remote in Wii games. Nothing while
     /// there is no emulator to use one in.
     pub own_remotes: Option<Vec<bool>>,
@@ -3037,6 +3040,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         unread,
         switch_2: crate::pads::has_switch_2(),
         in_doubt: crate::pads::in_doubt(),
+        dropping: crate::sony_pad::keeps_going(),
         own_remotes: crate::backends::for_console(Console::Wii).and_then(|backend| backend.own_remotes(&app)),
         bluetooth: crate::pads::has_bluetooth(),
         inputs: crate::core::pad_layout::INPUTS.to_vec(),
