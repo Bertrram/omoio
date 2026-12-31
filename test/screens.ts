@@ -1305,7 +1305,7 @@ test("The faster Cemu is offered only where there is one, with a way back", asyn
   const BACK = "Switch to Omoio's usual Cemu";
   const asked: unknown[] = [];
   let cemu = {};
-  answer("emulator_versions", () => [{ console: "wiiu", version: "2.6-4", chosen: false, official: false, faster: null, ...cemu }]);
+  answer("emulator_versions", () => [{ console: "wiiu", version: "2.6-4", chosen: false, official: false, faster: null, earlier: null, ...cemu }]);
   answer("old_emulators", () => []);
   answer("cemu_keys", () => 0);
   answer("get_settings", () => ({ auto_update_emulators: true }));
@@ -1342,6 +1342,20 @@ test("The faster Cemu is offered only where there is one, with a way back", asyn
   check(official.buttons.includes(FASTER), "from the official one too");
   await press(official.content, "Switch to Omoio's Cemu");
   check(asked.join() === "faster,official,omoio,omoio", asked.join());
+
+  // Once the faster one is what everyone gets, the one before it is offered.
+  asked.length = 0;
+  const EARLIER = "Switch to the earlier Cemu";
+  check(![hidden, offered, using, official].some((each) => each.buttons.includes(EARLIER)), "offered before there is one");
+  const usual = await page({ version: "2.6-7", earlier: false });
+  check(!usual.text.toLowerCase().includes("faster") && usual.text.includes("Some controllers may work better in it"), usual.text);
+  check(usual.buttons.includes("Switch to the official Cemu"), usual.buttons.join(", "));
+  await press(usual.content, EARLIER);
+  const back = await page({ version: "2.6-4", chosen: true, earlier: true });
+  check(back.text.includes("Using the earlier Cemu") && !back.buttons.includes(EARLIER), back.text);
+  await press(back.content, "Switch to the official Cemu");
+  await press(back.content, BACK);
+  check(asked.join() === "earlier,official,omoio", asked.join());
 });
 
 test("Set-up can be answered with the games to play", async () => {

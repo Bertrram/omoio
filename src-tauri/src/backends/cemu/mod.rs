@@ -154,8 +154,12 @@ fn emit(app: &AppHandle, stage: &str, bytes: u64, total: u64) {
 /// The release the Cemu installed is updated to, as `detect_version` reports
 /// it: the newest one checked (release.rs), never Cemu's latest.
 fn newest_version(app: &AppHandle) -> String {
-    let settings = settings_file(app).map(|file| Settings::load(&file)).unwrap_or_default();
-    release::newest(release::Build::chosen(&settings), detect_version(app).as_deref()).to_string()
+    release::builds().newest(chosen(app), detect_version(app).as_deref()).to_string()
+}
+
+/// The Cemu the player chose last.
+fn chosen(app: &AppHandle) -> release::Build {
+    release::Build::chosen(&settings_file(app).map(|file| Settings::load(&file)).unwrap_or_default())
 }
 
 /// Whether the official Cemu is installed, chosen or left by an older Omoio.
@@ -165,16 +169,7 @@ pub fn on_official(app: &AppHandle) -> bool {
 
 /// The Cemu to try instead when games crash in the one installed.
 pub fn other_cemu(app: &AppHandle) -> Option<OtherCemu> {
-    if on_faster(app) == Some(true) {
-        return Some(OtherCemu::Usual);
-    }
-    (!on_official(app)).then_some(OtherCemu::Official)
-}
-
-/// Whether the faster Cemu is installed. `None` where there is none to switch
-/// to either.
-pub fn on_faster(app: &AppHandle) -> Option<bool> {
-    release::on_faster(detect_version(app).as_deref())
+    release::builds().other(chosen(app), detect_version(app).as_deref())
 }
 
 /// Downloads a release Omoio was checked against (release.rs), checks it is
@@ -185,7 +180,8 @@ pub fn on_faster(app: &AppHandle) -> Option<bool> {
 /// they stay.
 pub async fn install(app: AppHandle, build: Option<release::Build>, cancel: Arc<AtomicBool>) -> Result<String, String> {
     let settings_file = settings_file(&app)?;
-    let (build, release) = build.unwrap_or_else(|| release::Build::chosen(&Settings::load(&settings_file))).to_install();
+    let build = build.unwrap_or_else(|| release::Build::chosen(&Settings::load(&settings_file)));
+    let (build, release) = release::builds().to_install(build);
     let client = crate::net::client();
 
     emit(&app, "checking", 0, 0);
@@ -1585,8 +1581,7 @@ impl super::EmulatorBackend for Cemu {
     }
 
     fn stays_as_it_is(&self, app: &AppHandle) -> bool {
-        let chosen = settings_file(app).is_ok_and(|file| Settings::load(&file).official_cemu);
-        release::chosen_official(chosen, detect_version(app).as_deref())
+        release::builds().stays(chosen(app), detect_version(app).as_deref())
     }
 
     fn on_official(&self, app: &AppHandle) -> bool {
@@ -1594,7 +1589,11 @@ impl super::EmulatorBackend for Cemu {
     }
 
     fn on_faster(&self, app: &AppHandle) -> Option<bool> {
-        on_faster(app)
+        release::builds().on_faster(detect_version(app).as_deref())
+    }
+
+    fn on_earlier(&self, app: &AppHandle) -> Option<bool> {
+        release::builds().on_earlier(chosen(app), detect_version(app).as_deref())
     }
 
     fn exe(&self, app: &AppHandle) -> Result<PathBuf, String> {
@@ -3303,8 +3302,8 @@ Deluxe");
 
     #[test]
     fn a_cemu_from_the_main_branch_is_in_english_and_so_is_the_one_gone_back_to() {
-        assert_eq!([Some("2.6"), Some(release::version()), None].map(english), [ENGLISH; 3]);
-        assert_eq!(english(Some(release::FASTER.version())), ENGLISH_FROM_MAIN);
+        assert_eq!([Some("2.6"), Some(release::OMOIO.version()), None].map(english), [ENGLISH; 3]);
+        assert_eq!([release::FASTER, release::NEXT].map(|build| english(Some(build.version()))), [ENGLISH_FROM_MAIN; 2]);
         let dir = scratch("to-main-and-back");
         let file = dir.join("settings.xml");
         let usual = tuned(&dir, CEMU_SETTINGS, SKYLANDERS);

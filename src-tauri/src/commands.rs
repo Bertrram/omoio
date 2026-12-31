@@ -3256,6 +3256,9 @@ pub struct EmulatorVersion {
     /// Whether it is a faster build of Omoio's own that is still being tested.
     /// `None` where it isn't and there is none to switch to.
     pub faster: Option<bool>,
+    /// Whether the player went back to Omoio's earlier build. `None` where
+    /// there is none to go back to.
+    pub earlier: Option<bool>,
 }
 
 /// What each emulator Omoio runs has installed, for the Emulators screen.
@@ -3270,6 +3273,7 @@ pub async fn emulator_versions(app: AppHandle) -> Result<Vec<EmulatorVersion>, S
                 chosen: backend.stays_as_it_is(&app),
                 official: backend.on_official(&app),
                 faster: backend.on_faster(&app),
+                earlier: backend.on_earlier(&app),
             })
             .collect()
     })

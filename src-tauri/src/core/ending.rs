@@ -640,6 +640,7 @@ fn screen_effect_failed(log: &str) -> bool {
 pub enum OtherCemu {
     Official,
     Usual,
+    Earlier,
 }
 
 /// One line for the player when a game ended within `EARLY` of starting and
@@ -651,7 +652,8 @@ pub enum OtherCemu {
 /// `other_cemu` is the Cemu to switch to, if there is one: Omoio's own
 /// build crashes this way on some PCs where a player ran the same game in
 /// the official one (issue 43), so that is offered until it is the one used,
-/// and the usual one to a player trying the faster.
+/// the usual one to a player trying the faster, and the earlier one before
+/// either to a player on the build that took its place.
 pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: Option<OtherCemu>) -> Option<&'static str> {
     match console {
         Console::WiiU if vulkan_failed(log) => Some(VULKAN_FAILED),
@@ -660,6 +662,9 @@ pub fn early_end(console: Console, log: &str, crashed: bool, other_cemu: Option<
         ),
         Console::WiiU if crashed && other_cemu == Some(OtherCemu::Usual) => Some(
             "Cemu crashed as the game started. You are on the faster Cemu, which is still being tested. Switch back in Settings, under Emulators. Your saves stay. The Logs page has the details.",
+        ),
+        Console::WiiU if crashed && other_cemu == Some(OtherCemu::Earlier) => Some(
+            "Cemu crashed as the game started. If it happens every time, switch to the earlier Cemu in Settings, under Emulators. Your saves stay. The Logs page has the details.",
         ),
         Console::WiiU if crashed && other_cemu == Some(OtherCemu::Official) => Some(
             "Cemu crashed as the game started. If it happens every time, switch to the official Cemu in Settings, under Emulators. Your saves stay. The Logs page has the details.",
@@ -1131,6 +1136,7 @@ mod tests {
         assert!(!cemu(None).contains("official"), "nothing to switch to");
         assert!(cemu(OFFICIAL).contains("switch to the official Cemu"));
         assert!(cemu(Some(OtherCemu::Usual)).contains("Switch back"));
+        assert!(cemu(Some(OtherCemu::Earlier)).contains("switch to the earlier Cemu"));
         assert_eq!(early_end(Console::WiiU, "", false, OFFICIAL), None);
         // A fail-fast skips Cemu's crash handler, so its log says nothing.
         let fail_fast = Evidence { exit_code: Some(0xC000_0409), ..Evidence::default() };

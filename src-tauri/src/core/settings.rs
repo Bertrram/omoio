@@ -42,6 +42,9 @@ pub struct Settings {
     /// And so was the faster build of its own that is still being tested.
     #[serde(default)]
     pub faster_cemu: bool,
+    /// Or the build before the usual one, which stays until they switch.
+    #[serde(default)]
+    pub earlier_cemu: bool,
     /// The player went back to an earlier RPCS3, which stays until they ask
     /// for the newest one.
     #[serde(default)]
@@ -261,6 +264,7 @@ impl Default for Settings {
             auto_update_emulators: true,
             official_cemu: false,
             faster_cemu: false,
+            earlier_cemu: false,
             hold_rpcs3: false,
             show_skylanders: true,
             keep_sessions: default_keep_sessions(),
@@ -420,6 +424,7 @@ mod tests {
             auto_update_emulators: false,
             official_cemu: true,
             faster_cemu: true,
+            earlier_cemu: true,
             hold_rpcs3: true,
             show_skylanders: false,
             keep_sessions: 5,
@@ -486,6 +491,7 @@ mod tests {
         assert!(!loaded.auto_update_emulators);
         assert!(loaded.official_cemu);
         assert!(loaded.faster_cemu);
+        assert!(loaded.earlier_cemu);
         assert!(loaded.hold_rpcs3);
         assert!(!loaded.show_skylanders);
         assert_eq!(loaded.keep_sessions, 5);
@@ -542,7 +548,7 @@ mod tests {
         assert!(loaded.ask_about_portal, "on until switched off");
         assert!(!loaded.support_asked);
         assert!(loaded.auto_update && loaded.auto_update_emulators, "on until switched off");
-        assert!(!loaded.official_cemu && !loaded.faster_cemu, "Omoio's usual build unless chosen otherwise");
+        assert!(!loaded.official_cemu && !loaded.faster_cemu && !loaded.earlier_cemu, "Omoio's usual build unless chosen otherwise");
         assert!(!loaded.hold_rpcs3);
         assert!(loaded.show_skylanders, "on until switched off");
         assert_eq!(loaded.keep_sessions, 20, "missing values fall back to the default");

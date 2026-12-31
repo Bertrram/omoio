@@ -2682,15 +2682,18 @@ export interface EmulatorVersion {
   /// It is a faster build of Omoio's own that is still being tested. Null
   /// when it isn't and there is none to switch to.
   faster: boolean | null;
+  /// The player went back to Omoio's earlier build. Null when there is none
+  /// to go back to.
+  earlier: boolean | null;
 }
 
 export function emulatorVersions(): Promise<EmulatorVersion[]> {
   return invoke("emulator_versions");
 }
 
-/// Omoio's usual build of Cemu, the official one, and Omoio's faster one that
-/// is still being tested.
-export type CemuBuild = "omoio" | "official" | "faster";
+/// Omoio's usual build of Cemu, the official one, Omoio's faster one that is
+/// still being tested, and the usual one before this.
+export type CemuBuild = "omoio" | "official" | "faster" | "earlier";
 
 /// `build` switches to another Cemu. Left out, it installs whichever was
 /// chosen last.
