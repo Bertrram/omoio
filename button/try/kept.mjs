@@ -189,6 +189,9 @@ if (what === "seed") {
   for (const file of Object.keys(now).filter((one) => !(one in before))) console.log(`new      ${file}`);
   check(gone.length === 0 && (what === "changes" || changed.length === 0), `${Object.keys(before).length} files noted, ${gone.length} gone, ${changed.length} changed`);
 } else if (what === "answers") {
+  // What 0.6.1 answers otherwise on purpose: a friend may bring figures of their
+  // own, an empty name on the box is left out, and the question about support has been asked.
+  const MEANT = [/\.friend\.figures: false -> true$/, /\.box_name: null -> undefined$/, /^\.support_asked: false -> true$/];
   const differ = (a, b, at) => {
     if (same(a, b)) return [];
     if (a && b && typeof a === "object" && typeof b === "object") return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((key) => differ(a[key], b[key], `${at}.${key}`));
@@ -197,7 +200,7 @@ if (what === "seed") {
   for (const name of readdirSync(rest[0])) {
     const read = (folder) => { try { return JSON.parse(readFileSync(join(folder, name), "utf8")); } catch { return readFileSync(join(folder, name), "utf8"); } };
     const off = differ(read(rest[0]), read(rest[1]), "");
-    const wrong = off.filter((one) => !one.includes(": undefined -> ") && !one.startsWith(".window") && !one.startsWith(".seen_version"));
+    const wrong = off.filter((one) => !one.includes(": undefined -> ") && !one.startsWith(".window") && !one.startsWith(".seen_version") && !MEANT.some((meant) => meant.test(one)));
     check(wrong.length === 0, `Omoio's answer to ${name}: ${off.length ? `${wrong.length} differences, ${off.length - wrong.length} expected` : "the same"}`);
     for (const one of off.slice(0, 25)) console.log(`        ${one}`);
   }
