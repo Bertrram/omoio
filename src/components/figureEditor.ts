@@ -22,7 +22,7 @@ import { openSheet } from "./sheet";
 /// parts made pressable, on the desktop and in Big Picture alike. Nothing is
 /// written before Save changes.
 
-const HIGHEST = t("Spyro's Adventure goes to level 10, Giants and SWAP Force to 15. Later games go to 20.");
+const HIGHEST = t("Spyro's Adventure goes to level 10 and Giants to 15. Later games go to 20.");
 /// What a pad can pick between, since it can't type.
 const GOLD = [0, 1000, 5000, 10_000, 25_000, 50_000];
 
