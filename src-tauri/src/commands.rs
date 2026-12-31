@@ -203,10 +203,12 @@ pub fn portal_in_use(app: &AppHandle) -> Option<String> {
 }
 
 /// Whether Omoio may read a game's pictures without being asked: not beside a
-/// game or an emulator, whoever opened it, nor in the middle of an install.
+/// game or an emulator, whoever opened it, nor while playing with a friend,
+/// nor in the middle of an install.
 #[tauri::command]
 pub async fn may_read_by_itself(app: AppHandle) -> bool {
     app.state::<Session>().playing().is_none()
+        && !crate::coop::is_on(&app)
         && !starting_or_moving_saves()
         && !app.state::<InstallState>().is_busy()
         && !crate::backends::all().iter().any(|backend| backend.is_running(&app))
@@ -1537,7 +1539,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
 
     // The emulator may be busy making a copy of a game to read figure
     // pictures from.
-    if crate::figure_pictures::copying() == Some(backend.name()) {
+    if crate::figure_pictures::still_copying() == Some(backend.name()) {
         return Err(format!(
             "{} is busy getting figure pictures. Try again when that is done, or stop it.",
             backend.name()
