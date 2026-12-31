@@ -3,7 +3,7 @@ import { list, plural, t } from "../language";
 import { node } from "../menu/dom";
 import { HAT_STATS, SKYLANDER_GAMES } from "../skylanders";
 import { placeName, placeWords, whereFound } from "../where/where";
-import { hatArt, thingTile, wearers, type Have } from "./hats";
+import { hatArt, wearers, type Have, type Thing } from "./hats";
 import { icon } from "./icons";
 import { whereParts } from "./whereParts";
 
@@ -104,6 +104,8 @@ export interface FindGroup {
   saves: InSaves | null;
 }
 
+export const NO_FINDS: SkylanderFinds = { games: [], read_from: [], locked: null };
+
 const SETS = { trinket: "trinkets", treasure: "treasures" } as const;
 
 export const findKey = ({ kind, game, find }: FindRow) => `${kind}-${game}-${find.id}`;
@@ -161,6 +163,14 @@ export function findCount({ kind, rows, had }: FindGroup): string {
   return had !== null ? words.counted(had, rows.length) : words.many(rows.length);
 }
 
+/// The same for several games, only how many there are, as not every save
+/// tells.
+export function findsCount(kind: FindKind, groups: FindGroup[]): string {
+  if (groups.length === 1) return findCount(groups[0]);
+  const all = groups.reduce((sum, { rows }) => sum + rows.length, 0);
+  return all > 0 ? FIND_WORDS[kind].many(all) : "";
+}
+
 /// What isn't known of them in these games, a sentence for each reason.
 export function findNote(kind: FindKind, groups: FindGroup[]): string {
   const { untold, unsure, unread } = FIND_WORDS[kind];
@@ -176,13 +186,13 @@ export function findNote(kind: FindKind, groups: FindGroup[]): string {
   ].join(" ");
 }
 
-export function findTile(row: FindRow, on: boolean, pictured: boolean, open: () => void): HTMLButtonElement {
+export function findThing(row: FindRow): Thing {
   const { kind, game, find, have, worn } = row;
   const place = placeName(kind, game, find.id, find);
   const missing = have === "no" && t("Missing ## a trinket or treasure");
   const facts = [missing, place].filter(Boolean).join(" · ");
   const says = [have === "yes" && FIND_WORDS[kind].yes, missing, place].filter(Boolean).join(". ");
-  return thingTile({ key: findKey(row), name: find.name, picture: find.picture, have, worn, facts, says }, on, pictured, open);
+  return { key: findKey(row), name: find.name, picture: find.picture, have, worn, facts, says };
 }
 
 /// SWAP Force's treasures add to more than its hats do. One the reader has a
@@ -202,6 +212,12 @@ const STATS = new Map<string, string>([
   ["elemental_food", t("Elemental food")],
 ]);
 
+/// Whether the player has it, in words.
+export const findState = ({ kind, have }: FindRow): string => ({ yes: FIND_WORDS[kind].yes, no: FIND_WORDS[kind].no, unknown: FIND_WORDS[kind].unknown })[have];
+
+/// What it adds, a line each.
+export const findAdds = ({ find }: FindRow): [string, string][] => find.adds.flatMap(({ stat, amount }) => (STATS.has(stat) ? [[STATS.get(stat)!, `+${amount}`]] : []));
+
 /// All there is to say of one, in the drawer. `facts` draws lines as for a
 /// figure.
 export function findDetails(row: FindRow, facts: (rows: [string, string][]) => HTMLElement, open: (figure: UsedSkylander) => void): HTMLElement[] {
@@ -209,7 +225,7 @@ export function findDetails(row: FindRow, facts: (rows: [string, string][]) => H
   const words = FIND_WORDS[kind];
   const top = hatArt({ picture: find.picture, have }, "fig-big");
   const body = node("div", "fig-body");
-  const state = node("p", `fig-about hat-state ${have}`, { yes: words.yes, no: words.no, unknown: words.unknown }[have]);
+  const state = node("p", `fig-about hat-state ${have}`, findState(row));
   if (have === "yes") state.insertAdjacentHTML("afterbegin", icon("check"));
   body.append(
     node("h2", "", find.name),
@@ -217,7 +233,7 @@ export function findDetails(row: FindRow, facts: (rows: [string, string][]) => H
     state,
     ...whereParts([{ game, found: whereFound(kind, game, find.id, find) }], false)
   );
-  const adds = find.adds.flatMap(({ stat, amount }): [string, string][] => (STATS.has(stat) ? [[STATS.get(stat)!, `+${amount}`]] : []));
+  const adds = findAdds(row);
   if (adds.length > 0) body.append(node("h3", "", t("What it adds on show")), facts(adds));
   if (worn.length > 0) body.append(node("h3", "", t("Worn by ## the Skylanders that wear a trinket")), wearers(worn, open));
   return [top, body];
