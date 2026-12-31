@@ -1013,6 +1013,24 @@ test("The catalogue's panel follows an import of a game the list has no ids for"
   store.setGames([]);
 });
 
+test("A catalogue answer that comes after a newer one isn't taken for the page on screen", async () => {
+  store.setView("catalogue");
+  answer("get_settings", () => ({ covers: false }));
+  const list = { have_list: true, consoles: [], missing: [], total: 1, shown: [LISTING], sources: [] };
+  let late = (_: object) => {};
+  answer("catalogue", () => new Promise((resolve) => (late = resolve)));
+  store.setCatalogueQuery("zel");
+  const older = renderCatalogue();
+  answer("catalogue", () => list);
+  store.setCatalogueQuery("zelda");
+  const page = onScreen((await renderCatalogue()).content);
+  late(list);
+  await older;
+  check((await renderCatalogue()).content === page, "the page is made anew");
+  store.setCatalogueQuery("");
+  store.setView("library");
+});
+
 test("The library isn't drawn again for an answer that changes nothing on it", async () => {
   const { rpcs3Version, firmwareVersion } = store.get();
   store.setGames([{ ...OWNED, available: true, set_up: true, played_seconds: 0, last_played: 1_700_000_000 } as Game]);
