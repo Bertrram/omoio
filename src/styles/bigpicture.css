@@ -1493,6 +1493,135 @@ body.bp-on .bp {
   font-size: max(14px * var(--bp-text), 0.85em);
 }
 
+/* The hats, trinkets and Legendary Treasures: the way to each, then tiles as
+   the Skylanders have. They stand on no element's light, and lighter in the
+   middle, since many hats are black. */
+.bp-things {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1em 1.2em;
+  margin-bottom: 1.8em;
+}
+.bp-things .bp-card {
+  width: auto;
+  min-width: 17.5em;
+}
+.bp-library-head > .bp-listpage-over {
+  flex-basis: 100%;
+  margin: 0;
+}
+.bp-library-head > .bp-btn {
+  height: 2.3em;
+  padding: 0 1.1em;
+  align-self: center;
+}
+.bp-listpage > .bp-list-h {
+  margin-top: 2em;
+}
+.bp-thing-art {
+  position: relative;
+  display: grid;
+  grid-template: 100% / 100%;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--bp-r);
+  background: radial-gradient(circle at 50% 50%, var(--glow), var(--panel) 80%);
+}
+.bp-thing-art img {
+  object-fit: contain;
+}
+/* Kept in sight, black ones too. The tick and the word tell them apart. */
+.bp-thing-art.not > img {
+  filter: grayscale(0.4) drop-shadow(0 0 1px var(--mute));
+  opacity: 0.75;
+}
+.bp-thing-art .hat-none {
+  font-size: max(14px * var(--bp-text), 0.8em);
+}
+.bp-thing-art .fig-have {
+  top: 0.5em;
+  right: 0.5em;
+  width: 1.6em;
+  height: 1.6em;
+}
+.bp-thing-art .fig-have svg {
+  width: 1.05em;
+  height: 1.05em;
+}
+.bp-thing-art .hat-on {
+  left: 0.5em;
+  bottom: 0.5em;
+  gap: 0.25em;
+}
+.bp-thing-art :is(.sky-art, .hat-more) {
+  width: 2.2em;
+  height: 2.2em;
+  margin: 0;
+  border-radius: 0.4em;
+}
+.bp-thing-art .hat-more {
+  font-size: max(14px * var(--bp-text), 0.8em);
+}
+.bp-fig > .bp-thing-art {
+  margin-bottom: 0.6em;
+  transition:
+    transform 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+.bp-fig.focused > .bp-thing-art {
+  transform: scale(1.05);
+  box-shadow:
+    0 0 0 0.16em var(--void),
+    0 0 0 0.32em var(--ink);
+}
+/* What it adds, or where it is, on two lines. */
+.bp-fig > .bp-thing-art ~ .bp-tile-meta {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+.bp-figure > .bp-thing-art {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  justify-self: center;
+  width: 100%;
+  max-width: calc(100vh - 11em);
+  border-radius: calc(var(--bp-r) * 1.4);
+}
+.bp-thing-state {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  color: var(--mute);
+}
+.bp-thing-state svg {
+  width: 1.2em;
+  height: 1.2em;
+  color: var(--go);
+}
+.bp-row-art .sky-art {
+  width: 100%;
+}
+.bp-credit {
+  max-width: 62em;
+  margin-top: 2em;
+  padding: 0.9em 1.2em;
+  border-radius: var(--bp-r);
+}
+.bp-credit.focused {
+  background: color-mix(in srgb, var(--ink) 15%, var(--panel));
+}
+.bp-credit .where-credit {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--mute);
+  font-size: max(14px * var(--bp-text), 0.82em);
+}
+
 /* How far a game's trophies are, under the page's title. */
 .bp-list > .tro-bar {
   height: 0.5em;
