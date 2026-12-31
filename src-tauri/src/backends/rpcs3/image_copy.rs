@@ -20,9 +20,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// game. The hats' names are in Giants' and Trap Team's global.bld, and what
 /// they do in the init_setup.bld `characters` takes (v0.6.0's src/hats.rs,
 /// read 30 December 2026). Trap Team's Storm Hat has no model of its own and
-/// gets the shop's picture (its src/hat_pictures.rs). Giants' badge for a Giant is read from the hub's level; the reader
+/// gets the shop's picture (its src/hat_pictures.rs), as two of its trinkets
+/// do. Giants' badge for a Giant is read from the hub's level; the reader
 /// would look through every level for it when the hub has none, and an
-/// image's copy gives it the hub only.
+/// image's copy gives it only the hub and the ship. The ship has the
+/// Legendary Treasures' names and pictures.
+/// SWAP Force's lists of hats and treasures are in permanent.pak and the
+/// treasures' pictures in collectibleicons.pak, and the elements' symbols in
+/// town3_elementalstones.pak (its src/main.rs, src/finds.rs,
+/// src/treasures.rs and src/swap_force_hats.rs, 4d0596a, read 31 December
+/// 2026).
 fn skylanders_files(game: Game) -> Option<&'static [&'static str]> {
     Some(match game {
         Game::Spyro => &["PARAM.SFO", "USRDIR/uigameimage.str"],
@@ -31,15 +38,24 @@ fn skylanders_files(game: Game) -> Option<&'static [&'static str]> {
             "USRDIR/misc/ui_collection_champions.bld",
             "USRDIR/misc/ui_cardgame_handselect_streaming.bld",
             "USRDIR/level/level_008_islandtown.bld",
+            "USRDIR/level/level_hub_2_stage_1.bld",
             "USRDIR/permanent/global.bld",
         ],
-        Game::SwapForce => &["PARAM.SFO", "USRDIR/archives/characterillustrations.pak"],
+        Game::SwapForce => &[
+            "PARAM.SFO",
+            "USRDIR/archives/characterillustrations.pak",
+            "USRDIR/archives/permanent.pak",
+            "USRDIR/archives/collectibleicons.pak",
+            "USRDIR/archives/town3_elementalstones.pak",
+        ],
         Game::TrapTeam => &[
             "PARAM.SFO",
             "USRDIR/misc/UI_Collection_Champions.arc",
             "USRDIR/misc/ui_collection_traps.arc",
             "USRDIR/misc/ui_villainvault_stream.arc",
             "USRDIR/misc/storeitem_hat_225.arc",
+            "USRDIR/misc/storeitem_bauble_008.arc",
+            "USRDIR/misc/storeitem_bauble_024.arc",
             "USRDIR/permanent/global.bld",
         ],
         _ => return None,
@@ -112,21 +128,26 @@ fn characters(image: &mut (impl Read + Seek), game: Game) -> Vec<String> {
     names
 }
 
-/// Where the same two games keep the hats' models.
-const HATS: [&str; 3] = ["PS3_GAME", "USRDIR", "outfit"];
+/// Where the games keep a file for each hat, trinket and Legendary Treasure.
+const COLLECTED: [[&str; 3]; 3] = [["PS3_GAME", "USRDIR", "outfit"], ["PS3_GAME", "USRDIR", "item"], ["PS3_GAME", "USRDIR", "archives"]];
 
-/// The models the reader draws the hats' pictures from (its
-/// src/hat_pictures.rs): a file for each, `hat_<place>.bld`.
-fn hats(image: &mut (impl Read + Seek), game: Game) -> Vec<String> {
-    if !matches!(game, Game::Giants | Game::TrapTeam) {
-        return Vec::new();
+/// Whether the reader draws a hat, a trinket or a treasure from this file of
+/// one of those folders (its src/hat_pictures.rs, src/finds.rs and
+/// src/swap_force_hats.rs). SWAP Force's list names each hat's archive, all
+/// of them `<hat>_hatData`. That is from the Wii U's files; the PS3's haven't
+/// been seen.
+fn collected(game: Game, folder: &str, name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let numbered = |start: &str| {
+        name.strip_prefix(start).and_then(|rest| rest.strip_suffix(".bld")).is_some_and(|number| number.parse::<u16>().is_ok())
+    };
+    match (game, folder) {
+        (Game::Giants, "outfit") => numbered("hat_"),
+        (Game::TrapTeam, "outfit") => numbered("hat_") || numbered("bauble_"),
+        (Game::TrapTeam, "item") => numbered("levelcollectablestream_lt_"),
+        (Game::SwapForce, "archives") => name.ends_with("_hatdata.pak"),
+        _ => false,
     }
-    let mut names = iso9660::names(image, &HATS);
-    names.retain(|name| {
-        let name = name.to_ascii_lowercase();
-        name.strip_prefix("hat_").and_then(|rest| rest.strip_suffix(".bld")).is_some_and(|place| place.parse::<u16>().is_ok())
-    });
-    names
 }
 
 fn stem(name: &str) -> String {
@@ -157,9 +178,11 @@ fn found(image: &mut (impl Read + Seek), game: &library::Game) -> Option<Vec<(St
         return None;
     }
     if let Some(which) = figures::game_from_title(&game.title) {
-        for (folder @ [.., last], names) in [(CHARACTERS, characters(image, which)), (HATS, hats(image, which))] {
+        let names = characters(image, which);
+        for folder @ [.., last] in std::iter::once(CHARACTERS).chain(COLLECTED) {
             let there = iso9660::list(image, &folder).into_iter();
-            found.extend(there.filter(|(name, entry)| !entry.directory && names.contains(name)).map(|(name, entry)| (format!("USRDIR/{last}/{name}"), entry)));
+            let read = |name: &String| if folder == CHARACTERS { names.contains(name) } else { collected(which, last, name) };
+            found.extend(there.filter(|(name, entry)| !entry.directory && read(name)).map(|(name, entry)| (format!("USRDIR/{last}/{name}"), entry)));
         }
     }
     Some(found)
@@ -284,7 +307,7 @@ mod tests {
     #[test]
     fn only_skylanders_games_the_reader_knows_have_files_to_copy() {
         assert!(skylanders_files(Game::Spyro).is_some_and(|files| files.contains(&"USRDIR/uigameimage.str")));
-        assert!(skylanders_files(Game::TrapTeam).is_some_and(|files| files.len() == 6 && files.contains(&"USRDIR/permanent/global.bld")));
+        assert!(skylanders_files(Game::TrapTeam).is_some_and(|files| files.len() == 8 && files.contains(&"USRDIR/permanent/global.bld")));
         assert_eq!(skylanders_files(Game::SuperChargers), None);
         assert!([Game::Spyro, Game::Giants, Game::SwapForce, Game::TrapTeam]
             .iter()
@@ -327,6 +350,45 @@ mod tests {
             ]
         );
         assert!(characters(&mut disc, Game::SwapForce).is_empty(), "the reader knows none of its upgrades");
+    }
+
+    #[test]
+    fn an_image_gives_the_files_of_trinkets_treasures_and_swap_forces_hats() {
+        let names = |title_id: &str, title: &str, files: &[&str]| {
+            let files: Vec<(String, &[u8])> = files.iter().map(|file| (format!("PS3_GAME/{file}"), &b"file"[..])).collect();
+            let files: Vec<(&str, &[u8])> = files.iter().map(|(path, bytes)| (path.as_str(), *bytes)).collect();
+            let mut disc = std::io::Cursor::new(crate::core::ps3_image::tests::disc(&files));
+            let mut names: Vec<String> = found(&mut disc, &game(title_id, title, Path::new(""))).unwrap().into_iter().map(|(path, _)| path).collect();
+            names.sort();
+            names
+        };
+        let wanted = [
+            "PARAM.SFO",
+            "USRDIR/item/levelcollectablestream_lt_300.bld",
+            "USRDIR/misc/storeitem_bauble_008.arc",
+            "USRDIR/misc/storeitem_bauble_024.arc",
+            "USRDIR/outfit/bauble_000.bld",
+            "USRDIR/outfit/hat_004.bld",
+        ];
+        let others = [
+            "USRDIR/item/levelcollectablestream_hatbox.bld",
+            "USRDIR/item/levelcollectablestream_persephone.arc",
+            "USRDIR/misc/storeitem_bauble_008.bld",
+            "USRDIR/misc/storeitem_bauble_011.arc",
+        ];
+        assert_eq!(names("BLES02055", "Skylanders Trap Team", &[&wanted[..], &others].concat()), wanted);
+
+        let wanted = [
+            "PARAM.SFO",
+            "USRDIR/archives/Cowboy_hatData.pak",
+            "USRDIR/archives/collectibleicons.pak",
+            "USRDIR/archives/permanent.pak",
+            "USRDIR/archives/wabbit_hatdata.pak",
+        ];
+        assert_eq!(names("BLES01860", "Skylanders SWAP Force", &[&wanted[..], &["USRDIR/archives/woodburrow.pak"]].concat()), wanted);
+
+        let wanted = ["PARAM.SFO", "USRDIR/level/level_hub_2_stage_1.bld", "USRDIR/permanent/global.bld"];
+        assert_eq!(names("BLES01689", "Skylanders Giants", &[&wanted[..], &["USRDIR/level/level_hub_2_stage_1.arc"]].concat()), wanted);
     }
 
     #[test]
