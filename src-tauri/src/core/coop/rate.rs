@@ -115,6 +115,11 @@ pub struct Rate {
     after: Option<(f32, u64)>,
     /// What was sent before a cut that one report alone brought on.
     before: Option<f32>,
+    /// What was lost before more was sent on a line that takes only `FEWER`
+    /// pictures, and when that was.
+    raised: Option<(f32, u64)>,
+    /// Until when no more is tried, once more only got lost.
+    hold: u64,
     small: bool,
     /// The line takes only `FEWER` pictures, or the friend's PC does.
     few: bool,
@@ -139,6 +144,8 @@ impl Rate {
             clean_since: None,
             after: None,
             before: None,
+            raised: None,
+            hold: 0,
             small: false,
             few: false,
             friend_few: false,
@@ -205,6 +212,18 @@ impl Rate {
         // Once less is sent than every picture takes, loss that isn't heavy is
         // the line's own. It must not keep the picture down there for good.
         let own = self.few && self.loss <= NARROW;
+        // Loss that came with sending more isn't the line's own: it carries no
+        // more than before, and has no queue to show it by.
+        if let Some((was, at)) = self.raised {
+            if own && lately > was + 0.04 && at_ms.saturating_sub(at) >= 1_300 {
+                self.total /= 1.1;
+                self.raised = None;
+                self.hold = at_ms.saturating_add(20_000);
+                self.clean_since = Some(at_ms);
+                self.losses.clear();
+                return self.setting();
+            }
+        }
 
         let rested = since_cut.is_none_or(|since| since >= CUT_EVERY);
         // While a queue empties the trip stays long for a while, and that is
@@ -227,9 +246,12 @@ impl Rate {
             }
         } else if up >= QUEUED / 2 || (lately > 0.02 && !own) {
             self.clean_since = Some(at_ms);
+        } else if self.few && at_ms < self.hold {
+            self.clean_since = Some(at_ms);
         } else if at_ms.saturating_sub(*self.clean_since.get_or_insert(at_ms)) >= CLEAN {
             // A few seconds of loss take it all the way down on a line that
             // carries far more, so the first part of the way up is quicker.
+            self.raised = self.few.then_some((lately, at_ms));
             self.total = (self.total * if self.few { 1.1 } else { 1.05 }).min(self.most);
             self.clean_since = Some(at_ms);
         }
@@ -266,6 +288,7 @@ impl Rate {
             self.total = if self.loss > NARROW { carries } else { carries.max(LEAST_AT_A_LOSS.min(sent)) };
         }
         self.losses.clear();
+        self.raised = None;
         self.cut_at = Some(at_ms);
         self.clean_since = Some(at_ms);
     }
@@ -540,6 +563,28 @@ mod tests {
                 }
                 assert_eq!(halved, 0, "{lost}: reports with half the pictures, a minute after");
             }
+        }
+    }
+
+    /// A narrow line with no queue in front of it drops what is too much at once.
+    #[test]
+    fn a_narrow_line_that_only_drops_isnt_sent_too_much_again_and_again() {
+        for (carries, own) in [(1_300.0, 0.0), (1_500.0, 0.0), (1_500.0, 0.03), (1_800.0, 0.03)] {
+            let mut rate = Rate::new(Place::Elsewhere);
+            let (mut heavy, mut sum) = (0, 0.0);
+            for turn in 0..6_600 {
+                let sent = rate.total_kbps() as f32;
+                let burst = if (600..610).contains(&turn) { 0.6 } else { own };
+                let lost = 1.0 - (sent * (1.0 - burst)).min(carries) / sent;
+                rate.hear(Line { lost, kbps: (sent * (1.0 - lost)) as u32, ..FINE }, turn * 100);
+                if turn >= 1_200 {
+                    heavy += u32::from(lost > 0.1);
+                    sum += sent;
+                }
+            }
+            let mean = sum / 5_400.0;
+            assert!(heavy < 540, "{carries}, {own}: too much in {heavy} reports of 5400");
+            assert!(mean > carries * 0.9 && mean < carries * 1.1, "{carries}, {own}: {mean} kbit/s");
         }
     }
 
