@@ -1852,7 +1852,14 @@ test("A figure's picture is cut to what is drawn, and a swapper's halves alike",
   const both = figureLayers([bottom, top]);
   await until(() => both.every(cut), "the cut of both");
   check(both.every((each) => cut(each)!.join() === "10,10,20,20"), `the two together: ${both.map(cut).join(" and ")}`);
-  check(Boolean(cut(figureLayers([top])[0])), "one seen before waits to be read again");
+  const paint = CanvasRenderingContext2D.prototype.drawImage;
+  let measured = 0;
+  CanvasRenderingContext2D.prototype.drawImage = () => measured++;
+  const [again] = figureLayers([top]);
+  check(Boolean(cut(again)), "one seen before waits to be read again");
+  await new Promise((loaded) => again.addEventListener("load", loaded));
+  CanvasRenderingContext2D.prototype.drawImage = paint;
+  check(measured === 0, "one seen before is measured again");
 });
 
 test("Trap Team shows a bottom half by its own picture of the top, not another game's", async () => {

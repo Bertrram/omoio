@@ -23,7 +23,8 @@ export function image(source: string): HTMLImageElement {
 /// the top, right, bottom and left, each as a share of the picture.
 type Margins = [number, number, number, number];
 
-/// Kept by picture, since a menu is drawn again on every press.
+/// Kept by picture, since a menu is drawn again on every press and measuring
+/// a full tab of them takes longer than a frame.
 const margins = new Map<string, Margins>();
 
 function marginsOf(picture: HTMLImageElement): Margins {
@@ -68,7 +69,7 @@ export function figureLayers(sources: string[]): HTMLImageElement[] {
   };
   layers.forEach((layer, index) =>
     layer.addEventListener("load", () => {
-      margins.set(sources[index], marginsOf(layer));
+      if (!margins.has(sources[index])) margins.set(sources[index], marginsOf(layer));
       fit();
     })
   );
