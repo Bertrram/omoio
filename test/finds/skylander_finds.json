@@ -1,0 +1,20 @@
+{
+  "games": [
+    {
+      "game": "trapteam",
+      "trinkets": [
+        { "id": 0, "name": "Made-up Bow", "picture": "WUD1/trinkets/0.png", "level": null, "where": null, "adds": [], "price": null, "rank": null },
+        { "id": 1, "name": "Made-up Bubble", "picture": null, "level": null, "where": null, "adds": [], "price": null, "rank": null },
+        { "id": 32, "name": "Made-up \"Shield\"", "picture": "WUD1/trinkets/32.png", "level": null, "where": null, "adds": [], "price": null, "rank": null }
+      ],
+      "treasures": [
+        { "id": 314, "name": "Made-up Statue", "picture": "WUD1/treasures/314.png", "level": "Made-up Island", "where": null, "adds": [], "price": null, "rank": null },
+        { "id": 3735928559, "name": "Made-up Lantern", "picture": null, "level": null, "where": "Sold in the made-up shop from rank 9.", "adds": [{ "stat": "luck", "amount": 15 }], "price": 300, "rank": 9 },
+        { "id": 2166136261, "name": "Made-up Crown", "picture": null, "level": null, "where": "Hidden in Made-up Woods.", "adds": [], "price": null, "rank": null }
+      ]
+    },
+    { "game": "giants", "trinkets": null, "treasures": [] }
+  ],
+  "read_from": [{ "title_id": "BLES01689", "title": "Skylanders Giants", "again": false }],
+  "locked": null
+}

@@ -295,7 +295,7 @@ pub fn get_firmware_version(app: AppHandle) -> Option<String> {
     rpcs3::firmware::detect_version(&app)
 }
 
-fn omoio_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn omoio_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let data = app.path().data_dir().map_err(|e| e.to_string())?;
     Ok(data.join("Omoio"))
 }
@@ -4082,11 +4082,13 @@ pub async fn skylander_hats(app: AppHandle) -> Result<crate::hat_stats::Overview
     Ok(crate::hat_stats::overview(&omoio_data_dir(&app)?, crate::figure_pictures::READS_HATS))
 }
 
-/// Which hats the player has collected in each of their Skylanders games, from
-/// the games' own saves. `null` for a game whose saves can't tell.
+/// Which hats, trinkets and Legendary Treasures the player has in each of
+/// their Skylanders games, from the games' own saves. `null` for a game whose
+/// saves can't tell.
 #[tauri::command]
 pub async fn collected_hats(app: AppHandle) -> Result<Vec<crate::collected_hats::InGame>, String> {
-    let worn = crate::portal_menu::used_skylanders(&app).into_iter().filter_map(|figure| figure.progress.hat_id).collect();
+    let figures = crate::portal_menu::used_skylanders(&app);
+    let worn = crate::collected_hats::Worn::by(figures.iter().map(|figure| &figure.progress));
     Ok(crate::collected_hats::of_library(&app, &Library::load(&library_path(&app)?), &worn))
 }
 

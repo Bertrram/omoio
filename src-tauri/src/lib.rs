@@ -15,6 +15,7 @@ mod duel_loans;
 pub mod core;
 mod event_log;
 mod figure_notes;
+mod finds;
 mod hardware;
 mod hat_stats;
 mod hid_pad;
@@ -386,6 +387,7 @@ pub fn run() {
             commands::skylander_upgrades,
             commands::skylander_hats,
             commands::collected_hats,
+            finds::skylander_finds,
             commands::may_read_by_itself,
             runs::game_modes,
             runs::set_mode_on,

@@ -49,6 +49,10 @@ pub const READS_UPGRADES: bool = true;
 /// Whether it writes what each hat does and its picture (hat_stats.rs). v0.6.0 is the first
 /// that does, so this goes with the address and fingerprint too.
 pub const READS_HATS: bool = true;
+/// Whether it writes the trinkets and Legendary Treasures (finds.rs), and
+/// SWAP Force's hats. v0.6.0 does neither. This goes with the address and
+/// fingerprint too.
+pub const READS_FINDS: bool = false;
 
 /// The games, on the consoles whose disc images need a copy, whose pictures
 /// the reader at `READER_URL` knows (its README). A copy of a disc image is
@@ -556,6 +560,10 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         crate::hat_stats::keep(folder, &fresh);
         crate::hat_stats::note_none(game, &fresh);
     }
+    if READS_FINDS {
+        crate::finds::keep(folder, &fresh);
+        crate::finds::note_none(game, &fresh);
+    }
     let _ = std::fs::remove_dir_all(folder);
     std::fs::rename(&fresh, folder).map_err(|_| "Couldn't keep the pictures in Omoio's folder.".to_string())?;
     Ok(written)
@@ -626,9 +634,10 @@ mod tests {
     }
 
     #[test]
-    fn the_first_reader_with_upgrades_and_with_hats_switches_them_on() {
+    fn the_first_reader_with_each_kind_switches_it_on() {
         assert_eq!(READS_UPGRADES, !READER_URL.contains("/v0.4.0/"));
         assert_eq!(READS_HATS, !READER_URL.contains("/v0.4.0/") && !READER_URL.contains("/v0.5.0/"));
+        assert_eq!(READS_FINDS, !["/v0.4.0/", "/v0.5.0/", "/v0.6.0/"].iter().any(|version| READER_URL.contains(version)));
     }
 
     #[test]

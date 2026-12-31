@@ -2899,13 +2899,13 @@ test("A villain on the Skylanders page says whether its quest is done and where 
   check(loose.includes("Quest is inSkylanders Academy") && !loose.includes("done") && !loose.includes("Chapter") && !loose.includes("Given by"), loose);
 });
 
-const NO_BONUS = { critical: 0, armor: 0, speed: 0, elemental: 0 };
+const NO_BONUS = { critical: 0, armor: 0, speed: 0, elemental: 0, health: 0, critical_damage: 0 };
 
 /// A Skylander with a hat on, saved as `name`.
 function wearing(name: string, id: number, more: Partial<UsedSkylander>): UsedSkylander {
   return {
     name, id, variant: 0, element: "fire", kind: "character", class: null, half: null, picture: null, symbol: null,
-    seconds: 600, level: 3, experience: 900, gold: 10, path: null, upgrades: null, nickname: null, hat: null, hat_id: null,
+    seconds: 600, level: 3, experience: 900, gold: 10, path: null, upgrades: null, nickname: null, hat: null, hat_id: null, trinket_id: null,
     hat_does: null, hat_picture: null, hero_points: null, last_used: null, ...more,
   };
 }
@@ -2914,7 +2914,7 @@ type ReadHat = SkylanderHats["hats"][number];
 
 /// A hat as read from these games, with what it adds in each.
 function hatOf(id: number, name: string, read: ReadHat["read"], picture: string | null = null): ReadHat {
-  return { id, name, picture, games: read.map(({ game }) => game), read };
+  return { id, name, picture, games: read.map(({ game }) => game), read, where: [] };
 }
 
 /// The Skylanders page at its hats, with these figures, what was read and
@@ -2950,6 +2950,7 @@ test("What a hat adds stands under it, with the game when it isn't the last one 
   check(hat({ hat: "Viking Helmet", hat_does: { bonuses, from: null } })!.slice(0, 3).join("|") === "Hat|Viking Helmet|+3 critical hit, +5 armor", "from the game last played");
   check(hat({ hat: "Viking Helmet", hat_does: { bonuses, from: "trapteam" } })![2] === "+3 critical hit, +5 armor in Trap Team", "from another");
   check(hat({ hat: "Viking Helmet", hat_does: { bonuses: NO_BONUS, from: null } })![2] === "No bonus", "one that adds nothing");
+  check(hat({ hat: "Viking Helmet", hat_does: { bonuses: { ...NO_BONUS, health: 20, critical_damage: 10 }, from: null } })![2] === "+20 health, +10 critical damage", "what only the later games' hats add to");
   check(hat({ hat: "Viking Helmet" })![2] === undefined, "one not read has its name alone");
   check(hat({}) === undefined, "no hat");
 });
@@ -2970,10 +2971,11 @@ const threeHats = () => [
   hatOf(12, "Viking Helmet", [{ game: "trapteam", bonuses: { ...NO_BONUS, armor: 2 } }, { game: "giants", bonuses: { ...NO_BONUS, critical: 3 } }], "viking.png"),
   hatOf(15, "Beret", [{ game: "giants", bonuses: { ...NO_BONUS, speed: 4 } }]),
 ];
-const inTrapTeam = (has: number[], lacks: number[], whole = true): CollectedHats => ({ game: "trapteam", collected: { has, lacks }, whole });
+const NO_FINDS = { trinkets: null, treasures: null };
+const inTrapTeam = (has: number[], lacks: number[], whole = true): CollectedHats => ({ game: "trapteam", collected: { has, lacks }, whole, ...NO_FINDS });
 
 test("Every hat has its picture, and those collected stand apart from those missing", async () => {
-  const page = await atHats([rocky(), wearing("Eruptor", 10, {})], { hats: threeHats() }, [inTrapTeam([15], [1]), { game: "giants", collected: null, whole: true }]);
+  const page = await atHats([rocky(), wearing("Eruptor", 10, {})], { hats: threeHats() }, [inTrapTeam([15], [1]), { game: "giants", collected: null, whole: true, ...NO_FINDS }]);
   check(hatNames(page) === "Beret,Viking Helmet,Combat Hat", `collected first: ${hatNames(page)}`);
   const [beret, viking, combat] = hatTiles(page);
   const picture = (tile: HTMLElement) => tile.querySelector<HTMLImageElement>(".hat-art > img");
@@ -3023,7 +3025,7 @@ test("A picture of a hat that won't load gives way to words, never to a drawing"
 });
 
 test("A hat tells in the drawer what it adds, in which saves it is and who wears it", async () => {
-  const page = await atHats([rocky()], { hats: threeHats() }, [inTrapTeam([15], [1, 12]), { game: "giants", collected: { has: [12], lacks: [] }, whole: true }]);
+  const page = await atHats([rocky()], { hats: threeHats() }, [inTrapTeam([15], [1, 12]), { game: "giants", collected: { has: [12], lacks: [] }, whole: true, ...NO_FINDS }]);
   const drawer = page.querySelector<HTMLElement>(".fig-drawer")!;
   const tile = (name: string) => hatTiles(page).find((each) => each.textContent!.includes(name))!;
   tile("Viking").click();
@@ -3066,7 +3068,7 @@ test("With a game chosen, only its hats and what is collected in it are shown", 
 });
 
 test("Where no save tells, a hat worn is had and the rest are not called missing", async () => {
-  const page = await atHats([rocky()], { hats: threeHats() }, [{ game: "trapteam", collected: null, whole: false }, { game: "giants", collected: null, whole: true }]);
+  const page = await atHats([rocky()], { hats: threeHats() }, [{ game: "trapteam", collected: null, whole: false, ...NO_FINDS }, { game: "giants", collected: null, whole: true, ...NO_FINDS }]);
   check(page.querySelector(".stage-h")!.textContent!.includes("3 hats · 1 worn") && railItem(page, "Hats").textContent!.endsWith("s3"), page.querySelector(".stage-h")!.textContent!);
   check(!page.querySelector(".hats .not") && page.querySelectorAll(".hats .fig-have").length === 1, "only the one worn is ticked");
   check(page.querySelectorAll(".hats-note").length === 1 && page.querySelector(".hats-note")!.textContent!.includes("Trap Team and Giants"), "said once");
@@ -3078,14 +3080,14 @@ test("Where no save tells, a hat worn is had and the rest are not called missing
 });
 
 test("A hat isn't called missing, nor none missing, on the word of saves that weren't read", async () => {
-  const part = await atHats([], { hats: threeHats() }, [{ game: "trapteam", collected: { has: [12], lacks: [] }, whole: false }]);
+  const part = await atHats([], { hats: threeHats() }, [{ game: "trapteam", collected: { has: [12], lacks: [] }, whole: false, ...NO_FINDS }]);
   buttonSaying("Missing", part).click();
   check(part.querySelector(".stage")!.textContent!.includes("Omoio can't tell which hats you're missing"), part.querySelector(".stage")!.textContent!);
   buttonSaying("All", part).click();
 
   // SWAP Force's saves can't be read, and Trap Team's lack a hat it has too.
   const zombeanie = hatOf(106, "Zombeanie Hat", [{ game: "trapteam", bonuses: NO_BONUS }], "z.png");
-  const page = await atHats([], { hats: [zombeanie, ...threeHats()] }, [inTrapTeam([1], [12, 106]), { game: "swapforce", collected: null, whole: true }]);
+  const page = await atHats([], { hats: [zombeanie, ...threeHats()] }, [inTrapTeam([1], [12, 106]), { game: "swapforce", collected: null, whole: true, ...NO_FINDS }]);
   hatTiles(page).find((tile) => tile.textContent!.includes("Zombeanie"))!.click();
   const drawer = page.querySelector<HTMLElement>(".fig-drawer")!;
   check(drawer.textContent!.includes("Not in the saves Omoio can read") && drawer.textContent!.includes("SWAP ForceOmoio can't tell"), drawer.textContent!);

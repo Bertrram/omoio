@@ -35,7 +35,7 @@ export interface HatRow {
 
 /// The last hat each game has, by number. A later one has never been in it
 /// (core/hat_saves.rs, and core/hats.rs for the names).
-const LAST: Partial<Record<SkylandersGame, number>> = { spyro: 45, giants: 96, swapforce: 151, trapteam: 253 };
+const LAST: Partial<Record<SkylandersGame, number>> = { spyro: 45, giants: 96, swapforce: 154, trapteam: 253 };
 
 export interface HatsFound {
   hats: SkylanderHats;
@@ -157,7 +157,7 @@ export function hatTile(row: HatRow, sort: HatSort, on: boolean, pictured: boole
   const bonuses = adds[0]?.bonuses;
   // By a stat, only that one counts, for a hat that has it.
   const stat = HAT_STATS.find(([each]) => each === sort)?.[0];
-  const said = bonuses && bonusText(stat && bonuses[stat] > 0 ? { critical: 0, armor: 0, speed: 0, elemental: 0, [stat]: bonuses[stat] } : bonuses);
+  const said = bonuses && bonusText(stat && bonuses[stat] > 0 ? { critical: 0, armor: 0, speed: 0, elemental: 0, health: 0, critical_damage: 0, [stat]: bonuses[stat] } : bonuses);
   made.append(art, node("span", "fig-name", name), node("span", "fig-facts", [have === "no" && t("Missing ## a hat"), said].filter(Boolean).join(" · ")));
   const wearers = worn.map((figure) => figure.nickname ?? figure.name).join(", ");
   // The tick and the faces are only seen.

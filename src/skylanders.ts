@@ -84,15 +84,19 @@ export const HAT_STATS: [HatStat, string][] = [
   ["armor", t("Armor")],
   ["speed", t("Speed")],
   ["elemental", t("Elemental power")],
+  ["health", t("Health")],
+  ["critical_damage", t("Critical damage")],
 ];
 
 /// "+3 critical hit, +5 armor".
-export function bonusText({ critical, armor, speed, elemental }: HatBonuses): string {
+export function bonusText({ critical, armor, speed, elemental, health, critical_damage }: HatBonuses): string {
   const all = [
     critical && t("+{n} critical hit", { n: critical }),
     armor && t("+{n} armor", { n: armor }),
     speed && t("+{n} speed", { n: speed }),
     elemental && t("+{n} elemental power", { n: elemental }),
+    health && t("+{n} health", { n: health }),
+    critical_damage && t("+{n} critical damage", { n: critical_damage }),
   ];
   return all.filter(Boolean).join(", ") || t("No bonus");
 }
