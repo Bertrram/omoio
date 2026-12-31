@@ -1,8 +1,9 @@
 //! The figures Omoio lends for a duel: files of its own, fully upgraded, so
 //! neither player starts ahead. Bertram allowed them for duels on 22 December
 //! 2026: apart from the player's figures, only while a duel is on, and
-//! deleted after it. This is the one place Omoio encrypts figure data. It
-//! takes an id and no file, so it can't write to a figure anybody has.
+//! deleted after it. It takes an id and no file, so it can't write to a figure
+//! anybody has. How data is checksummed and encrypted is in
+//! core/figure_edit.rs, which changes a player's own figure when they ask.
 //!
 //! Each carries a mark in its first block, where the figures the emulators
 //! make have zeros. Every data block's key is made from that block, so a
@@ -15,11 +16,11 @@
 //! Adventure on Dolphin at 10 (24 and 25 December 2026).
 
 use super::duel_draw::Side;
-use super::figure_data::{cipher, crc16, sector_end, Path, AREA_STARTS, BLOCK, SIZE};
+use super::figure_data::{crc16, Path, AREA_STARTS, BLOCK, LATER, SIZE};
+use super::figure_edit::{put, seal_first, seal_later};
 use super::figures::{self, Class, Half};
 use super::roster;
 use super::vehicles::VEHICLES;
-use aes::cipher::BlockCipherEncrypt;
 use sha2::{Digest, Sha256};
 
 const MARK: &[u8; 8] = b"OmoioLn1";
@@ -123,13 +124,7 @@ fn unused(id: u16, variant: u16, serial: [u8; 4]) -> [u8; SIZE] {
 fn figure(id: u16, variant: u16, path: Path, serial: [u8; 4]) -> [u8; SIZE] {
     let mut out = unused(id, variant, serial);
     for (first, counter) in AREA_STARTS.into_iter().zip(1..) {
-        let data = area(id, path, counter);
-        let blocks = (first..).filter(|&block| !sector_end(block));
-        for (block, bytes) in blocks.zip(data.chunks_exact(BLOCK)) {
-            let mut bytes: aes::Block = bytes.try_into().expect("a block is 16 bytes");
-            cipher(&out, block).encrypt_block(&mut bytes);
-            out[block * BLOCK..(block + 1) * BLOCK].copy_from_slice(&bytes);
-        }
+        put(&mut out, first, 0, &area(id, path, counter));
     }
     out
 }
@@ -139,7 +134,7 @@ fn figure(id: u16, variant: u16, path: Path, serial: [u8; 4]) -> [u8; SIZE] {
 fn area(id: u16, path: Path, counter: u8) -> [u8; USED] {
     let half = figures::half(id);
     let mut out = [0u8; USED];
-    let (first, later) = out.split_at_mut(0x70);
+    let (first, later) = out.split_at_mut(LATER.start);
     // The three parts of the experience, each full: levels 1 to 10, 11 to 15
     // and 16 to 20. A swapper's is kept on its top.
     if half != Some(Half::Bottom) {
@@ -155,18 +150,8 @@ fn area(id: u16, path: Path, counter: u8) -> [u8; USED] {
 
     first[9] = counter;
     later[2] = counter;
-    let mut rest = [0u8; 0x30 + 224];
-    rest[..0x30].copy_from_slice(&first[0x40..]);
-    first[0xA..0xC].copy_from_slice(&crc16(&rest).to_le_bytes());
-    let sum = crc16(&first[0x10..0x40]);
-    first[0xC..0xE].copy_from_slice(&sum.to_le_bytes());
-    // These two are taken with fixed bytes where they are kept.
-    first[0xE..0x10].copy_from_slice(&[0x05, 0x00]);
-    let sum = crc16(&first[..0x10]);
-    first[0xE..0x10].copy_from_slice(&sum.to_le_bytes());
-    later[..2].copy_from_slice(&[0x06, 0x01]);
-    let sum = crc16(later);
-    later[..2].copy_from_slice(&sum.to_le_bytes());
+    seal_first(first.try_into().expect("it is split there"));
+    seal_later(later.try_into().expect("the rest is 64 bytes"));
     out
 }
 

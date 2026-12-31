@@ -6,10 +6,11 @@
 //! Activision's. Omoio decrypts only a copy in memory: a trap, for the
 //! villain it holds, and a Skylander or Creation Crystal, for how far it has
 //! come (`progress`; Bertram allowed reading every figure on 22 December
-//! 2026). No figure a player has is ever written data to. The one write is
-//! `with_variant`, which puts the game's own variant on a figure no game has
-//! written to yet. A duel's loan figures, files of Omoio's own, are made in
-//! core/loan.rs.
+//! 2026). Nothing here writes data to a figure a game has written to: what a
+//! player asks to have changed is written in core/figure_edit.rs (Bertram,
+//! 31 December 2026). `with_variant` puts the game's own variant on a figure
+//! no game has written to yet. A duel's loan figures, files of Omoio's own,
+//! are made in core/loan.rs.
 //!
 //! The game keeps its data twice, in two areas it writes in turn, so a
 //! figure is never left half written. An area is the 21 data blocks of seven
@@ -39,6 +40,7 @@
 
 use super::figures::{self, Half, Kind};
 use super::hats;
+use super::loan;
 use aes::cipher::{BlockCipherDecrypt, KeyInit};
 use aes::Aes128;
 use md5::{Digest, Md5};
@@ -46,7 +48,7 @@ use serde::Serialize;
 
 pub const SIZE: usize = 1024;
 pub(super) const BLOCK: usize = 16;
-const AREA: usize = 21 * BLOCK;
+pub(super) const AREA: usize = 21 * BLOCK;
 
 /// The sentence every key is made with, with a space before and after.
 const SENTENCE: &[u8; 0x35] = b" Copyright (C) 2010 Activision. All Rights Reserved. ";
@@ -174,7 +176,7 @@ fn checks(area: &[u8; AREA]) -> [bool; 3] {
 
 /// Whether an area's first 64 bytes are as the game wrote them, which every
 /// kind of figure checks.
-fn head_ok(area: &[u8; AREA]) -> bool {
+pub(super) fn head_ok(area: &[u8; AREA]) -> bool {
     let [head, next, _] = checks(area);
     area[..BLOCK].iter().any(|&byte| byte != 0) && head && next
 }
@@ -182,12 +184,17 @@ fn head_ok(area: &[u8; AREA]) -> bool {
 /// The area the game wrote last, of those that pass `ok`. `None` for a
 /// figure no game has written to, or one that doesn't decrypt.
 fn current(data: &[u8; SIZE], ok: fn(&[u8; AREA]) -> bool) -> Option<[u8; AREA]> {
+    newest(data, ok).map(|(_, area)| area)
+}
+
+/// `current`, with which of the two areas it is.
+pub(super) fn newest(data: &[u8; SIZE], ok: fn(&[u8; AREA]) -> bool) -> Option<(usize, [u8; AREA])> {
     let [first, second] = AREA_STARTS.map(|start| area(data, start));
     match (ok(&first), ok(&second)) {
         // Each write takes the other area's counter plus one.
-        (true, true) => Some(if second[9] == first[9].wrapping_add(1) { second } else { first }),
-        (true, false) => Some(first),
-        (false, true) => Some(second),
+        (true, true) if second[9] == first[9].wrapping_add(1) => Some((1, second)),
+        (true, _) => Some((0, first)),
+        (false, true) => Some((1, second)),
         (false, false) => None,
     }
 }
@@ -196,6 +203,51 @@ fn current(data: &[u8; SIZE], ok: fn(&[u8; AREA]) -> bool) -> Option<[u8; AREA]>
 /// every kind once a game has.
 pub fn is_written(figure: &[u8; SIZE]) -> bool {
     current(&decrypted(figure), head_ok).is_some()
+}
+
+/// What a whole file of a figure's size is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    /// No Skylanders figure, or its first two blocks are damaged. The keys are
+    /// made from them, so the rest can't be read either.
+    Foreign,
+    /// Lent for a duel (core/loan.rs).
+    Loan,
+    /// No game has written to it.
+    New,
+    /// What a game wrote last can be read. One good area of the two is
+    /// enough, as it is for the games.
+    Good,
+    /// A copy some other program has decrypted, which no game reads.
+    Decrypted,
+    Damaged,
+}
+
+/// The blocks Imaginators' real figures carry a signature in, which is there
+/// from the factory and not encrypted.
+const SIGNATURE: [usize; 2] = [34, 62];
+
+/// Tells what a file is from what it holds. The serial number's own check
+/// byte isn't asked for: an older Cemu made figures without it.
+pub fn state(figure: &[u8; SIZE]) -> State {
+    // The byte after the id is set on Activision's other toys only.
+    if !number_ok(figure) || figure[0x13] != 0 {
+        return State::Foreign;
+    }
+    if loan::is_loan(figure) {
+        return State::Loan;
+    }
+    let data = |index: usize| index >= 8 && !sector_end(index) && !SIGNATURE.contains(&index);
+    let mut blocks = figure.chunks_exact(BLOCK).enumerate().filter(|&(index, _)| data(index));
+    if blocks.all(|(_, block)| block.iter().all(|&byte| byte == 0)) {
+        State::New
+    } else if is_written(figure) {
+        State::Good
+    } else if current(figure, head_ok).is_some() {
+        State::Decrypted
+    } else {
+        State::Damaged
+    }
 }
 
 /// Trap Team's traps: one id to an element, and 220 for Kaos's own.
@@ -303,22 +355,22 @@ pub struct Upgrades {
 }
 
 /// The experience each level starts at, from level 1. Spyro's Adventure
-/// stops at level 10, Giants and SWAP Force at 15 and Trap Team on at 20.
-const LEVELS: [u32; 20] = [
+/// stops at level 10, Giants at 15 and SWAP Force and those after it at 20.
+pub(super) const LEVELS: [u32; 20] = [
     0, 1000, 2200, 3800, 6000, 9000, 13000, 18200, 24800, 33000, 42700, 53900, 66600, 80800, 96500, 113700, 132400,
     152600, 174300, 197500,
 ];
 
 /// The most each of the experience's three parts counts for: levels 1 to
 /// 10, 11 to 15 and 16 to 20.
-const PARTS: [u32; 3] = [33000, 63500, 101000];
+pub(super) const PARTS: [u32; 3] = [33000, 63500, 101000];
 
 /// Where the second pair's areas sit in the first's, and their size.
-const LATER: std::ops::Range<usize> = 0x70..0xB0;
+pub(super) const LATER: std::ops::Range<usize> = 0x70..0xB0;
 
 /// Whether bytes 64 to 111 are as the game wrote them: the checksum over
 /// them goes on over 224 zero bytes. A crystal's covers 256 real ones.
-fn rest_ok(area: &[u8; AREA], crystal: bool) -> bool {
+pub(super) fn rest_ok(area: &[u8; AREA], crystal: bool) -> bool {
     let sum = if crystal {
         crc16(&area[64..64 + 0x100])
     } else {
@@ -332,6 +384,11 @@ fn rest_ok(area: &[u8; AREA], crystal: bool) -> bool {
 /// The newest of the second pair that passes its checksum, which is taken
 /// with 06 01 where it is kept.
 fn later(data: &[u8; SIZE]) -> Option<[u8; 64]> {
+    newest_later(data).map(|(_, half)| half)
+}
+
+/// `later`, with which of the two areas it is in.
+pub(super) fn newest_later(data: &[u8; SIZE]) -> Option<(usize, [u8; 64])> {
     let [first, second] = AREA_STARTS.map(|start| {
         let mut half = [0u8; 64];
         half.copy_from_slice(&area(data, start)[LATER]);
@@ -340,8 +397,9 @@ fn later(data: &[u8; SIZE]) -> Option<[u8; 64]> {
         (u16::from_le_bytes([half[0], half[1]]) == crc16(&checked)).then_some(half)
     });
     match (first, second) {
-        (Some(first), Some(second)) => Some(if second[2] == first[2].wrapping_add(1) { second } else { first }),
-        (first, second) => first.or(second),
+        (Some(first), Some(second)) if second[2] == first[2].wrapping_add(1) => Some((1, second)),
+        (Some(first), _) => Some((0, first)),
+        (None, second) => second.map(|second| (1, second)),
     }
 }
 
@@ -454,7 +512,8 @@ pub(crate) mod tests {
     use aes::cipher::BlockCipherEncrypt;
 
     /// The game's side, for the tests only: encrypts what the game would
-    /// have written. Omoio itself encrypts a duel's loan figures only.
+    /// have written. A block of zeros stays so here, which it doesn't in a
+    /// save (core/figure_edit.rs, `put`).
     pub(crate) fn encrypted(plain: &[u8; SIZE]) -> [u8; SIZE] {
         let mut seed = [0u8; 0x56];
         seed[..0x20].copy_from_slice(&plain[..0x20]);
@@ -520,6 +579,51 @@ pub(crate) mod tests {
         assert!(number_ok(&fixed));
         assert_eq!(fixed, made(3302, 0x2206), "as the emulator makes it with the right variant");
         assert_eq!(fixed[0x20..], figure[0x20..], "nothing after the checksum changes");
+    }
+
+    #[test]
+    fn what_a_file_is_is_told_from_what_it_holds() {
+        let new = made(16, 0);
+        assert_eq!(state(&new), State::New);
+        let good = one_played(16);
+        assert_eq!(state(&good), State::Good);
+        assert_eq!(state(&decrypted(&good)), State::Decrypted);
+        assert_eq!(state(&loan::vehicle(3224, &[7; 32], 1, 0)), State::Loan);
+        // One bit wrong anywhere in the first two blocks.
+        for bit in 0..256 {
+            let mut off = good;
+            off[bit / 8] ^= 1 << (bit % 8);
+            assert_eq!(state(&off), State::Foreign, "bit {bit}");
+        }
+        let mut other_toy = new;
+        other_toy[0x13] = 1;
+        let sum = crc16(&other_toy[..0x1E]);
+        other_toy[0x1E..0x20].copy_from_slice(&sum.to_le_bytes());
+        assert_eq!(state(&other_toy), State::Foreign);
+        // The save is in the first area only here, so nothing is left of it.
+        let mut damaged = good;
+        damaged[8 * BLOCK] ^= 1;
+        assert_eq!(state(&damaged), State::Damaged);
+        let mut noise = good;
+        noise[0x80..].fill(0x5A);
+        assert_eq!(state(&noise), State::Damaged);
+        // The same save whole in the other area is enough.
+        let (area, more) = played();
+        let mut plain = made(16, 0);
+        write_skylander(&mut plain, 8, 3, area, Some(more));
+        write_skylander(&mut plain, 36, 4, area, Some(more));
+        let mut one_left = encrypted(&plain);
+        one_left[36 * BLOCK] ^= 1;
+        assert_eq!(state(&one_left), State::Good);
+    }
+
+    #[test]
+    fn a_real_figure_nobody_has_played_with_is_new_with_its_keys_and_signature() {
+        let mut figure = made(601, 0x5001);
+        for index in (0..64).filter(|&index| sector_end(index) || SIGNATURE.contains(&index)) {
+            figure[index * BLOCK..(index + 1) * BLOCK].fill(0xA5);
+        }
+        assert_eq!(state(&figure), State::New);
     }
 
     #[test]
@@ -653,7 +757,7 @@ pub(crate) mod tests {
 
     /// Writes a Skylander's area as a game does, its second area with it
     /// when `more` holds one: the checksums as `progress` checks them.
-    fn write_skylander(figure: &mut [u8; SIZE], first: usize, counter: u8, mut area: [u8; AREA], more: Option<[u8; 64]>) {
+    pub(crate) fn write_skylander(figure: &mut [u8; SIZE], first: usize, counter: u8, mut area: [u8; AREA], more: Option<[u8; 64]>) {
         let mut rest = [0u8; 0x110];
         rest[..0x30].copy_from_slice(&area[0x40..0x70]);
         let rest = crc16(&rest);
@@ -675,7 +779,7 @@ pub(crate) mod tests {
 
     /// A Skylander at level 11 with 728 gold, 4138 seconds, the right path,
     /// two basic upgrades, one of its path's and the soul gem.
-    fn played() -> ([u8; AREA], [u8; 64]) {
+    pub(crate) fn played() -> ([u8; AREA], [u8; 64]) {
         let mut area = [0u8; AREA];
         area[..3].copy_from_slice(&33000u32.to_le_bytes()[..3]);
         area[3..5].copy_from_slice(&728u16.to_le_bytes());
