@@ -120,7 +120,8 @@ export function findGroups(kind: FindKind, finds: SkylanderFinds, collected: Col
       const have = worn.length > 0 || saves?.collected?.has.includes(find.id) ? "yes" : saves?.collected?.lacks.includes(find.id) ? "no" : "unknown";
       return { kind, game: each.game, find, have, worn };
     });
-    const had = rows.some(({ have }) => have === "unknown") ? null : rows.filter(({ have }) => have === "yes").length;
+    // With a save unread there may be more of them.
+    const had = !saves?.whole || rows.some(({ have }) => have === "unknown") ? null : rows.filter(({ have }) => have === "yes").length;
     return [{ kind, game: each.game, rows, had, saves }];
   });
   const tells = ({ had, saves }: FindGroup) => (had !== null ? 2 : saves?.collected ? 1 : 0);

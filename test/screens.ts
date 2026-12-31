@@ -1,4 +1,5 @@
 import { answer, begin, called, send } from "./backend";
+import { FINDS } from "./finds";
 import { wordsOnWhere } from "./where";
 import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
@@ -3439,6 +3440,7 @@ test("A game whose drive comes back is no longer Offline, without a restart", as
 });
 
 test("Where a hat, trinket or treasure is found is said in whole sentences", wordsOnWhere);
+for (const [name, how] of FINDS) test(name, how);
 
 const results: { name: string; failed?: string }[] = [];
 for (const { name, run } of tests) {

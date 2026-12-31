@@ -1,0 +1,199 @@
+import type { CollectedFigure, CollectedHats, Find, SkylanderFinds, SkylanderHats, SkylandersGame, UsedSkylander } from "../src/api";
+import { store } from "../src/state";
+import { skylandersPlace } from "../src/views/skylanders";
+import { answer, begin } from "./backend";
+
+/// The Skylanders page's trinkets and Legendary Treasures, where each thing
+/// is found, and how far the player is. The names are made up, as the real
+/// ones come from the player's own copy.
+
+const find = (id: number, name: string, more: Partial<Find> = {}): Find => ({ id, name, picture: null, level: null, where: null, adds: [], price: null, rank: null, ...more });
+const hat = (id: number, name: string, games: SkylandersGame[]): SkylanderHats["hats"][number] => ({ id, name, picture: null, games, read: [], where: [] });
+const told = (has: number[], lacks: number[]) => ({ collected: { has, lacks }, whole: true });
+
+const TRINKETS = [find(0, "Made-up Tie"), find(5, "Made-up Flower"), find(13, "Made-up Pipe")];
+const TREASURES = [find(311, "Made-up Frog"), find(314, "Made-up Statue")];
+const TRAP_TEAM: SkylanderFinds["games"][number] = { game: "trapteam", trinkets: TRINKETS, treasures: TREASURES };
+const UNREAD: SkylanderFinds["games"][number] = { game: "trapteam", trinkets: [], treasures: [] };
+const SWAP_FORCE: SkylanderFinds["games"][number] = {
+  game: "swapforce",
+  trinkets: null,
+  treasures: [find(7, "Made-up Lamp", { where: "Hidden in Made-up Woods.", adds: [{ stat: "luck", amount: 15 }] })],
+};
+const SAVES: CollectedHats[] = [
+  { game: "trapteam", ...told([170], [79]), trinkets: told([5], [0, 13]), treasures: told([311], [314]) },
+  { game: "swapforce", collected: null, whole: true, trinkets: null, treasures: { collected: null, whole: true } },
+];
+
+interface Given {
+  finds?: Partial<SkylanderFinds>;
+  saves?: CollectedHats[];
+  hats?: SkylanderHats["hats"];
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+const say = (it: unknown, what: string) => {
+  if (!it) throw new Error(what);
+};
+const within = (of: string) => skylandersPlace.querySelector<HTMLElement>(of)!;
+const every = (of: string) => [...skylandersPlace.querySelectorAll<HTMLElement>(of)];
+const names = () => every(".stage .fig .fig-name").map((name) => name.textContent).join();
+const line = (label: string) => every(".rail-item").find((item) => item.textContent!.startsWith(label));
+const tile = (name: string) => every(".stage .fig").find((each) => each.querySelector(".fig-name")!.textContent === name)!;
+const pressed = (label: string) => every(".seg button").find((each) => each.textContent === label)!.click();
+const stage = () => within(".stage").textContent!;
+const drawer = () => within(".fig-drawer").textContent!;
+
+function search(text: string): void {
+  const input = within(".search input") as HTMLInputElement;
+  input.value = text;
+  input.dispatchEvent(new Event("input"));
+}
+
+function choose(game: SkylandersGame | ""): void {
+  const select = within('select[aria-label="Game"]') as HTMLSelectElement;
+  select.value = game;
+  select.dispatchEvent(new Event("change"));
+}
+
+async function open({ finds = {}, saves = SAVES, hats = [] }: Given): Promise<void> {
+  begin();
+  const bash = { name: "Bash", file: "Bash", id: 4, variant: 0, element: "earth", kind: "character", class: null, half: null, picture: null, symbol: null, seconds: 60, level: 3, experience: 1, gold: 1, path: null, upgrades: null, nickname: null, hat: null, hat_id: null, trinket_id: 5, hat_does: null, hat_picture: null, hero_points: null, last_used: null } as unknown as UsedSkylander;
+  const figure = { id: 4, variant: 0, name: "Bash", kind: "character", element: "earth", class: null, half: null, games: ["trapteam"], nintendo_only: false, picture: null, saved: [{ name: "Bash", at: 1 }] } as unknown as CollectedFigure;
+  answer("skylanders_collection", () => ({ games: ["trapteam", "swapforce"], used: [], figures: [figure], pictures: {} }));
+  answer("used_skylanders", () => [bash]);
+  answer("villains", () => []);
+  answer("skylander_hats", (): SkylanderHats => ({ hats, names: {}, read_from: [], locked: null }));
+  answer("skylander_finds", (): SkylanderFinds => ({ games: [], read_from: [], locked: null, ...finds }));
+  answer("collected_hats", () => saves);
+  answer("may_read_by_itself", () => false);
+  store.setGames([]);
+  store.setView("library");
+  document.getElementById("app")!.replaceChildren(skylandersPlace);
+  store.setView("skylanders");
+  // A sheet an earlier test left open holds the page behind it.
+  document.getElementById("app")!.inert = false;
+  await settle();
+  line("Every element")!.click();
+  search("");
+  choose("");
+  pressed("All");
+}
+
+export const FINDS: [string, () => Promise<void>][] = [
+  [
+    "Without a game that has them, nothing is said of trinkets or treasures",
+    async () => {
+      await open({ saves: [] });
+      say(!line("Trinkets") && !line("Legendary Treasures") && !within(".far"), within(".rail").textContent!);
+    },
+  ],
+  [
+    "Trinkets are listed as collected or missing, with the place under each",
+    async () => {
+      await open({ finds: { games: [TRAP_TEAM] } });
+      say(line("Trinkets")!.textContent!.endsWith("1/3"), line("Trinkets")!.textContent!);
+      line("Trinkets")!.click();
+      say(names() === "Made-up Flower,Made-up Pipe,Made-up Tie", names());
+      say(tile("Made-up Flower").textContent!.includes("Skylanders Academy") && !tile("Made-up Flower").classList.contains("not"), tile("Made-up Flower").textContent!);
+      say(tile("Made-up Tie").textContent!.includes("Missing · Rank 26") && tile("Made-up Pipe").textContent!.includes("Missing · Auric"), stage());
+      say(!within(".stage .fig img, .stage .hat-art") && within(".where-credit") !== null, "no drawing without a picture, and who found the places");
+      pressed("Missing");
+      say(names() === "Made-up Pipe,Made-up Tie", names());
+      pressed("All");
+      tile("Made-up Flower").click();
+      const at = [drawer().indexOf("Collected"), drawer().indexOf("Where to find it"), drawer().indexOf("Worn byBash")];
+      say(at.every((each, i) => each > (at[i - 1] ?? 0)), drawer());
+      // From the trinket to who wears it, which names the trinket too.
+      within(".fig-drawer .hat-who").click();
+      say(drawer().includes("TrinketMade-up Flower"), drawer());
+      within(".d-close").focus();
+      within(".d-close").click();
+      say(document.activeElement === tile("Made-up Flower"), "back at its tile");
+    },
+  ],
+  [
+    "Treasures of two games stand apart, and one whose saves don't tell is never called missing",
+    async () => {
+      await open({ finds: { games: [SWAP_FORCE, TRAP_TEAM] } });
+      say(line("Legendary Treasures")!.textContent!.endsWith("3"), line("Legendary Treasures")!.textContent!);
+      line("Legendary Treasures")!.click();
+      const heads = every(".finds-h").map((head) => head.textContent).join();
+      say(heads === "Trap Team1 of 2 found,SWAP Force1 treasure", heads);
+      say(stage().includes("Omoio can't see which treasures you've found in SWAP Force."), stage());
+      say(!tile("Made-up Lamp").textContent!.includes("Missing") && !tile("Made-up Lamp").querySelector(".fig-have"), tile("Made-up Lamp").outerHTML);
+      pressed("Missing");
+      say(names() === "Made-up Statue", names());
+      pressed("All");
+      tile("Made-up Lamp").click();
+      say(drawer().includes("Omoio can't tell if you've found it") && drawer().includes("Hidden in Made-up Woods.") && drawer().includes("What it adds on showLuck+15"), drawer());
+      within(".d-close").click();
+      choose("swapforce");
+      say(!within(".seg"), "nothing to choose between where no save tells");
+      choose("");
+    },
+  ],
+  [
+    "A search for a level finds all that is hidden there",
+    async () => {
+      // The hat 170 is in Monster Marsh, and 79 elsewhere.
+      await open({ finds: { games: [TRAP_TEAM] }, hats: [hat(170, "Made-up Hat", ["trapteam"]), hat(79, "Another Hat", ["trapteam"])] });
+      search("monster marsh");
+      say(names() === "Made-up Hat,Made-up Frog", names());
+      line("Legendary Treasures")!.click();
+      say(names() === "Made-up Frog", names());
+      line("Trinkets")!.click();
+      say(stage().includes('No trinkets match "monster marsh"') && stage().includes("a shop."), stage());
+      search("auric");
+      say(names() === "Made-up Pipe", names());
+      search("");
+    },
+  ],
+  [
+    "How far the player is opens the list at what is missing",
+    async () => {
+      await open({ finds: { games: [TRAP_TEAM, SWAP_FORCE] } });
+      say(within(".far").textContent!.includes("Trinkets1 of 3") && within(".far").textContent!.includes("Legendary Treasures1 of 2"), within(".far").textContent!);
+      say(within(".far-note").textContent === "Omoio can't see it in your saves from SWAP Force.", within(".far-note").textContent!);
+      every(".far-count").find((cell) => cell.textContent!.startsWith("Trinkets"))!.click();
+      say(names() === "Made-up Pipe,Made-up Tie" && document.activeElement === tile("Made-up Pipe"), names());
+      say((within('select[aria-label="Game"]') as HTMLSelectElement).value === "trapteam", "in that game");
+      pressed("All");
+      choose("");
+    },
+  ],
+  [
+    "A save that couldn't be read leaves the count out",
+    async () => {
+      const [trapTeam] = SAVES;
+      const part = { ...trapTeam, whole: false, trinkets: { ...trapTeam.trinkets!, whole: false }, treasures: { ...trapTeam.treasures!, whole: false } };
+      await open({ finds: { games: [TRAP_TEAM] }, saves: [part] });
+      say(!within(".far"), within(".far")?.textContent ?? "");
+      line("Trinkets")!.click();
+      say(stage().includes("Not every save from Trap Team could be read"), stage());
+    },
+  ],
+  [
+    "A copy that is locked, or not read yet, is said to be so",
+    async () => {
+      await open({ finds: { games: [UNREAD], locked: "Skylanders Trap Team" } });
+      line("Legendary Treasures")!.click();
+      say(stage().includes("Couldn't take the pictures from Skylanders Trap Team") && names() === "", stage());
+      await open({ finds: { games: [UNREAD], read_from: [{ title_id: "FINDS1", title: "Skylanders Trap Team", again: false }] } });
+      line("Trinkets")!.click();
+      say(stage().includes("The pictures haven't been taken from Skylanders Trap Team yet"), stage());
+    },
+  ],
+  [
+    "The arrows move among the tiles, and Tab goes past them all at once",
+    async () => {
+      await open({ finds: { games: [TRAP_TEAM] } });
+      line("Trinkets")!.click();
+      const tiles = every(".stage .fig");
+      say(tiles.filter((each) => each.tabIndex === 0).length === 1, "one stop for Tab");
+      tiles[0].focus();
+      tiles[0].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+      say(document.activeElement === tiles[tiles.length - 1], "to the last one");
+    },
+  ],
+];
