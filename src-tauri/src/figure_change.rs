@@ -152,6 +152,7 @@ fn change_in(
     wanted: &Wanted,
     write: impl Fn(&Path, &[u8]) -> io::Result<()>,
 ) -> Result<Option<PathBuf>, Refused> {
+    let _turn = portal_menu::one_at_a_time();
     let refused = |why| Refused::new(why, &name_of(figure));
     // Held until the changed one is in its place, so no emulator can take the
     // figure in between.
@@ -375,5 +376,29 @@ mod tests {
         damaged[8 * 16] ^= 1;
         assert_eq!(of(&damaged).err().unwrap().why, Why::Unreadable);
         assert_eq!(changeable("Spyro", None, None).err().unwrap().why, Why::Unreadable);
+    }
+
+    /// The change runs beside the page, so a second one, or a copy put back,
+    /// can be asked for before the first is done.
+    #[test]
+    fn two_changes_at_once_never_undo_or_mix_each_other() {
+        let at = Folder::new("two");
+        for _ in 0..40 {
+            std::fs::write(at.spyro(), one_played(16)).unwrap();
+            let start = std::sync::Barrier::new(2);
+            let one = |gold| {
+                start.wait();
+                at.change(gold, whole)
+            };
+            let (five, six) = std::thread::scope(|both| {
+                let five = both.spawn(|| one(5));
+                let six = one(6);
+                (five.join().unwrap(), six)
+            });
+            let gold = figure_data::progress(&at.held().try_into().unwrap()).unwrap().gold.unwrap();
+            let (done, other) = if gold == 5 { (five, six) } else { (six, five) };
+            assert!(matches!(done, Ok(Some(_))), "{gold}: {done:?}, {other:?}");
+            assert_eq!(other, Err(Why::Played), "it was changed since");
+        }
     }
 }

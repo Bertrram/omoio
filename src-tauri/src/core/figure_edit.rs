@@ -508,4 +508,55 @@ mod tests {
         cut[SIZE / 4..].fill(0);
         assert_eq!(changed(&cut, &gold), Err(No::Unreadable));
     }
+
+    /// A file anybody made can hold anything under checksums that come out
+    /// right. Whatever is in it, a change is what was asked for and no more,
+    /// or none.
+    #[test]
+    fn whatever_a_file_holds_a_change_is_only_what_was_asked_for() {
+        let mut seed = 1u64;
+        let mut any = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed as u8
+        };
+        let mut made_it = 0;
+        for id in [0, 16, 112, 450, 542, 1004, 2004, 3004].repeat(150) {
+            let mut figure = made(id, u16::from_le_bytes([any(), any()]));
+            for start in AREA_STARTS {
+                let mut first = [0u8; LATER.start].map(|_| any());
+                let mut later = [0u8; LATER.end - LATER.start].map(|_| any());
+                seal_first(&mut first);
+                seal_later(&mut later);
+                put(&mut figure, start, 0, &first);
+                put(&mut figure, start, LATER.start, &later);
+            }
+            let Some(before) = progress(&figure) else { panic!("its checksums are right") };
+            let level = (any() % 3 > 0).then(|| any() % 22);
+            let gold = (any() % 3 > 0).then(|| u16::from_le_bytes([any(), any()]));
+            let path = [None, Some(Path::Left), Some(Path::Right)][usize::from(any() % 3)];
+            let has = before.upgrades.clone().unwrap();
+            let upgrades = (any() % 2 > 0).then(|| Bought {
+                basic: has.basic.iter().map(|_| any() % 8 > 0).collect(),
+                path: has.path.iter().map(|_| any() % 2 > 0).collect(),
+                soul_gem: any() % 2 > 0,
+            });
+            let wanted = Wanted { level, gold, path, upgrades };
+            let Ok(out) = changed(&figure, &wanted) else { continue };
+            made_it += 1;
+            let after = progress(&out).unwrap();
+            assert_eq!(after.level, level.or(before.level), "{wanted:?}");
+            assert_eq!(after.gold, gold.or(before.gold), "{wanted:?}");
+            assert_eq!(after.path, path.or(before.path), "{wanted:?}");
+            assert_eq!((after.nickname, after.hat_id, after.seconds), (before.nickname, before.hat_id, before.seconds));
+            assert_eq!((after.last_used, after.hero_points), (before.last_used, before.hero_points));
+            assert_eq!((state(&out), limits(&out).is_ok()), (State::Good, true));
+            let one_save = |blocks: &[usize]| blocks.iter().all(|block| *block < 36) || blocks.iter().all(|block| *block >= 36);
+            let (first, later): (Vec<_>, Vec<_>) = touched(&figure, &out).into_iter().partition(|block| [&FIRST_OF_FIRST[..], &FIRST_OF_SECOND].concat().contains(block));
+            assert!(one_save(&first) && one_save(&later), "the save before is still there");
+            assert!(later.iter().all(|block| [17, 18, 20, 21, 45, 46, 48, 49].contains(block)));
+        }
+        assert!(made_it > 200, "{made_it}");
+    }
 }

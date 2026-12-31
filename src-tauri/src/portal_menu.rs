@@ -28,7 +28,7 @@ use crate::session::Session;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -766,6 +766,7 @@ pub(crate) fn delete_in(
     (noun, on): (&str, &str),
     bin: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
+    let _turn = one_at_a_time();
     if !crate::figure_notes::is_free(figure).map_err(|_| format!("Couldn't open that {noun}'s file, so it wasn't deleted."))? {
         return Err(format!("Take it off {on} first, then delete it."));
     }
@@ -815,6 +816,7 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
 /// beside it, and without it only another figure does. `false` when it is there
 /// already.
 pub(crate) fn add_one(data: &Path, figure: &Path, other_levels: bool) -> Result<bool, String> {
+    let _turn = one_at_a_time();
     let toy = crate::toy_menu::toy_of_file(figure).and_then(|toy| Some((toy, toy.folder()?)));
     let figures = data.join("figures");
     let into = toy.map_or_else(|| figures.clone(), |(_, folder)| figures.join(folder));
@@ -1070,6 +1072,14 @@ pub fn restore(app: &AppHandle, figure: &str, copy: &str) -> Result<(), String> 
 /// Windows' error for a file another program has open (ERROR_SHARING_VIOLATION).
 pub(crate) const IN_USE: i32 = 32;
 
+/// Held while Omoio changes, adds, renames or deletes a figure. The pages can
+/// ask for the next before the last is done, and each looks at what is there
+/// before it writes.
+pub(crate) fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static WRITING: Mutex<()> = Mutex::new(());
+    WRITING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Opens a figure's file so that no other program can write to it until this
 /// is let go. Every emulator keeps the file open to write for as long as the
 /// figure is on its portal (Cemu's `skyFile`, RPCS3's `skylander::sky_file`,
@@ -1111,6 +1121,7 @@ pub(crate) fn put_in_place(figure: &Path, old: &[u8], new: &[u8], write: impl Fn
 
 fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Result<(), String> {
     use std::io::Read;
+    let _turn = one_at_a_time();
     let as_it_was = || "Couldn't put that copy back. The figure is as it was.".to_string();
     let failed = |_| as_it_was();
     let (Some(name), Some(extension)) = (figure.file_name(), figure.extension()) else {

@@ -129,7 +129,12 @@ fn same_toy(folder: &Path, held: &[u8; SIZE]) -> Option<(PathBuf, [u8; SIZE])> {
     (!same.is_empty()).then(|| same.swap_remove(at))
 }
 
+/// A file being written beside the figure, and its copies, are called after
+/// it with more added, and Windows takes 255 characters at most.
+const MOST_IN_A_NAME: usize = 100;
+
 fn keep(data: &Path, held: &[u8; SIZE], stem: &str, ending: &str, beside: bool) -> io::Result<Is> {
+    let _turn = portal_menu::one_at_a_time();
     let folder = data.join("figures");
     std::fs::create_dir_all(&folder)?;
     if let Some((path, there)) = same_toy(&folder, held) {
@@ -140,7 +145,7 @@ fn keep(data: &Path, held: &[u8; SIZE], stem: &str, ending: &str, beside: bool) 
             return Ok(Is::There { name, path: Some(path), other_save, level: level(&there), level_in_file: level(held) });
         }
     }
-    let name = called(stem, figure_data::id(held), figure_data::variant(held));
+    let name: String = called(stem, figure_data::id(held), figure_data::variant(held)).chars().take(MOST_IN_A_NAME).collect();
     // One name to a figure whatever the file ends in: the pages know a figure
     // by its name without that.
     let taken = |sky: &str| portal_menu::EXTENSIONS.iter().any(|ending| folder.join(sky).with_extension(ending).exists());
@@ -355,5 +360,31 @@ mod tests {
         assert_eq!(found(&[&spyro, &wrong], true), [spyro.clone(), wrong], "a small file is answered where the figures are");
         let game = at.mine("disc.bin", &[0; 70_000]);
         assert_eq!(found(&[&spyro, &game], true), [spyro]);
+    }
+
+    #[test]
+    fn two_toys_added_at_once_never_take_one_name() {
+        let at = Folders::new("at-once");
+        for round in 0..20u8 {
+            let files = [1, 2].map(|n| at.mine(&format!("dump_{n}.bin"), &another(16, round * 2 + n)));
+            let start = std::sync::Barrier::new(2);
+            std::thread::scope(|both| {
+                for file in &files {
+                    both.spawn(|| {
+                        start.wait();
+                        assert!(matches!(at.add(file, false), Is::Added { .. }));
+                    });
+                }
+            });
+            assert_eq!(at.saved().len(), usize::from(round + 1) * 2, "one was written over the other");
+        }
+    }
+
+    #[test]
+    fn a_file_with_a_very_long_name_is_taken() {
+        let at = Folders::new("long");
+        let long = format!("Spyro {}", "x".repeat(240));
+        assert!(matches!(at.add(&at.mine(&format!("{long}.bin"), &one_played(16)), false), Is::Added { .. }));
+        assert_eq!(at.saved().len(), 1);
     }
 }
