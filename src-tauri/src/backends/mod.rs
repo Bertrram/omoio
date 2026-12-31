@@ -259,12 +259,20 @@ pub trait EmulatorBackend: Sync {
     /// is.
     fn icon(&self, app: &AppHandle, game: &Game) -> Option<Vec<u8>>;
 
-    /// Why the game most likely won't start from the files it has now, worded
-    /// for the person about to play. Asked at every Play, so it looks at names
-    /// and lengths and never goes through the dump. `None` when nothing is
-    /// known to be missing, and for a file that can't be read just now.
+    /// Why the game most likely won't play from the files it has now: a file
+    /// that is gone, or one shorter than it says itself that it is. Worded for
+    /// the player. Asked at every Play, so it looks at names, lengths and the
+    /// tables an image keeps of what is in it, and never goes through the
+    /// dump. `None` when nothing is known to be missing, which doesn't make a
+    /// copy a good one, and for a file that can't be read just now.
     fn missing_file(&self, _game: &Game) -> Option<String> {
         None
+    }
+
+    /// The files this game is kept in, for reading every one of them: the one
+    /// file or the folder, and the other parts of an image split into several.
+    fn files(&self, game: &Game) -> Vec<PathBuf> {
+        vec![game.path.clone()]
     }
 
     /// Whether the player told the emulator itself to hand games a real
@@ -1126,6 +1134,16 @@ pub(crate) fn empty_image(file: &Path) -> Option<String> {
         .then(|| "This game's file is empty. Copy it from your dump again.".to_string())
 }
 
+/// What a game that is one file is told when that file ends before the game
+/// does.
+pub(crate) const CUT_SHORT: &str = "This game's file is cut short, so part of the game is missing. It may stay on a black \
+                                    screen or stop later on. Copy it from your dump again.";
+
+/// What a game whose own program ends too soon is told.
+pub(crate) fn cut_program(name: &str) -> String {
+    format!("This game's {name} is cut short, so it most likely won't start. Copy the game from your dump again.")
+}
+
 /// What a game whose own program is gone is told. It may start all the same:
 /// an update can bring a program of its own.
 pub(crate) fn no_program(name: &str) -> String {
@@ -1629,6 +1647,7 @@ fn consoles<'a>(names: impl Iterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::{programs, ps3_image};
 
     #[test]
     fn a_full_drive_and_a_blocked_file_are_not_the_connections_fault() {
@@ -1710,6 +1729,11 @@ mod tests {
         write("disc/PS3_GAME/USRDIR/EBOOT.BIN", b"SCE");
         write("disc/PS3_GAME/USRDIR/empty.txt", b"");
         assert_eq!(says(Console::Ps3, "disc"), None, "another empty file says nothing");
+        let program = programs::tests::ps3(&[(0x900, 0x1000)]);
+        write("disc/PS3_GAME/USRDIR/EBOOT.BIN", &program);
+        assert_eq!(says(Console::Ps3, "disc"), None);
+        write("disc/PS3_GAME/USRDIR/EBOOT.BIN", &program[..0x1000]);
+        assert!(says(Console::Ps3, "disc").unwrap().contains("EBOOT.BIN is cut short"));
         write("installed/USRDIR/EBOOT.BIN", b"");
         assert!(says(Console::Ps3, "installed").is_some());
         write("installed/USRDIR/EBOOT.BIN", b"SCE");
@@ -1718,6 +1742,11 @@ mod tests {
         write("whole.iso", b"disc");
         assert!(says(Console::Ps3, "empty.iso").unwrap().contains("empty"));
         assert_eq!(says(Console::Ps3, "whole.iso"), None);
+        let image = ps3_image::tests::disc(&[("PS3_GAME/PARAM.SFO", b"sfo"), ("PS3_GAME/USRDIR/EBOOT.BIN", &[1; 5000])]);
+        write("game.iso", &image);
+        assert_eq!(says(Console::Ps3, "game.iso"), None);
+        write("cut.iso", &image[..image.len() - 2048]);
+        assert_eq!(says(Console::Ps3, "cut.iso").as_deref(), Some(CUT_SHORT));
 
         // Wii U: a folder's program under any name, and an image.
         write("wiiu/code/cos.xml", b"<app/>");
@@ -1726,6 +1755,11 @@ mod tests {
         assert!(says(Console::WiiU, "wiiu").is_some());
         write("wiiu/code/other.rpx", b"\x7fELF");
         assert_eq!(says(Console::WiiU, "wiiu"), None);
+        let program = programs::tests::wii_u(&[(1, 0x400, 0x1000)]);
+        write("cut/code/game.rpx", &program[..0x800]);
+        assert!(says(Console::WiiU, "cut").unwrap().contains("cut short"));
+        write("cut/code/game.rpx", &program);
+        assert_eq!(says(Console::WiiU, "cut"), None);
         write("empty.wua", b"");
         assert!(says(Console::WiiU, "empty.wua").is_some());
 
@@ -1740,6 +1774,28 @@ mod tests {
             assert_eq!(says(console, "not here"), None);
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Asks after every real game in the folder OMOIO_GAMES, changing none:
+    /// a whole one must never be said to be cut short.
+    #[test]
+    #[ignore]
+    fn no_real_game_is_said_to_be_cut_short() {
+        let folder = PathBuf::from(std::env::var("OMOIO_GAMES").unwrap());
+        let nobody = std::sync::atomic::AtomicBool::new(false);
+        let (games, _) = crate::import::find_dumps(&folder, crate::import::SCAN_DEPTH, &nobody, &mut |_| {});
+        assert!(!games.is_empty());
+        for path in games {
+            let began = std::time::Instant::now();
+            match identify(&path) {
+                Ok(game) => {
+                    let says = for_console(game.console).unwrap().missing_file(&game);
+                    println!("{:?} {}: {says:?} in {:?}", game.console, game.title, began.elapsed());
+                    assert_eq!(says, None);
+                }
+                Err(why) => println!("{}: {why}", path.display()),
+            }
+        }
     }
 
     #[test]

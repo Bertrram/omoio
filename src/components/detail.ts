@@ -4,6 +4,7 @@ import {
   findGame,
   figurePictures,
   type FigurePictures,
+  filesMissing,
   gameCompatibility,
   gameModes,
   communityPacks,
@@ -39,6 +40,7 @@ import { addListing } from "./addListing";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
 import { copyOffered, figureRead, followRead, gigabytes, readFigures, stopFigures } from "./figureRead";
 import { picturesWords, unreadableWords } from "./pictureChoices";
+import { filesCheck, pressFilesCheck } from "./filesCheck";
 import { icon, type IconName } from "./icons";
 import { openHost } from "../coop/screen";
 import { PLAY_WITH } from "../coop/words";
@@ -314,7 +316,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
         <button class="btn" id="detail-controls">${icon("gamepad-2")}${t("Controls")}</button>
       </div>
     </div>
-    <div class="start-says"><div class="note" id="detail-note" role="status"></div></div>
+    <div class="start-says">
+      <div class="note files-missing gone" id="detail-files-missing" role="status">${icon("triangle-alert")}<span></span></div>
+      <div class="note" id="detail-note" role="status"></div>
+    </div>
     <div class="game-cols">
       <div>
         <section class="set-card gone" id="detail-portal">
@@ -388,6 +393,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
         </section>
         <section class="set-card">
           <div class="d-list">
+            <button class="d-row" id="detail-files">
+              ${icon("disc", "d-ico")}${rowWords(t("Check the game's files"), " ")}<span class="d-row-v"></span>
+              <span class="d-row-bar gone"><span class="d-row-fill"></span></span>
+            </button>
             <button class="d-row" id="detail-reveal">${icon("folder-open", "d-ico")}${rowWords(t("Show files"))}</button>
             <button class="d-row" id="detail-shortcut">${icon("external-link", "d-ico")}${rowWords(t("Make a desktop shortcut"), t("Starts this game straight from the desktop"))}</button>
             <button class="d-row" id="detail-remove">${icon("trash-2", "d-ico")}${rowWords(t("Remove from library"), game.set_up ? t("The game's files stay where they are") : "")}</button>
@@ -495,6 +504,36 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       listNote.textContent = t("Couldn't open the game's folder.");
     }
   };
+
+  const files = body.querySelector<HTMLButtonElement>("#detail-files")!;
+  if (game.set_up && game.available) {
+    void filesMissing(game.title_id)
+      .then((why) => {
+        if (left() || !why) return;
+        const missing = body.querySelector<HTMLElement>("#detail-files-missing")!;
+        missing.querySelector("span")!.textContent = why;
+        missing.classList.remove("gone");
+      })
+      .catch(() => {});
+
+    const says = files.querySelector<HTMLElement>(".d-row-h")!;
+    says.setAttribute("aria-live", "polite");
+    const value = files.querySelector<HTMLElement>(".d-row-v")!;
+    followRead(files, () => {
+      const { running, percent, said: how } = filesCheck(game.title_id);
+      const words = running
+        ? t("Reading every file. A large game can take a while.")
+        : how || t("Reads all of them once, to find a damaged file or a failing drive");
+      if (says.textContent !== words) says.textContent = words;
+      says.classList.toggle("told", !!how);
+      files.querySelector(".d-row-bar")!.classList.toggle("gone", !running);
+      files.querySelector<HTMLElement>(".d-row-fill")!.style.width = `${percent}%`;
+      value.classList.toggle("ask", !running);
+      if (running) value.innerHTML = `<span class="pct">${t("{percent}%", { percent })}</span><span class="d-key">${t("Stop")}</span>`;
+      else value.textContent = t("Check");
+    });
+    files.onclick = () => void pressFilesCheck(game.title_id);
+  } else files.classList.add("gone");
 
   const shortcut = body.querySelector<HTMLButtonElement>("#detail-shortcut")!;
   shortcut.classList.toggle("gone", !game.set_up);

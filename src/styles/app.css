@@ -1844,7 +1844,7 @@ body.bp-on .scrim {
   border: 1px solid var(--line2);
   border-radius: var(--r-l);
 }
-.start-says:has(> .note:empty) {
+.start-says:not(:has(> .note:not(:empty, .gone))) {
   display: none;
 }
 .start-says .note {
@@ -1852,6 +1852,19 @@ body.bp-on .scrim {
   color: var(--ink);
   font-size: 13px;
   text-align: left;
+}
+.files-missing {
+  display: flex;
+  gap: var(--s2);
+}
+.files-missing .ico {
+  flex: none;
+  color: var(--warn);
+}
+/* One thing at a time: a question Play waits on, which is most often this same
+   one with a way to start anyway, stands alone. */
+.start-says:has([data-start-waits]) .files-missing {
+  display: none;
 }
 .start-says .btn {
   margin-top: var(--s3);
@@ -2816,6 +2829,10 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
 .d-row-h {
   color: var(--mute);
   font-size: var(--fs-small);
+}
+/* What came of something the row did, unlike what it is for. */
+.d-row-h.told {
+  color: var(--ink);
 }
 .d-row-v {
   display: flex;

@@ -7,6 +7,7 @@ import {
   onCoopOpenInvite,
   figurePictures,
   type FigurePictures,
+  filesMissing,
   gameCompatibility,
   gameSettings,
   gameTrophies,
@@ -49,6 +50,7 @@ import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures, stopFigures } from "../components/figureRead";
 import { picturesWords, unreadableWords } from "../components/pictureChoices";
+import { filesCheck, pressFilesCheck } from "../components/filesCheck";
 import { firmwareIs, firmwareSays, followFirmware, getFirmware, getFirmwareSays, stopLooking } from "../components/firmware";
 import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
@@ -1710,6 +1712,27 @@ function gamePage(titleId: string, section: Section): Screen {
           })
           .catch(() => {});
       } else if (game.toy_menu && playable(game)) notes.append(h("p", "bp-page-note", unreadableWords(game.toy)));
+      if (playable(game)) {
+        const missing = h("p", "bp-page-note gone");
+        notes.prepend(missing);
+        void filesMissing(titleId)
+          .then((why) => {
+            missing.textContent = why;
+            missing.classList.toggle("gone", !why);
+          })
+          .catch(() => {});
+        const button = navButton("bp-btn", "game:files", () => void pressFilesCheck(titleId));
+        button.dataset.game = titleId;
+        extras.append(button);
+        const says = h("p", "bp-page-note");
+        notes.append(says);
+        followRead(button, () => {
+          const { running, percent, said: how } = filesCheck(titleId);
+          button.textContent = running ? t("Stop checking files") : t("Check the game's files");
+          says.textContent = running ? t("Reading every file, {percent}%. A large game can take a while.", { percent }) : how;
+          says.classList.toggle("gone", !says.textContent);
+        });
+      }
       const when = playedText(game);
       if (when) notes.append(h("p", "bp-page-quiet", when));
       const runs = h("div", "bp-page-runs");

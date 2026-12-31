@@ -1459,26 +1459,56 @@ fn write_first_settings(portable: &Path) -> std::io::Result<()> {
     crate::core::files::replace(&path, FIRST_SETTINGS)
 }
 
-/// Why the game most likely won't start: a folder without a program. Cemu
-/// takes the .rpx its cos.xml names, or else the first one in `code`
+/// Every Wii U disc's size, and how it is laid out: in sectors of 0x8000
+/// bytes (`WUDImage.WUD_FILESIZE`, Maschell/JNUSLib, and `DISC_SECTOR_SIZE`,
+/// Cafe/Filesystem/FST/FST.cpp, cemu-project/Cemu).
+const WUD_SIZE: u64 = 0x5_D3A0_0000;
+const WUD_SECTOR: u64 = 0x8000;
+
+/// Why a game that is one file most likely won't play. A .wux says which
+/// sectors it holds and a .wua how long it is. A .wud says neither, so one is
+/// known to be cut short only when it ends in the middle of a sector: one
+/// with the disc's empty end left out would still end after a whole one.
+fn cut_image(image: &Path) -> Option<String> {
+    if is_wua(image) {
+        // One that can't be opened just now may be a whole one.
+        std::fs::File::open(image).ok()?;
+        return wua::Archive::open(image).err();
+    }
+    let length = std::fs::metadata(image).ok()?.len();
+    let cut = if super::first_bytes(image, 8)? == WUX { !is_whole(image) } else { length < WUD_SIZE && length % WUD_SECTOR != 0 };
+    cut.then(|| super::CUT_SHORT.to_string())
+}
+
+/// Why the game most likely won't start: a folder without a whole program.
+/// Cemu takes the .rpx its cos.xml names, or else the first one in `code`
 /// (`CafeSystem::LoadMainExecutable`, Cafe/CafeSystem.cpp, Omoio's Cemu v2.6,
 /// read 23 December 2026). Another form is one file.
 fn missing_file(path: &Path) -> Option<String> {
     if !path.is_dir() {
-        return super::empty_image(path);
+        return super::empty_image(path).or_else(|| cut_image(path));
     }
     let programs = match std::fs::read_dir(path.join("code")) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(super::no_program("program")),
         Err(_) => return None,
     };
-    let mut programs = programs
+    // One Windows won't tell of may be a whole one.
+    let programs: Vec<PathBuf> = programs
         .flatten()
         .map(|entry| entry.path())
-        .filter(|file| file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("rpx")));
-    // One Windows won't tell of may be a whole one.
-    let has_one = programs.any(|file| super::holds_bytes(&file) != Some(false));
-    (!has_one).then(|| super::no_program("program"))
+        .filter(|file| file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("rpx")))
+        .filter(|file| super::holds_bytes(file) != Some(false))
+        .collect();
+    if programs.is_empty() {
+        return Some(super::no_program("program"));
+    }
+    let cut = |file: &PathBuf| {
+        let mut program = std::fs::File::open(file).ok()?;
+        let length = program.metadata().ok()?.len();
+        Some(crate::core::programs::wii_u_cut_short(&mut program, length))
+    };
+    programs.iter().all(|file| cut(file) == Some(true)).then(|| super::cut_program("program"))
 }
 
 /// The files Cemu's own Remove shader caches removes for a title
@@ -2738,6 +2768,37 @@ Deluxe");
         assert_eq!(disc_id("Game.wux"), disc_id("GAME.WUX"), "the same file, the same id");
         assert_ne!(disc_id("Game.wux"), disc_id("Other.wux"));
         assert_eq!(disc_id("Game.wux").len(), 16);
+    }
+
+    #[test]
+    fn a_wii_u_game_in_one_file_is_cut_short_by_what_its_own_form_says() {
+        let dir = scratch("cut-image");
+        let says = |name: &str, bytes: &[u8]| {
+            std::fs::write(dir.join(name), bytes).unwrap();
+            missing_file(&dir.join(name))
+        };
+        // Ten sectors' index with six kept, since alike ones are kept once.
+        let mut wux = WUX.to_vec();
+        wux.extend_from_slice(&0x8000u32.to_le_bytes());
+        wux.extend_from_slice(&[0; 4]);
+        wux.extend_from_slice(&0x5_0000u64.to_le_bytes());
+        wux.extend_from_slice(&[0; 8]);
+        for kept in [0u32, 1, 2, 2, 2, 5, 3, 4, 2, 2] {
+            wux.extend_from_slice(&kept.to_le_bytes());
+        }
+        wux.resize(7 * 0x8000, 0);
+        assert_eq!(says("whole.wux", &wux), None);
+        assert_eq!(says("cut.wux", &wux[..6 * 0x8000]).as_deref(), Some(super::super::CUT_SHORT));
+        assert_eq!(says("table.wux", &wux[..50]).as_deref(), Some(super::super::CUT_SHORT));
+
+        let wud = [b"WUP-P-BK7P".as_slice(), &[0; 0x8000 - 10], &[1; 0x8000]].concat();
+        assert_eq!(says("trimmed.wud", &wud), None);
+        assert_eq!(says("cut.wud", &wud[..0x9000]).as_deref(), Some(super::super::CUT_SHORT));
+
+        let wua = wua::build::archive(&[("0005000010101e00_v0/content/a.bin", &[5; 3000])]);
+        assert_eq!(says("whole.wua", &wua), None);
+        assert!(says("cut.wua", &wua[..wua.len() - 7]).unwrap().contains("cut short"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A .wud as it begins, and a .wux whose disc's first sector isn't the
