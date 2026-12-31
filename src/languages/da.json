@@ -4112,7 +4112,7 @@
   "Change upgrades": "Ændr opgraderinger",
   "Change level and upgrades": "Ændr niveau og opgraderinger",
   "{name} is changed. The copy from before is kept.": "{name} er ændret. Kopien fra før er gemt.",
-  "{name} is as it was.": "{name} er, som figuren var.",
+  "{name} is as it was.": "{name} er igen, som figuren var før.",
   "{n} upgrades": {
     "one": "{n} opgradering",
     "other": "{n} opgraderinger"
