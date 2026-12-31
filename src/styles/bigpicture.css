@@ -1590,6 +1590,16 @@ body.bp-on .bp {
     transform 180ms var(--ease-out),
     box-shadow 180ms var(--ease-out);
 }
+/* The ring a mouse gets round an upgrade is too thin and too blue for a sofa. */
+.bp .up-one.focused .up-pic {
+  outline: none;
+  box-shadow:
+    0 0 0 0.16em var(--void),
+    0 0 0 0.34em var(--ink);
+}
+.bp .up-one.focused b {
+  color: var(--ink);
+}
 .bp-fig.focused > .bp-thing-art {
   transform: scale(1.05);
   box-shadow:
