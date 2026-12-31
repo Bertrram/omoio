@@ -2984,7 +2984,7 @@ test("Every hat has its picture, and those collected stand apart from those miss
   check(beret.querySelector(".hat-art")!.textContent === "No picture" && !beret.querySelector(".hat-art > svg"), "said in words without one, and nothing drawn");
   check(Boolean(beret.querySelector(".fig-have") && viking.querySelector(".fig-have")), "one in a save and one worn are ticked");
   check(combat.classList.contains("not") && !combat.querySelector(".fig-have") && combat.querySelector(".fig-facts")!.textContent === "Missing · +7 armor", combat.textContent!);
-  check(viking.getAttribute("aria-label")!.includes("Collected. Worn by Rocky") && viking.querySelectorAll(".hat-on .sky-art").length === 1, viking.getAttribute("aria-label")!);
+  check(viking.getAttribute("aria-label")!.includes("Collected. +2 armor. Worn by Rocky") && viking.querySelectorAll(".hat-on .sky-art").length === 1, viking.getAttribute("aria-label")!);
   check(page.querySelector(".stage-h")!.textContent!.includes("2 of 3 collected"), page.querySelector(".stage-h")!.textContent!);
   check(railItem(page, "Hats").textContent!.endsWith("2/3"), railItem(page, "Hats").textContent!);
   check(page.querySelector(".hats-note")!.textContent === "Omoio can't see which hats you've collected in Giants, only the ones your Skylanders wear.", page.querySelector(".hats-note")!.textContent!);
@@ -3035,7 +3035,7 @@ test("A hat tells in the drawer what it adds, in which saves it is and who wears
   check(said.includes("What it addsTrap Team+2 armorGiants+3 critical hit"), said);
   check(said.includes("In your savesTrap TeamNot collected yetGiantsCollected") && said.includes("Worn byRocky"), said);
   tile("Combat").click();
-  check(drawer.textContent!.startsWith("Combat HatNot collected yetWhat it addsArmor+7"), `the same in every game: ${drawer.textContent}`);
+  check(drawer.textContent!.startsWith("Combat HatNot collected yetWhere to find it") && drawer.textContent!.includes("What it addsArmor+7"), `the same in every game: ${drawer.textContent}`);
 
   // From the hat to who wears it, and back to the hat's place.
   tile("Viking").click();
@@ -3056,7 +3056,8 @@ test("With a game chosen, only its hats and what is collected in it are shown", 
   check(hatNames(page) === "Combat Hat,Viking Helmet,Beret" && page.querySelector(".stage-h")!.textContent!.includes("2 of 3"), "had in any of them");
   choose(page, "Game", "trapteam");
   check(hatNames(page) === "Combat Hat,Viking Helmet" && hatTiles(page)[1].classList.contains("not"), `Trap Team's: ${hatNames(page)}`);
-  check(!page.querySelector(".hats-note"), "all of it is known");
+  check(!page.querySelector(".stage-h + .hats-note"), "all of it is known");
+  check(page.querySelector(".finds-h")!.textContent === "Not found in Trap Team" && !page.querySelector(".stage-h")!.textContent!.includes("collected"), "neither can be found there, so neither counts");
   choose(page, "Game", "giants");
   check(hatNames(page) === "Viking Helmet,Beret" && hatTiles(page)[0].querySelector(".fig-facts")!.textContent === "+3 critical hit", "Giants' own number");
   check(page.querySelector(".hats-note")!.textContent!.startsWith("Not every save from Giants"), page.querySelector(".hats-note")!.textContent!);
@@ -3133,7 +3134,7 @@ test("The hats' pictures come by themselves, and a game that needs a copy is ask
   });
   const page = await atHats([rocky()], { names: { 1: "Combat Hat", 15: "Beret" }, read_from: [imaginators, trapTeam] }, [inTrapTeam([15], [1])]);
   await until(() => asked.length === 2, "the next game, once the first needs a copy");
-  await until(() => readBox(page)?.textContent!.includes("Taking the hat pictures from Skylanders Trap Team"), "what is going on");
+  await until(() => readBox(page)?.textContent!.includes("Taking the pictures from Skylanders Trap Team"), "what is going on");
   send("figure-pictures", { title_id: "HATS2", step: "read", done: 4, of: 10 });
   check(readBox(page).classList.contains("alone") && readBox(page).textContent!.includes("40%"), readBox(page).textContent!);
   check(readBox(page).querySelector('[role="progressbar"]')!.getAttribute("aria-valuenow") === "40", "for a screen reader too");
@@ -3159,7 +3160,7 @@ test("A read of the hats that fails is told once and not begun again unasked", a
   const page = await atHats([], from, [inTrapTeam([], [1])]);
   await until(() => reads() === 1, "the read");
   read.fail("Couldn't read the pictures out of the game.");
-  await until(() => readBox(page).textContent!.includes("Couldn't take the hat pictures from Skylanders Trap Team"), "that it failed");
+  await until(() => readBox(page).textContent!.includes("Couldn't take the pictures from Skylanders Trap Team"), "that it failed");
   check(readBox(page).textContent!.includes("Couldn't read the pictures out of the game."), "and why");
   store.setView("library");
   store.setView("skylanders");
@@ -3189,7 +3190,7 @@ test("Stop keeps the hats from being read by themselves again", async () => {
   // Asked for again, so the next one goes on by itself.
   read.fail("over");
   await until(() => reads() === 3, "the next game");
-  check(readBox(page).textContent!.includes("Taking the hat pictures from Skylanders Giants"), readBox(page).textContent!);
+  check(readBox(page).textContent!.includes("Taking the pictures from Skylanders Giants"), readBox(page).textContent!);
   // Nothing is left running for the next test.
   read.fail("over");
   await settle();
@@ -3312,7 +3313,7 @@ test("The hats wait for a game that runs, and go on after it", async () => {
 test("Where no hat picture can come from is said plainly", async () => {
   answer("may_read_by_itself", () => true);
   const none = await atHats([rocky()], {}, []);
-  check(readBox(none).textContent!.includes("Imaginators, SuperChargers or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii") && !readBox(none).querySelector("button"), readBox(none).textContent!);
+  check(readBox(none).textContent!.includes("Imaginators, SuperChargers, SWAP Force or Trap Team on Wii U, SWAP Force, Trap Team or Giants on PS3, or Spyro's Adventure on Wii") && !readBox(none).querySelector("button"), readBox(none).textContent!);
   const locked = await atHats([rocky()], { locked: "Skylanders Trap Team" }, []);
   check(readBox(locked).textContent!.includes("from Skylanders Trap Team") && readBox(locked).textContent!.includes("encrypted PS3 disc image") && !readBox(locked).textContent!.includes("your own copy"), readBox(locked).textContent!);
   const away = await atHats([rocky()], { read_from: [{ title_id: "HATS7", title: "Skylanders Trap Team", available: false } as SkylanderHats["read_from"][number]] }, []);

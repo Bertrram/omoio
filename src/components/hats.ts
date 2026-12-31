@@ -2,7 +2,9 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import type { CollectedHats, HatBonuses, SkylanderHats, SkylandersGame, UsedSkylander } from "../api";
 import { image, node } from "../menu/dom";
 import { bonusText, HAT_STATS, SKYLANDER_GAMES, skylanderPicture, type HatStat } from "../skylanders";
+import { whereFound } from "../where/where";
 import { icon } from "./icons";
+import { whereParts } from "./whereParts";
 import { list, t } from "../language";
 
 /// Every hat Omoio knows of, a tile each: what it looks like, whether the
@@ -18,7 +20,7 @@ export const HAT_ICON =
   '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17.5c2.2 2.3 6 3.3 10 3.3s7.8-1 10-3.3"/><path d="M6.3 18.6 5.5 5.2c-.1-1.2 2.8-2 6.5-2s6.6.8 6.5 2l-.8 13.4"/><path d="M5.9 13.2c1.5.8 3.7 1.2 6.1 1.2s4.6-.4 6.1-1.2"/></g></svg>';
 
 /// Unknown where no save says and none of the player's wears it.
-type Have = "yes" | "no" | "unknown";
+export type Have = "yes" | "no" | "unknown";
 
 export interface HatRow {
   id: number;
@@ -31,11 +33,16 @@ export interface HatRow {
   /// What it adds in each game that says so, the one shown first.
   adds: { game: SkylandersGame; bonuses: HatBonuses }[];
   worn: UsedSkylander[];
+  /// The game's own sentence on where it is found, for the games that have one.
+  where: Partial<Record<SkylandersGame, string>>;
 }
 
 /// The last hat each game has, by number. A later one has never been in it
 /// (core/hat_saves.rs, and core/hats.rs for the names).
 const LAST: Partial<Record<SkylandersGame, number>> = { spyro: 45, giants: 96, swapforce: 154, trapteam: 253 };
+
+/// Whether a hat of that number can be in the game.
+export const isHatOf = (game: SkylandersGame, hat: number) => hat <= (LAST[game] ?? Infinity);
 
 export interface HatsFound {
   hats: SkylanderHats;
@@ -72,7 +79,7 @@ export function hatRows(found: HatsFound, used: UsedSkylander[], game: Skylander
     const told = saves.flatMap(({ game: of, collected: says, whole }): HatRow["saves"] => {
       if (says?.has.includes(id)) return [{ game: of, has: true }];
       if (says?.lacks.includes(id)) return [{ game: of, has: false }];
-      return (says && whole) || id > (LAST[of] ?? Infinity) ? [] : [{ game: of, has: null }];
+      return (says && whole) || !isHatOf(of, id) ? [] : [{ game: of, has: null }];
     });
     const adds = read.get(id)?.read ?? [];
     return [
@@ -84,6 +91,7 @@ export function hatRows(found: HatsFound, used: UsedSkylander[], game: Skylander
         saves: told,
         adds: [...adds.filter((each) => each.game === only), ...adds.filter((each) => each.game !== only)],
         worn,
+        where: Object.fromEntries((read.get(id)?.where ?? []).map((says) => [says.game, says.text])),
       },
     ];
   });
@@ -138,15 +146,27 @@ export function hatArt({ picture, have }: Pick<HatRow, "picture" | "have">, clas
 
 const WEARERS = 3;
 
-/// With `pictured` false it is a line of a plain list, for as long as no hat
-/// has a picture.
-export function hatTile(row: HatRow, sort: HatSort, on: boolean, pictured: boolean, open: () => void): HTMLButtonElement {
-  const { id, name, have, adds, worn } = row;
+/// A hat, trinket or Legendary Treasure as its tile shows it.
+export interface Thing {
+  key: string;
+  name: string;
+  picture: string | null;
+  have: Have;
+  worn: UsedSkylander[];
+  /// What stands under its name, and what a screen reader says of it.
+  facts: string;
+  says: string;
+}
+
+/// With `pictured` false it is a line of a plain list, for as long as none of
+/// them has a picture.
+export function thingTile(thing: Thing, on: boolean, pictured: boolean, open: () => void): HTMLButtonElement {
+  const { key, name, have, worn, facts, says } = thing;
   const made = node("button", `fig${have === "no" ? " not" : ""}${pictured ? "" : " hat-line"}`);
   made.tabIndex = -1;
-  made.dataset.key = `hat-${id}`;
+  made.dataset.key = key;
   made.setAttribute("aria-pressed", String(on));
-  const art = pictured ? hatArt(row, "fig-art") : node("span", "hat-tick");
+  const art = pictured ? hatArt(thing, "fig-art") : node("span", "hat-tick");
   if (have === "yes") art.insertAdjacentHTML("beforeend", `<span class="fig-have">${icon("check")}</span>`);
   if (pictured && worn.length > 0) {
     const who = node("span", "hat-on");
@@ -154,18 +174,34 @@ export function hatTile(row: HatRow, sort: HatSort, on: boolean, pictured: boole
     if (worn.length > WEARERS) who.append(node("span", "hat-more", `+${worn.length - WEARERS}`));
     art.append(who);
   }
+  made.append(art, node("span", "fig-name", name), node("span", "fig-facts", facts));
+  const names = worn.map((figure) => figure.nickname ?? figure.name).join(", ");
+  const by = names && t("Worn by {names}", { names });
+  // The tick and the faces are only seen.
+  made.setAttribute("aria-label", [name, says, by].filter(Boolean).join(". "));
+  made.title = [name, by].filter(Boolean).join("\n");
+  made.onclick = open;
+  return made;
+}
+
+/// `place` is said in place of what it adds, where a search found it by that.
+export function hatTile(row: HatRow, sort: HatSort, on: boolean, pictured: boolean, place: string | null, open: () => void): HTMLButtonElement {
+  const { id, name, picture, have, adds, worn } = row;
   const bonuses = adds[0]?.bonuses;
   // By a stat, only that one counts, for a hat that has it.
   const stat = HAT_STATS.find(([each]) => each === sort)?.[0];
   const said = bonuses && bonusText(stat && bonuses[stat] > 0 ? { critical: 0, armor: 0, speed: 0, elemental: 0, health: 0, critical_damage: 0, [stat]: bonuses[stat] } : bonuses);
-  made.append(art, node("span", "fig-name", name), node("span", "fig-facts", [have === "no" && t("Missing ## a hat"), said].filter(Boolean).join(" · ")));
-  const wearers = worn.map((figure) => figure.nickname ?? figure.name).join(", ");
-  // The tick and the faces are only seen.
-  const more = [have === "yes" && t("Collected ## a hat"), wearers && t("Worn by {names}", { names: wearers })].filter(Boolean).join(". ");
-  made.setAttribute("aria-label", [name, more, bonuses && said, have === "no" && t("Missing ## a hat")].filter(Boolean).join(". "));
-  made.title = wearers ? `${name}\n${t("Worn by {names}", { names: wearers })}` : name;
-  made.onclick = open;
-  return made;
+  const missing = have === "no" && t("Missing ## a hat");
+  const facts = [missing, place ?? said].filter(Boolean).join(" · ");
+  const says = [have === "yes" && t("Collected ## a hat"), missing, place ?? said].filter(Boolean).join(". ");
+  return thingTile({ key: `hat-${id}`, name, picture, have, worn, facts, says }, on, pictured, open);
+}
+
+/// The Skylanders that wear it, each a way to its own page in the drawer.
+export function wearers(worn: UsedSkylander[], open: (figure: UsedSkylander) => void): HTMLElement {
+  const who = node("div", "hat-worn");
+  who.append(...worn.map((figure) => wearer(figure, () => open(figure))));
+  return who;
 }
 
 function wearer(figure: UsedSkylander, open: () => void): HTMLElement {
@@ -177,9 +213,10 @@ function wearer(figure: UsedSkylander, open: () => void): HTMLElement {
   return made;
 }
 
-/// All there is to say of one hat, whichever game is chosen. `facts` draws
-/// lines as for a figure.
-export function hatDetails(row: HatRow, facts: (rows: [string, string][]) => HTMLElement, open: (figure: UsedSkylander) => void): HTMLElement[] {
+/// All there is to say of one hat, whichever game is chosen. `games` are the
+/// ones to say where it is found in, in order. `facts` draws lines as for a
+/// figure.
+export function hatDetails(row: HatRow, games: SkylandersGame[], facts: (rows: [string, string][]) => HTMLElement, open: (figure: UsedSkylander) => void): HTMLElement[] {
   const { name, have, saves, adds, worn } = row;
   // It may have been collected in a game whose saves can't be read.
   const sure = saves.every(({ has }) => has !== null);
@@ -187,7 +224,8 @@ export function hatDetails(row: HatRow, facts: (rows: [string, string][]) => HTM
   const body = node("div", "fig-body");
   const state = node("p", `fig-about hat-state ${have}`, have === "yes" ? t("Collected ## a hat") : have === "unknown" ? t("Omoio can't tell if you have it") : sure ? t("Not collected yet") : t("Not in the saves Omoio can read"));
   if (have === "yes") state.insertAdjacentHTML("afterbegin", icon("check"));
-  body.append(node("h2", "", name), state);
+  const places = games.map((game) => ({ game, found: whereFound("hat", game, row.id, { where: row.where[game] }) }));
+  body.append(node("h2", "", name), state, ...whereParts(places));
 
   const same = adds.every(({ bonuses }) => HAT_STATS.every(([stat]) => bonuses[stat] === adds[0].bonuses[stat]));
   if (adds.length > 0) {
@@ -199,9 +237,7 @@ export function hatDetails(row: HatRow, facts: (rows: [string, string][]) => HTM
     else body.append(node("p", "fig-note", t("No bonus")));
   }
   if (worn.length > 0) {
-    const who = node("div", "hat-worn");
-    who.append(...worn.map((figure) => wearer(figure, () => open(figure))));
-    body.append(node("h3", "", t("Worn by ## the Skylanders that wear a hat")), who);
+    body.append(node("h3", "", t("Worn by ## the Skylanders that wear a hat")), wearers(worn, open));
   }
   if (saves.some(({ has }) => has !== null)) {
     const told = (has: boolean | null) => (has === null ? t("Omoio can't tell") : has ? t("Collected ## a hat") : t("Not collected yet"));
