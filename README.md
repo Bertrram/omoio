@@ -27,7 +27,7 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
 
 | ![The portal menu in SWAP Force, with Fire Kraken's top and Boom Jet's bottom on the portal](design/screenshots/readme/portal.webp) | ![The Skylanders page, with Horn Blast Whirlwind's level, gold and time played](design/screenshots/readme/figures.webp) |
 |---|---|
-| **A portal menu for Skylanders**<br>Pick any figure with your controller and it goes on the portal. You can mix swappers, too. | **How far each Skylander has come**<br>Level, gold, time played and upgrades, read from the file your game wrote. |
+| **A portal menu for Skylanders**<br>Pick any figure with your controller and it goes on the portal. You can mix swappers, too. | **How far each Skylander has come**<br>Level, gold, time played and upgrades, read from the file your game wrote. Since 0.6.2 you can change them, too. |
 
 | ![Horn Blast Whirlwind's upgrades, six of nine bought](design/screenshots/readme/upgrades.webp) | ![The One element game mode, which drew Magic](design/screenshots/readme/modes.webp) |
 |---|---|
@@ -37,7 +37,7 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
 |---|---|
 | **PS3 trophies**<br>The ones you have and the ones you don't. A hidden one stays secret until you press it. | **Big Picture**<br>Your library on a TV, with a controller. View and Menu together take you out of a game and back in. |
 
-<sub>Covers come from [RAWG](https://rawg.io). Pictures of figures, upgrades and trophies are read from your own copy of the game. Omoio doesn't come with them.</sub>
+<sub>Covers come from [RAWG](https://rawg.io). Pictures of figures, hats, trinkets, treasures, upgrades and trophies are read from your own copy of the game. Omoio doesn't come with them.</sub>
 
 <details>
 <summary>Everything else Omoio does</summary>
@@ -69,15 +69,26 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
   game.
 - Game modes for Skylanders games: Unboxing, Last one standing, Surprise, One
   element and Daily three. Omoio draws the Skylanders and you play the game with
-  them.
+  them. Since 0.6.2 you can have only Giants, swappers, Trap Masters,
+  SuperChargers or Senseis drawn in the first three.
 - A Skylanders page with every Skylander you've used: its level, gold, time
   played and upgrades, read from the file your game wrote.
+- Since 0.6.2, a saved Skylander's level, gold and upgrades can be changed there.
+  Omoio keeps a copy from before that you can go back to. Traps, vehicles,
+  Creation Crystals, Senseis and the new characters from SuperChargers can't be
+  changed.
 - Every hat with its picture on the same page: which you've collected, what each
   one adds and who wears it. Omoio takes the pictures from your copy of
-  Imaginators, SuperChargers or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's
-  Adventure on Wii when you open the page, and asks first if that needs a
+  Imaginators, SuperChargers, SWAP Force or Trap Team on Wii U, SWAP Force, Trap Team
+  or Giants on PS3, or Spyro's Adventure on Wii by itself, and asks first if that needs a
   temporary copy. Which you have it reads from your saves in Trap Team,
   in Giants on PS3 and in Spyro's Adventure on Wii.
+- Since 0.6.2, Trap Team's trinkets and the Legendary Treasures in Giants, SWAP
+  Force, Trap Team and SuperChargers are there too, and Omoio says where to find
+  the hats, trinkets and treasures: the level and the spot, or who sells them. In
+  SuperChargers most of them come by luck. It reads which trinkets and treasures
+  you have in Trap Team, and which treasures in Giants on PS3. It can't see the
+  treasures you've found in SWAP Force and SuperChargers.
 - The trophies of a PS3 game, the ones you have and the ones you don't, with a
   hidden one kept secret until you press it.
 - Play time for every game, and when you last played it. The library can be
@@ -91,6 +102,9 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
   they have it. 3DS games keep the language set in Azahar.
 - When a game ends unexpectedly, Logs in Settings says so, with what
   the emulator and Windows reported.
+- Since 0.6.2, a volume for each game on its page, a word when a copy of a game is
+  cut short, and Check the game's files, which reads them all once to find a
+  damaged file or a failing drive.
 - Community packs: RPCS3's patches for PS3 games and Cemu's graphic packs for
   Wii U games, downloaded with one press, and packs and mods of your own for Wii U
   games. Wii and GameCube games get the patches and cheat codes that come with
@@ -259,7 +273,7 @@ better than the others.
 
 | Game | Play this one | The others |
 |---|---|---|
-| Spyro's Adventure | **Wii.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. |
+| Spyro's Adventure | **Wii.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. One player's controller went quiet after the title screen. They found the setting that helps, and 0.6.2 uses it by itself. |
 | Giants | **PS3.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. Omoio turns on patches of its own against the causes we found: two on the European disc, and from 0.6.1 a third, for changing figures, and all three on the American disc too. We haven't tested the American one. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
 | SWAP Force | **Wii U.** Played with the portal menu, and as both host and friend, and in duels, on one PC. | PS3: played with the portal menu too. Wii: has the menu, not tested. |
 | Trap Team | **Wii U.** Played with the portal menu and its villains. Player 2 has to join with a button. [How](https://omoio.app/skylanders#trap-team). | PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: has the menu, not tested. |
@@ -308,6 +322,10 @@ Favourites tab, a whole swapper as one. It also renames a figure, makes another
 of the same Skylander, or starts it over as a new one. The old figure then goes to the Recycle Bin, and a copy stays in Backups, as it does for
 a figure you delete. L, or the left trigger on the pad, brings
 back the Skylander that was on the portal before this one.
+
+Since 0.6.2 you can change a saved Skylander's level, gold, path and upgrades: open
+it on the Skylanders page, or in Big Picture, and press Change level and
+upgrades. Close the game first. Omoio keeps the figure as it was under Earlier copies.
 
 In Spyro's Adventure on Wii, the menu works Dolphin's own Skylanders Manager out
 of sight: it puts figures on, takes them off and makes new ones. A figure made
@@ -373,8 +391,9 @@ it does in this game.
 <br>
 
 Omoio doesn't come with the figures' pictures. It reads them from your own copy
-of the game when you press Get pictures once on the game's page. For the game it
-takes the hats' pictures from, the Skylanders page does it by itself. In Spyro's
+of the game. Since 0.6.2 it does that by itself while it is open and no game is
+running, one game at a time, and Get pictures on the game's page does it at once.
+The pictures of hats, trinkets and Legendary Treasures come the same way. In Spyro's
 Adventure on Wii the magic items and adventure packs get pictures too, small
 sprites from the game. A Wii U game imported as an unpacked folder or a .wua
 file is read as it is. A Wii U or Wii disc image can't be read as it is, so
@@ -383,7 +402,7 @@ pictures from it and deletes it again: Cemu makes it for a Wii U game, and
 Dolphin's own DolphinTool for a Wii game. Omoio never decrypts a game itself.
 It says how much room the copy needs for the few minutes it takes. For a PS3 game it reads the game's folder, or for a disc image copies out the few files that hold the pictures. An encrypted PS3 disc image can't give them. A small
 separate program, [omoio-portraits](https://github.com/Bertrram/omoio-portraits), does the reading.
-Omoio downloads it only when you ask and checks it before it runs. The pictures
+Omoio downloads it when there are pictures to read, and checks it before it runs. The pictures
 stay on your computer.
 
 </details>
@@ -437,8 +456,8 @@ the pads in.
 To name one of your own tags or figures, select it and press F2, or Menu on the
 pad. Type the name, then Enter to save or Esc to leave.
 
-Get pictures on the game's page reads the figures' pictures from your own copy
-of Disney Infinity 1.0 or LEGO Dimensions, as it does for Skylanders. The menus
+Omoio reads the figures' pictures from your own copy of Disney Infinity 1.0 or
+LEGO Dimensions, as it does for Skylanders. The menus
 aren't on Wii U or Wii yet. They are new, so tell us how they go.
 
 </details>
@@ -874,10 +893,11 @@ is being worked on, and Mac comes after it. There is no date for either.
 <summary>Something broke. What should I send?</summary>
 <br>
 
-Open an issue that says which game it was and what happened. Logs in
-Settings keeps a log of every play session. Find the one from when it went wrong
-and press Save a report, which makes one file to send. Look it over for personal
-details first.
+Open an issue that says which game it was and what happened. Since 0.6.2,
+Something wrong? on the game's page puts a report about the game on your desktop.
+Nothing is sent, so attach it yourself. Logs in Settings keeps a log of every
+play session, and Save a report there makes the same kind of file for an earlier
+one. Look it over for personal details first.
 
 </details>
 

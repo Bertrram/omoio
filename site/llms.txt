@@ -2,7 +2,7 @@
 
 > Omoio is a free, open source app for 64-bit Windows: one library for the PS3, Wii U, Wii, GameCube and 3DS games you own. It installs RPCS3, Cemu, Dolphin and Azahar, sets up your controller and starts the game. It has a menu that puts Skylanders on the portal without a real one, and a friend can play along online, in beta.
 
-- Current version: 0.6.1, released 31 December 2026. The first version came out on 2 October 2026. What each one changed: https://github.com/Bertrram/omoio/releases
+- Current version: 0.6.2, released 1 January 2027. The first version came out on 2 October 2026. What each one changed: https://github.com/Bertrram/omoio/releases
 - Downloaded more than 20,000 times by 27 December 2026, updates included.
 - Made by one person and in early development. What isn't working is listed below and at https://omoio.app/skylanders#problems
 - Guides with pictures, for setting up, controllers, the portal menu, game modes and duels, 60 frames a second or more, playing with a friend, saves and mods: https://omoio.app/guides
@@ -25,11 +25,15 @@
 
 - A menu over the game that puts figures on from the controller, with a search, favourites and saved swaps. The emulators have a window of their own for figures.
 - Trap Team's villains are also on the Skylanders page in Omoio: which trap each is in, whether its quest is done, where to find the quest and, for most, who gives it.
-- Since 0.6.1 the Skylanders page also shows every hat with its picture, what it adds, who wears it and whether it has been collected. The pictures are read from the player's own copy of Imaginators, SuperChargers or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii, by itself when the page is opened, and Omoio asks first if that needs a temporary copy. What is collected is read from the saves of Trap Team and of Spyro's Adventure on Wii.
+- Since 0.6.1 the Skylanders page also shows every hat with its picture, what it adds, who wears it and whether it has been collected. The pictures are read from the player's own copy of Imaginators, SuperChargers, SWAP Force or Trap Team on Wii U, SWAP Force, Trap Team or Giants on PS3, or Spyro's Adventure on Wii, by itself, and Omoio asks first if that needs a large temporary copy. What is collected is read from the saves of Trap Team, of Spyro's Adventure on Wii and, since 0.6.2, of Giants on PS3.
+- Since 0.6.2 Omoio says where to find the hats, Trap Team's trinkets and the Legendary Treasures (in Giants, SWAP Force, Trap Team and SuperChargers): the level and the spot, or who sells them. In SuperChargers most come by luck. The places are based on darkSpyro, the Skylanders Wiki on Fandom and GamesRadar. Which trinkets and treasures the player has is read from the saves of Trap Team, and treasures from those of Giants on PS3 too.
+- Since 0.6.2 a saved Skylander's level, gold, path and upgrades can be changed on the Skylanders page or in Big Picture, with a copy kept from before that the player can go back to. Traps, vehicles, Creation Crystals, Senseis and the new characters from SuperChargers can't be changed. Omoio changes only its own figure files, never a real figure.
+- Figure files the player already has (.sky, .bin, .dump, .dmp) can be added. Omoio copies them. A file made from a real figure hasn't been tried yet.
 - Playing with a friend over the internet, in beta.
 - One controller layout for PS3, Wii U, Wii and 3DS games, for up to four players (one on 3DS), or keyboard and mouse. GameCube games use Dolphin's own layout.
 - A copy of a game's saves after it is played, on every console, with the newest ten kept, and the last one from each of the latest four days played.
-- Each Skylander's level, gold, time played and upgrades, and game modes for Skylanders games.
+- Each Skylander's level, gold, time played and upgrades, and game modes for Skylanders games. Since 0.6.2 Unboxing, Last one standing and Surprise can draw only Giants, swappers, Trap Masters, SuperChargers or Senseis.
+- Since 0.6.2: a volume for each game, a word when a copy of a game is cut short, and a check that reads all of a game's files once to find a damaged file or a failing drive.
 - Mods of your own for Wii U games, as Cemu graphic packs (.zip, .7z or a folder with a rules.txt): dropped onto Omoio or added under Community packs, and off until turned on. Textures of your own for Wii and GameCube games.
 - Up to 244 frames a second in Wii U games where a community pack has it, which all six Skylanders games do. On the maker's PC, SWAP Force, Trap Team, SuperChargers and Imaginators held 60 in 4K, and higher rates need a very fast PC and screen. In Imaginators three parts can't be finished above the original rate, and SWAP Force can have faults, most of all above 120.
 - 60 frames a second or more in the five Skylanders games on Wii. Spyro's Adventure held 60 on the maker's PC, 120 was too much for it, and the other four haven't been tried.
@@ -41,7 +45,7 @@
 
 "Played" means that version was played in Omoio, not that its whole story was finished. Ratings come from the emulators' own compatibility lists.
 
-- Spyro's Adventure: Wii. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested.
+- Spyro's Adventure: Wii. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. One player's controller went quiet after the title screen. They found the setting that helps, and 0.6.2 uses it by itself.
 - Giants: PS3. Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck. Omoio's own patches against the causes found are on for the European disc and, from 0.6.1, for the American one too, see below. Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now.
 - SWAP Force: Wii U. Played with the portal menu, and as both host and friend, and in duels, on one PC. PS3: played with the portal menu too. Wii: has the menu, not tested.
 - Trap Team: Wii U. Played with the portal menu and its villains. Player 2 joins with a button first, see below. PS3: has the menu, but the game runs poorly in RPCS3. Wii: has the menu, not tested.
@@ -72,6 +76,7 @@
 - Imaginators on Wii U was tried in duels and briefly in the story. Trap Team on PS3 and Wii U was tried briefly as two players. Not played with a friend yet: SuperChargers. In Trap Team and SWAP Force on Wii U the friend has to press the join button first.
 - In a Skylanders game, as two players, the friend can bring their own Skylanders or pick new ones, and what they earn goes home with them. To pick a new one, and for any of this on PS3 and Wii, both need 0.6.1 or newer. This was tried in SWAP Force, Imaginators and Trap Team on Wii U, Trap Team and Giants on PS3, and Spyro's Adventure on Wii. Duels are fights in Spyro's Adventure on Wii, Giants on PS3 and SWAP Force on Wii U, and races in Imaginators on Wii U. Trap Team and SuperChargers have none.
 - A PS3 game needs the ViGEmBus driver on the host's PC. Omoio gets it from its makers when the host presses the button.
+- Since 0.6.2 a friend on a slow line gets half as many pictures a second, so the picture should fall behind less. Not tried between two homes yet.
 - The two players see each other's internet address. Details: https://omoio.app/privacy#friend
 
 ## Emulators and files
@@ -83,8 +88,9 @@
 - 3DS: decrypted .3ds, .cci, .cxi and .cia, and .3dsx homebrew. Encrypted dumps are refused. New in 0.5.0: when it came out, only a small test program had been run in it, not a real game.
 - Controllers: Xbox and other XInput pads, PS5, PS4 and Switch Pro work in every emulator, without DS4Windows.
 - Disney Infinity 1.0, 2.0 and 3.0 have an Infinity Base menu and LEGO Dimensions a Toy Pad menu, on PS3 only.
-- Pictures of figures, upgrades and trophies are read from the user's own copy of the game. Omoio doesn't come with them.
+- Pictures of figures, hats, trinkets, treasures, upgrades and trophies are read from the user's own copy of the game. Omoio doesn't come with them.
 - Omoio doesn't include games, download them or help anyone find them.
+- To report a problem: since 0.6.2, Something wrong? on the game's page puts a report on the desktop. Nothing is sent by itself.
 
 ## Install
 
