@@ -13,6 +13,7 @@ $games = 'C:\Games'
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Omoio'
 # What players have, by the SHA-256 GitHub gives for each.
 $hashes = @{
+  '0.6.0' = 'ff1ed54295f3ec2cd47bc4e1032a861ecb3e18b0ebd65d9724bfa7955f0f3e66'
   '0.5.2' = '3614f26cfaecd9a71126e043f6b5582335ea75f12d404ce1abe1330a6d85c23d'
   '0.5.1' = '93bac56fa79e40363d385891c358a31eaeeb8aa60662b9fd6f0754ef2af3425e'
   '0.4.0' = '6835aac1b56b6fba51b54eb5024c4820662dbf015ad23d67b58fac00f02e0b8c'
