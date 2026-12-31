@@ -62,7 +62,8 @@ fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
 /// id is known only once Cemu has run it, and a game's first start is when it
 /// needs this.
 fn needs_pro_first(app: &AppHandle, game: &Game) -> bool {
-    crate::core::figures::game_from_title(&game.title) == Some(crate::core::figures::Game::TrapTeam)
+    use crate::core::figures::{game_from_title, Game::{Spyro, TrapTeam}};
+    matches!(game_from_title(&game.title), Some(Spyro | TrapTeam))
         || title_id_for(app, game).is_some_and(|id| controllers::PRO_FIRST.contains(&id.as_str()))
 }
 
@@ -576,8 +577,8 @@ fn gamepad_option() -> crate::core::game_settings::Setting {
         name: "GamePad".to_string(),
         label: "Who has the GamePad".to_string(),
         hint: "The other players have a Wii U Pro Controller. Left on default, player 1 has the GamePad, \
-               except in Skylanders Trap Team, where nobody does because its language screen doesn't \
-               answer the GamePad's buttons. Leave it so there: when the game shows Join Game, player 2 \
+               except in Skylanders Trap Team and Spyro's Adventure, where nobody does because they don't \
+               always answer the GamePad's buttons. Leave it so there: when the game shows Join Game, player 2 \
                presses B on an Xbox controller, Circle on a PlayStation one or E on the keyboard. \
                If another game doesn't answer a player, try another."
             .to_string(),

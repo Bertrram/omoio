@@ -89,7 +89,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 /// v2.6), so this Pro Controller takes its d-pad from the stick
 /// (`dpad_from_stick`). Omoio shows only the TV picture, so nothing of the
 /// GamePad's screen is lost.
-pub const PRO_FIRST: [&str; 2] = ["0005000010181f00", "000500001017c600"];
+///
+/// Spyro's Adventure, which only Japan got on the Wii U, went deaf to every
+/// pad and the keyboard after its title screen, and heard them once nobody
+/// had the GamePad (issue 51, a player's own try, 31 December 2026). It
+/// hasn't been run here, so whether its d-pad has a job of its own there
+/// isn't known.
+pub const PRO_FIRST: [&str; 3] = ["0005000010181f00", "000500001017c600", "0005000010142d00"];
 
 /// Games started with player 1's GamePad and no other controller, by their
 /// title ids. Cemu connects a controller for every file there is, with a pad
@@ -795,8 +801,8 @@ fn seat_in(dir: &Path, gamepad: Option<usize>, pro_first: bool, alone: bool) -> 
 /// channel free, in the order of its files (`InputManager::set_controller`,
 /// src/input/InputManager.cpp, v2.6-2), so player 2 is on channel 1 when
 /// player 1 is a Pro Controller and on channel 0 when they have the GamePad.
-/// Unless told otherwise Trap Team is the one game where it is 1. Player 2 is
-/// heard there all the same (tried 25 December 2026): their buttons were
+/// Unless told otherwise it is 1 only in the games of `PRO_FIRST`. In Trap
+/// Team player 2 is heard all the same (tried 25 December 2026): their buttons were
 /// reported dead because only the Wii U's A answers Join Game. With player 2
 /// on the GamePad the game doesn't hear them.
 pub fn seats_told(gamepad: Option<usize>, connected: usize) -> String {
