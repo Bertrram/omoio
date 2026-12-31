@@ -3309,7 +3309,7 @@ test("The hats wait for a game that runs, and go on after it", async () => {
 test("Where no hat picture can come from is said plainly", async () => {
   answer("may_read_by_itself", () => true);
   const none = await atHats([rocky()], {}, []);
-  check(readBox(none).textContent!.includes("Imaginators or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii") && !readBox(none).querySelector("button"), readBox(none).textContent!);
+  check(readBox(none).textContent!.includes("Imaginators, SuperChargers or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii") && !readBox(none).querySelector("button"), readBox(none).textContent!);
   const locked = await atHats([rocky()], { locked: "Skylanders Trap Team" }, []);
   check(readBox(locked).textContent!.includes("from Skylanders Trap Team") && readBox(locked).textContent!.includes("encrypted PS3 disc image") && !readBox(locked).textContent!.includes("your own copy"), readBox(locked).textContent!);
   const away = await atHats([rocky()], { read_from: [{ title_id: "HATS7", title: "Skylanders Trap Team", available: false } as SkylanderHats["read_from"][number]] }, []);

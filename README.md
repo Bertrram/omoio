@@ -74,7 +74,7 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
   played and upgrades, read from the file your game wrote.
 - Every hat with its picture on the same page: which you've collected, what each
   one adds and who wears it. Omoio takes the pictures from your copy of
-  Imaginators or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's
+  Imaginators, SuperChargers or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's
   Adventure on Wii when you open the page, and asks first if that needs a
   temporary copy. Which you have it reads from your saves in Trap Team, and in
   Spyro's Adventure on Wii.

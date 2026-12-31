@@ -1330,7 +1330,8 @@ PPU-abc:
             assert_eq!(patches.len(), 3, "{disc}");
             // Omoio 0.6.0 left a file with 1.0 of them, for one disc only.
             assert!(patches.iter().all(|patch| patch.applies), "{disc}");
-            assert!(patches[..2].iter().all(|patch| patch.version == "1.1"), "{disc}");
+            let older = patches.iter().filter(|patch| patch.name != "Read every new figure from the start");
+            assert!(older.map(|patch| patch.version.as_str()).eq(["1.1", "1.1"]), "{disc}");
         }
         // Its first line, by which Omoio knows that file as its own to replace.
         assert_eq!(text.lines().next(), Some("# Omoio's own patches for Skylanders Giants, BLES01689 01.00."));

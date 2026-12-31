@@ -139,7 +139,7 @@ export function noHatPictures(locked: string | null): HTMLElement {
   const box = node("div", "hats-read alone");
   box.append(
     node("h2", "", locked ? t("Couldn't take the hat pictures from {game}", { game: locked }) : t("No hat pictures yet")),
-    node("p", "", locked ? t("Pictures can't be read from an encrypted PS3 disc image. A decrypted image or the game's folder gives them.") : t("Omoio takes them from your own copy of Imaginators or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii."))
+    node("p", "", locked ? t("Pictures can't be read from an encrypted PS3 disc image. A decrypted image or the game's folder gives them.") : t("Omoio takes them from your own copy of Imaginators, SuperChargers or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii."))
   );
   return box;
 }

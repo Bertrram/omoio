@@ -25,11 +25,12 @@ const VERSION: u32 = 1;
 const PICTURES: &str = "hats";
 
 /// The games whose hats the reader knows (its README, "Hats").
-const KNOWN: [(Console, Game); 5] = [
+const KNOWN: [(Console, Game); 6] = [
     (Console::Wii, Game::Spyro),
     (Console::Ps3, Game::Giants),
     (Console::Ps3, Game::TrapTeam),
     (Console::WiiU, Game::TrapTeam),
+    (Console::WiiU, Game::SuperChargers),
     (Console::WiiU, Game::Imaginators),
 ];
 
