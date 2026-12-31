@@ -139,10 +139,6 @@ impl Sfo {
         self.text("APP_VER").or_else(|| self.text("VERSION"))
     }
 
-    pub fn firmware_required(&self) -> Option<&str> {
-        self.text("PS3_SYSTEM_VER")
-    }
-
     pub fn category(&self) -> Option<Category> {
         self.text("CATEGORY").map(Category::from_code)
     }

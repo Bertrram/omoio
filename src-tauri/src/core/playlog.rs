@@ -7,10 +7,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What RPCS3 writes in front of a warning. Taken from its own logs.cpp
-/// rather than guessed. Its fatals and errors are read in core/ending.rs.
-const WARNING: &str = "·W";
-
 /// How a session ended. Only `Crashed` claims a crash, and only on evidence:
 /// an exception exit code, the emulator's own crash mark, or Windows' report
 /// of the crash (`decide` in core/ending.rs). Closing a game is not a crash,
@@ -113,10 +109,6 @@ fn after_colon(line: &str) -> String {
     line.split_once(':')
         .map(|(_, rest)| rest.trim().to_string())
         .unwrap_or_else(|| line.trim().to_string())
-}
-
-pub fn count_warnings(log: &str) -> usize {
-    log.lines().filter(|line| line.starts_with(WARNING)).count()
 }
 
 /// The prompt someone pastes into an assistant when a game misbehaves.
@@ -251,11 +243,6 @@ Qt version: Compiled against Qt 6.11.2\n\
         let machine = read_machine("nothing useful here\nnor here\n");
         assert!(machine.rpcs3.is_none());
         assert!(machine.gpu.is_none());
-    }
-
-    #[test]
-    fn counts_warnings_without_counting_anything_else() {
-        assert_eq!(count_warnings("·W a\n·E b\n·W c\n·! d\n"), 2);
     }
 
     #[test]

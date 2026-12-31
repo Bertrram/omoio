@@ -71,23 +71,6 @@ pub fn disc_english_name(product_code: &str, title: &str) -> Option<&'static str
 /// read 4 November 2026).
 pub const PLACES: usize = 7;
 
-/// The pad a place is on, as the game numbers the pads: 1 the centre, 2
-/// the left and 3 the right. Places 0, 3 and 4 are on the left pad, 1 is on
-/// the centre one, and 2, 5 and 6 are on the right, as both emulators'
-/// windows lay them out and tell the game (Cemu's
-/// gui/EmulatedUSBDevices/EmulatedUSBDeviceFrame.cpp lines 151 to 161,
-/// v2.6-2; RPCS3's rpcs3qt/dimensions_dialog.cpp lines 551 to 553 and 585
-/// to 595, master b2e52d6; read 4 November 2026). 0 for a place the Toy Pad
-/// doesn't have.
-pub fn pad_of(place: usize) -> u8 {
-    match place {
-        1 => 1,
-        0 | 3 | 4 => 2,
-        2 | 5 | 6 => 3,
-        _ => 0,
-    }
-}
-
 /// A place's name, in the order the places sit on their pad, first the one
 /// the emulators' windows put in the top row. Empty for a place the Toy Pad
 /// doesn't have.
@@ -330,26 +313,12 @@ mod tests {
     }
 
     #[test]
-    fn each_place_is_on_its_pad() {
-        let pads: [u8; PLACES] = [2, 1, 3, 2, 2, 3, 3];
-        for (place, pad) in pads.into_iter().enumerate() {
-            assert_eq!(pad_of(place), pad, "{place}");
-        }
-        assert_eq!(pad_of(PLACES), 0);
-        assert_eq!(pad_of(usize::MAX), 0);
-        // Three places on each side pad and one on the centre.
-        for (pad, places) in [(1, 1), (2, 3), (3, 3)] {
-            assert_eq!((0..PLACES).filter(|&place| pad_of(place) == pad).count(), places, "{pad}");
-        }
-    }
-
-    #[test]
     fn each_place_has_a_name_of_its_own() {
         let names: Vec<&str> = (0..PLACES).map(place_name).collect();
         for (place, name) in names.iter().enumerate() {
             assert!(!name.is_empty(), "{place}");
             assert!(names[place + 1..].iter().all(|other| other != name), "{name}");
-            let pad = ["", "Centre pad", "Left pad", "Right pad"][usize::from(pad_of(place))];
+            let pad = ["Left pad", "Centre pad", "Right pad", "Left pad", "Left pad", "Right pad", "Right pad"][place];
             assert!(name.starts_with(pad), "{name}");
             assert!(!name.contains('!') && !name.contains('\u{2014}'), "{name}");
         }
