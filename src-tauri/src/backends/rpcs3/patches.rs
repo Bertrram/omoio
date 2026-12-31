@@ -1315,6 +1315,7 @@ PPU-abc:
         let changes = |name: &str| root["PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639"][name]["Patch"].as_vec().unwrap().len();
         assert_eq!(changes("Mark a load as running before it starts"), 10);
         assert_eq!(changes("Wake the SPUs again while waiting"), 1);
+        assert_eq!(changes("Read every new figure from the start"), 8);
     }
 
     #[test]
@@ -1326,9 +1327,10 @@ PPU-abc:
         assert_eq!(own_text("BLUS30968"), Some(text));
         for disc in [EUROPEAN, "BLUS30968"] {
             let patches = in_text(text, disc, "01.00", &[]);
-            assert_eq!(patches.len(), 2, "{disc}");
+            assert_eq!(patches.len(), 3, "{disc}");
             // Omoio 0.6.0 left a file with 1.0 of them, for one disc only.
-            assert!(patches.iter().all(|patch| patch.applies && patch.version == "1.1"), "{disc}");
+            assert!(patches.iter().all(|patch| patch.applies), "{disc}");
+            assert!(patches[..2].iter().all(|patch| patch.version == "1.1"), "{disc}");
         }
         // Its first line, by which Omoio knows that file as its own to replace.
         assert_eq!(text.lines().next(), Some("# Omoio's own patches for Skylanders Giants, BLES01689 01.00."));
@@ -1361,22 +1363,22 @@ PPU-abc:
             giants(version, &switched_on(config)).into_iter().filter(|patch| patch.enabled).map(|patch| patch.name).collect::<Vec<_>>()
         };
         let mut config = Hash::new();
-        let both = giants("01.00", &[]);
-        assert!(both.iter().all(|patch| patch.applies && !patch.enabled));
-        for patch in &both {
+        let all = giants("01.00", &[]);
+        assert!(all.iter().all(|patch| patch.applies && !patch.enabled));
+        for patch in &all {
             switch(&mut config, &entry_keys(patch, EUROPEAN, "01.00"), true);
         }
-        assert_eq!(on(&config, "01.00").len(), 2);
-        // An update is another program, so neither fits it nor shows as on.
+        assert_eq!(on(&config, "01.00").len(), 3);
+        // An update is another program, so none fits it or shows as on.
         assert!(on(&config, "01.01").is_empty());
         let updated = as_pack(giants("01.01", &switched_on(&config)).remove(0));
         assert!(!updated.applies && updated.on_because.is_none());
         assert_eq!(updated.needs.as_deref(), Some("Written for version 01.00."));
 
-        switch(&mut config, &entry_keys(&both[0], EUROPEAN, "01.00"), false);
-        assert_eq!(on(&config, "01.00"), [both[1].name.clone()]);
+        switch(&mut config, &entry_keys(&all[0], EUROPEAN, "01.00"), false);
+        assert_eq!(on(&config, "01.00"), [all[1].name.clone(), all[2].name.clone()]);
         let packs: Vec<_> = giants("01.00", &switched_on(&config)).into_iter().map(as_pack).collect();
-        assert!(packs.iter().all(|pack| pack.on_because.is_some() && pack.by == "by Omoio · v1.1"));
+        assert!(packs.iter().all(|pack| pack.on_because.is_some() && pack.by.starts_with("by Omoio · v1.")));
     }
 
     #[test]

@@ -11,7 +11,8 @@
     "When you play with a friend, the controller you press under Try both controllers is the one you play on. If a press doesn't reach the game, Omoio says why.",
     "Your friend is told which button gets them into the game, and can change between controller and keyboard while you play.",
     "When a friend's picture stops in the middle of a game, Omoio now tries to start it again.",
-    "The American disc of Giants on PS3 gets the same two patches as the European one. We haven't tested it on that disc.",
+    "Giants on PS3 could get stuck when you changed figures. Omoio turns on a new patch of its own against one cause. In our test, without a wait between figures, it got stuck in 10 of 34 changes without the patch, and in 0 of 82 with it. It can still get stuck in other ways.",
+    "The American disc of Giants on PS3 gets the same patches as the European one. We haven't tested them on that disc.",
     "\"No sound?\" on a game's page shows whether Windows has the sound turned down, and can turn the emulator up again.",
     "Omoio keeps older copies of your saves: the last one from each of the latest four days you played, besides the newest ten.",
     "Games on a drive that comes back no longer stay Offline."
