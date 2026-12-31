@@ -4093,6 +4093,14 @@ test("Big Picture changes a Skylander, and asks before another place takes the p
     keyed("change:save", page).click();
     await until(() => page.textContent!.includes("Bash is changed."), "word of the change");
     check(sent[0].wanted.level === 15 && nav("Undo") !== undefined, JSON.stringify(sent));
+    const said = "Bash has been played since the change, so it stays as it is. The one from before is among its earlier copies.";
+    answer("restore_figure", () => {
+      figure.gold = 4321;
+      throw said;
+    });
+    await press("Undo");
+    await until(() => page.querySelector(".bp-list-note")?.textContent === said, "why it wasn't undone");
+    check(page.querySelector(".bp-figure")!.textContent!.includes("4,321"), "the gold it has now");
     let back = "";
     answer("restore_figure", ({ copy, left }) => void (back = `${copy} ${left}`));
     await press("Undo");

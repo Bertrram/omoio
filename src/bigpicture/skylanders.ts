@@ -192,7 +192,10 @@ function skylanderScreen(kit: Kit, first: UsedSkylander, again: () => Promise<Us
       await restoreFigure(figure.file, copy, left);
       await changed(text);
     } catch (err) {
-      kit.say(typeof err === "string" ? err : t("Couldn't put that copy back."));
+      const why = typeof err === "string" ? err : t("Couldn't put that copy back.");
+      // It may have been played since, so it is shown as it is now.
+      if (left) await changed(why, told?.undo);
+      else kit.say(why);
     }
   };
 
