@@ -1620,6 +1620,10 @@ body.bp-on .scrim {
   margin-top: 4px;
   border-top: 1px solid var(--line);
 }
+/* Right under a row, whose own line is enough. */
+.sheet-foot.lined {
+  border-top: 0;
+}
 .sheet-foot .sheet-actions {
   margin-top: 0;
   margin-left: auto;

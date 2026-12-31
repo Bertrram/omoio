@@ -471,6 +471,7 @@ test("The picture and the frame rate have a row of their own, and say when there
   const sheet = document.querySelector(".scrim")!;
   check(sheet.textContent!.includes("no larger picture") && sheet.textContent!.includes("no higher frame rate"), sheet.textContent!);
   check(!sheet.textContent!.includes("Community packs") && !sheet.querySelector(".tabs, select"), "nothing else is on it");
+  check(buttonSaying("Close", sheet) && !sheet.textContent!.includes("Save"), "nothing to save");
 
   answer("get_settings", () => ({ game_language: "" }));
   answer("list_languages", () => []);

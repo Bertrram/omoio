@@ -547,8 +547,12 @@ export async function openGameSettings(
   const foot = document.createElement("div");
   foot.className = "sheet-foot";
   // They count and reset the settings that aren't on the sheet too.
-  if (only) actions.append(cancel, save);
-  else {
+  if (only) {
+    foot.classList.add("lined");
+    actions.append(cancel);
+    if (picture || smooth) actions.append(save);
+    else cancel.textContent = t("Close");
+  } else {
     foot.append(countLine);
     actions.append(reset, cancel, save);
   }
