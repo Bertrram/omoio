@@ -229,7 +229,8 @@ pub(super) fn go_first() {
 }
 
 /// Keeps Windows from slowing Omoio down behind the game, or with `false`
-/// leaves that to Windows again.
+/// leaves that to Windows again once nobody else wants it. A capture that is
+/// replaced may end after the next has begun.
 ///
 /// A program whose windows are all covered may be woken only every 16 ms on
 /// Windows 11, whatever it asked for, and be given the slow cores
@@ -237,9 +238,12 @@ pub(super) fn go_first() {
 /// Behind a game that is what Omoio is: a wait of 1 ms took 13 on one PC. A
 /// Windows that doesn't know one of the two turns the call down.
 fn stay_quick(on: bool) {
+    static WANTED: Mutex<u32> = Mutex::new(0);
+    let mut wanted = WANTED.lock().unwrap_or_else(PoisonError::into_inner);
+    *wanted = if on { *wanted + 1 } else { wanted.saturating_sub(1) };
     let state = PROCESS_POWER_THROTTLING_STATE {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-        ControlMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION } else { 0 },
+        ControlMask: if *wanted > 0 { PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION } else { 0 },
         StateMask: 0,
     };
     let _ = unsafe { SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, (&raw const state).cast(), size_of_val(&state) as u32) };
@@ -336,8 +340,8 @@ struct Work {
     last: Option<Last>,
     /// The time the last picture went out with. The next has a later one.
     sent_us: u64,
-    /// The waiting picture hasn't had to wait yet.
-    new: bool,
+    /// When the waiting picture came.
+    came: Instant,
     pace: Pace,
     whole_at: Option<Instant>,
     whole_wanted: bool,
@@ -351,12 +355,16 @@ struct Pace {
 }
 
 impl Pace {
-    /// From when on a picture may go. One that has only just come may go a
-    /// whole picture early, since a game's don't come quite evenly and waiting
-    /// makes them older. One that was too early waits for longer: the next is
-    /// then likely to come first and go in its place, with no wait at all.
-    fn from(&self, new: bool, each: Duration) -> Instant {
-        self.due.checked_sub(if new { each } else { each / 2 }).unwrap_or(self.due)
+    /// From when on a picture that came at `came` may go. It may go a whole
+    /// picture early, since a game's don't come quite evenly and waiting makes
+    /// them older. One that came too early even for that waits for longer: the
+    /// next is then likely to come first and go in its place, with no wait at
+    /// all. But one that was too early by a hair waits only for that, or of a
+    /// game that draws twice as many as are sent now this and now the next
+    /// would go, and the picture would stutter.
+    fn from(&self, came: Instant, each: Duration) -> Instant {
+        let early = self.due.checked_sub(each).unwrap_or(self.due);
+        if came + each / 8 >= early { early } else { early + each / 2 }
     }
 
     /// Counted on from when this one was due, so that one that is late doesn't
@@ -417,7 +425,7 @@ impl Work {
             waiting: None,
             last: None,
             sent_us: 0,
-            new: false,
+            came: now,
             pace: Pace { due: now },
             whole_at: None,
             whole_wanted: false,
@@ -445,7 +453,7 @@ impl Work {
         let mut wait = Duration::from_millis(20);
         if self.ready > 0 && self.waiting.is_some() {
             let each = each(shape(self.links.setting(), self.maker.card));
-            wait = wait.min(self.pace.from(false, each).saturating_duration_since(Instant::now()));
+            wait = wait.min(self.pace.from(self.came, each).saturating_duration_since(Instant::now()));
         }
         let wake = self.woken.recv_timeout(wait).ok();
         self.hear(wake)?;
@@ -468,7 +476,7 @@ impl Work {
         match wake {
             Some(Wake::Frame) => match self.grab.newest() {
                 Ok(Some(newest)) => {
-                    (self.waiting, self.new) = (Some(newest), true);
+                    (self.waiting, self.came) = (Some(newest), Instant::now());
                     if let Some(long) = self.fresh.came(Instant::now()) {
                         crate::omoio_log::line(&format!("a friend's picture: Windows gives new pictures again, after {} s without", long.as_secs()));
                     }
@@ -545,7 +553,7 @@ impl Work {
         }
         let setting = self.links.setting();
         let shape = shape(setting, self.maker.card);
-        if now < self.pace.from(std::mem::take(&mut self.new), each(shape)) {
+        if now < self.pace.from(self.came, each(shape)) {
             return Ok(());
         }
         let Some(encoder) = self.encoder.as_mut().filter(|encoder| encoder.shape() == shape) else {
@@ -1174,47 +1182,63 @@ mod tests {
         assert!(!has_hung(at(5_000), None, true, new) && has_hung(at(5_001), None, true, new), "a new one may take longer");
     }
 
-    /// Ten seconds of a game that draws `drawn` pictures a second, a third of
-    /// them up to 6 ms late and one a second very late, with `sent` going out
-    /// at most. Gives how many went a second, and how long they waited: the
-    /// mean and the most, in ms.
-    fn paced(drawn: u64, sent: u32) -> (f64, f64, f64) {
+    /// Ten seconds of a game that draws `drawn` pictures a second, with `sent`
+    /// going out at most. `late` says how many us late a picture is, by which
+    /// it is and by chance. Gives how many went a second, how long they waited,
+    /// the mean and the most in ms, and the share that was drawn more than a
+    /// quarter sooner or later after the one before than it should.
+    fn paced(drawn: u64, sent: u32, late: impl Fn(u64, u64) -> u64) -> (f64, f64, f64, f64) {
         let (began, each) = (Instant::now(), Duration::from_secs(1) / sent);
         let mut chance = 7u64;
-        let mut late = || {
-            chance = chance.wrapping_mul(1_664_525).wrapping_add(1_013_904_223) % (1 << 32);
-            (chance >> 16) % 6_000
-        };
         let mut comes: Vec<_> = (0..drawn * 10)
-            .map(|at| at * 1_000_000 / drawn + if at % drawn == 7 { 41_000 } else if at % 3 == 0 { late() } else { 0 })
+            .map(|at| {
+                chance = chance.wrapping_mul(1_664_525).wrapping_add(1_013_904_223) % (1 << 32);
+                at * 1_000_000 / drawn + late(at, chance >> 16)
+            })
             .collect();
         comes.sort();
         let mut comes = comes.into_iter().peekable();
-        let (mut pace, mut waiting, mut new, mut waited) = (Pace { due: began }, None, false, Vec::new());
+        let (mut pace, mut waiting, mut waited, mut went) = (Pace { due: began }, None, Vec::new(), Vec::new());
         for us in (0..10_000_000).step_by(100) {
             while let Some(came) = comes.next_if(|at| *at <= us) {
-                (waiting, new) = (Some(came), true);
+                waiting = Some(came);
             }
             let now = began + Duration::from_micros(us);
-            if waiting.is_some() && now >= pace.from(std::mem::take(&mut new), each) {
-                waited.push((us - waiting.take().unwrap()) as f64 / 1_000.0);
+            if let Some(came) = waiting.take_if(|came| now >= pace.from(began + Duration::from_micros(*came), each)) {
+                waited.push((us - came) as f64 / 1_000.0);
+                went.push(began + Duration::from_micros(came));
                 pace.went(now, each);
             }
         }
-        (waited.len() as f64 / 10.0, waited.iter().sum::<f64>() / waited.len() as f64, waited.iter().copied().fold(0.0, f64::max))
+        let uneven = went.windows(2).filter(|two| (two[1] - two[0]).abs_diff(each) > each / 4).count() as f64 / went.len() as f64;
+        (waited.len() as f64 / 10.0, waited.iter().sum::<f64>() / waited.len() as f64, waited.iter().copied().fold(0.0, f64::max), uneven)
     }
 
     #[test]
     fn a_picture_waits_only_where_the_game_draws_more_than_are_sent() {
+        // A third of them up to 6 ms late, and one a second very late.
+        let late = |drawn: u64| move |at: u64, chance: u64| if at % drawn == 7 { 41_000 } else if at % 3 == 0 { chance % 6_000 } else { 0 };
         for (drawn, sent) in [(60, 60), (50, 60), (30, 60), (30, 30)] {
-            let (went, mean, most) = paced(drawn, sent);
+            let (went, mean, most, _) = paced(drawn, sent, late(drawn));
             assert!(went > drawn as f64 * 0.95, "{went} of {drawn}");
             assert!(mean < 0.1 && most < 6.0, "{drawn} drawn and {sent} sent: they waited {mean} ms, {most} at most");
         }
         for (drawn, sent) in [(120, 60), (144, 60), (75, 60), (60, 30)] {
-            let (went, mean, _) = paced(drawn, sent);
+            let (went, mean, ..) = paced(drawn, sent, late(drawn));
             assert!((f64::from(sent) * 0.95..=f64::from(sent) * 1.01).contains(&went), "{went} of {sent}");
             assert!(mean < 4.0, "{drawn} drawn and {sent} sent: they waited {mean} ms");
+        }
+    }
+
+    #[test]
+    fn every_other_picture_goes_evenly() {
+        for (drawn, sent) in [(60, 30), (120, 60)] {
+            // It stands still at first, so the next is due from when one of its
+            // own came, and each that follows comes right about when it may go.
+            let late = |at: u64, chance: u64| if at < 10 { (10 - at) * 1_000_000 / drawn + 1_000 } else { chance % 2_000 };
+            let (went, mean, _, uneven) = paced(drawn, sent, late);
+            assert!(went > f64::from(sent) * 0.95 && mean < 1.0, "{drawn} drawn and {sent} sent: {went} went and waited {mean} ms");
+            assert!(uneven < 0.02, "{drawn} drawn and {sent} sent: {uneven} of them uneven");
         }
     }
 
