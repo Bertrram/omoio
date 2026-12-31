@@ -53,9 +53,9 @@
         "applicationCategory": "GameApplication",
         "applicationSubCategory": "Game library and emulator launcher",
         "operatingSystem": "Windows (64-bit)",
-        "softwareVersion": "0.6.1",
-        "dateModified": "2026-12-31",
-        "releaseNotes": "https://github.com/Bertrram/omoio/releases/tag/v0.6.1",
+        "softwareVersion": "0.6.2",
+        "dateModified": "2027-01-01",
+        "releaseNotes": "https://github.com/Bertrram/omoio/releases/tag/v0.6.2",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -74,7 +74,8 @@
           "Playing with a friend over the internet, in beta, for PS3, Wii U and Wii games",
           "One controller layout for PS3, Wii U, Wii and 3DS games, for up to four players (one on 3DS), or keyboard and mouse",
           "A copy of a game's saves after you play it",
-          "Each Skylander's level, gold, time played and upgrades",
+          "Each Skylander's level, gold, time played and upgrades, which you can change since 0.6.2",
+          "Where to find hats, trinkets and Legendary Treasures in the Skylanders games, since 0.6.2",
           "Game modes for Skylanders games: Unboxing, Last one standing, Surprise, One element and Daily three",
           "PS3 trophies, the ones you have and the ones you don't",
           "Play time for every game",
@@ -248,7 +249,7 @@
             "name": "Can I bring my saves and figures?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Bring over, under Emulators in Settings, copies your saves, trophies and figures from the RPCS3, Dolphin, Cemu or Azahar you had before, and adds your games from where they are. It only reads your old emulator. Figure files you already have (.sky, .bin, .dump and .dmp) go in with Add figures in Settings. You don't need any, since the menus make new ones."
+              "text": "Yes. Bring over, under Emulators in Settings, copies your saves, trophies and figures from the RPCS3, Dolphin, Cemu or Azahar you had before, and adds your games from where they are. It only reads your old emulator. Figure files you already have (.sky, .bin, .dump and .dmp) go in with Add figures in Settings, and since 0.6.2 by dropping them onto the Skylanders page. Omoio copies them and leaves your files as they are. You don't need any, since the menus make new ones."
             }
           },
           {
@@ -280,7 +281,7 @@
             "name": "Something broke. Where do I tell you?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Open an issue on GitHub, ask on Discord, or email hello@omoio.app, with the game, what happened and your Omoio version. Logs in Settings keeps a log of every play session, and Save a report there makes one file to send. Look it over for personal details before you share it."
+              "text": "Open an issue on GitHub, ask on Discord, or email hello@omoio.app, with the game, what happened and your Omoio version. Since 0.6.2, Something wrong? on the game's page puts a report about the game on your desktop, and nothing is sent. Logs in Settings keeps a log of every play session, and Save a report there makes one file to send. Look it over for personal details before you share it."
             }
           }
         ]
@@ -323,7 +324,7 @@
           Download for Windows
         </a>
         <!-- The newest version, written here at each release. site.js asks GitHub and brings it up to date in between. -->
-        <p id="download-meta" class="meta">Version 0.6.1 · 31 December 2026 · 64-bit Windows · <a href="https://github.com/Bertrram/omoio/releases/tag/v0.6.1">What's new</a></p>
+        <p id="download-meta" class="meta">Version 0.6.2 · 1 January 2027 · 64-bit Windows · <a href="https://github.com/Bertrram/omoio/releases/tag/v0.6.2">What's new</a></p>
         <p class="note" id="downloads">Downloaded more than 20,000 times by 27&nbsp;December&nbsp;2026, updates included.</p>
         <p class="note">The installer isn't signed yet, so Windows may warn you. Click More info, then Run anyway. If Edge holds the file back, <a href="#windows-warning">the steps are here</a>.</p>
         <p id="elsewhere" class="note" hidden>Omoio runs on Windows only, so download it on a Windows PC.</p>
@@ -429,13 +430,14 @@
           <p>On PS3 they get the same kind of menu: an Infinity Base and a Toy Pad, laid out as the real ones.</p>
         </div>
       </div>
-      <p class="caption">Omoio doesn't come with the pictures of the figures, upgrades and trophies. It reads them from your own copy of the game.</p>
+      <p class="caption">Omoio doesn't come with the pictures of the figures, hats, trinkets, treasures, upgrades and trophies. It reads them from your own copy of the game.</p>
     </section>
 
     <section class="wrap feature" id="your-skylanders" aria-labelledby="your-skylanders-title">
       <div class="feature-head">
         <h2 id="your-skylanders-title">See how far each Skylander has come</h2>
-        <p>Every Skylander you've used, with its level, gold, time played and upgrades, read from the file your game wrote.</p>
+        <p>Every Skylander you've used, with its level, gold, time played and upgrades, read from the file your game wrote. Since 0.6.2 you can change a saved Skylander's level, gold and upgrades. Omoio keeps a copy from before that you can go back to. Traps, vehicles, Creation Crystals, Senseis and the new characters from SuperChargers can't be changed.</p>
+        <p>The same page has the hats, and since 0.6.2 also Trap Team's trinkets and the Legendary Treasures. For most of them, Omoio says which level it is in and where, or who sells it. It also reads from your saves in Trap Team which ones you have.</p>
       </div>
       <figure>
         <div class="shot wide"><picture>
@@ -460,7 +462,7 @@
     <section class="wrap media flip" id="modes" aria-labelledby="modes-title">
       <div class="media-text">
         <h2 id="modes-title">Game modes for Skylanders</h2>
-        <p>Omoio draws the Skylanders and you play the game with them.</p>
+        <p>Omoio draws the Skylanders and you play the game with them. Since 0.6.2 you can have only Giants, swappers, Trap Masters, SuperChargers or Senseis drawn in the first three.</p>
         <dl class="modes">
           <div><dt>Unboxing</dt><dd>Start with three. Each chapter opens a pack to pick one more from.</dd></div>
           <div><dt>Last one standing</dt><dd>A drawn team plays the game. Whoever falls is out.</dd></div>
@@ -797,7 +799,7 @@
         </details>
         <details>
           <summary>Can I bring my saves and figures?</summary>
-          <p>Yes. Bring over, under Emulators in Settings, copies your saves, trophies and figures from the RPCS3, Dolphin, Cemu or Azahar you had before, and adds your games from where they are. It only reads your old emulator. Figure files you already have (.sky, .bin, .dump and .dmp) go in with Add figures in Settings. You don't need any, since the menus make new ones.</p>
+          <p>Yes. Bring over, under Emulators in Settings, copies your saves, trophies and figures from the RPCS3, Dolphin, Cemu or Azahar you had before, and adds your games from where they are. It only reads your old emulator. Figure files you already have (.sky, .bin, .dump and .dmp) go in with Add figures in Settings, and since 0.6.2 by dropping them onto the Skylanders page. Omoio copies them and leaves your files as they are. You don't need any, since the menus make new ones.</p>
         </details>
         <details id="update">
           <summary>Omoio doesn't update when I press Restart to update. What now?</summary>
@@ -815,7 +817,7 @@
         </details>
         <details>
           <summary>Something broke. Where do I tell you?</summary>
-          <p>Open an issue on <a href="https://github.com/Bertrram/omoio/issues">GitHub</a>, ask on <a href="https://discord.gg/ghnAm5CbdP">Discord</a>, or email <a href="mailto:hello@omoio.app">hello@omoio.app</a>, with the game, what happened and your Omoio version. Logs in Settings keeps a log of every play session, and Save a report there makes one file to send. Look it over for personal details before you share it.</p>
+          <p>Open an issue on <a href="https://github.com/Bertrram/omoio/issues">GitHub</a>, ask on <a href="https://discord.gg/ghnAm5CbdP">Discord</a>, or email <a href="mailto:hello@omoio.app">hello@omoio.app</a>, with the game, what happened and your Omoio version. Since 0.6.2, Something wrong? on the game's page puts a report about the game on your desktop, and nothing is sent. Logs in Settings keeps a log of every play session, and Save a report there makes one file to send. Look it over for personal details before you share it.</p>
         </details>
       </div>
     </section>

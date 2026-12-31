@@ -53,8 +53,8 @@
         "url": "https://omoio.app/",
         "applicationCategory": "GameApplication",
         "operatingSystem": "Windows (64-bit)",
-        "softwareVersion": "0.6.1",
-        "dateModified": "2026-12-31",
+        "softwareVersion": "0.6.2",
+        "dateModified": "2027-01-01",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -70,7 +70,7 @@
             "name": "RPCS3, Cemu and Dolphin can put figures on too. What does Omoio add?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Each of them has a window for it. Omoio puts it in a menu over the game that you use with your controller, with a search, favourites and saved swaps. It also adds playing with a friend, each Skylander's level and upgrades, game modes and copies of your saves. The games don't run faster, since the emulators still do the emulation."
+              "text": "Each of them has a window for it. Omoio puts it in a menu over the game that you use with your controller, with a search, favourites and saved swaps. It also adds playing with a friend, each Skylander's level and upgrades, where to find hats and trinkets, game modes and copies of your saves. The games don't run faster, since the emulators still do the emulation."
             }
           },
           {
@@ -86,7 +86,7 @@
             "name": "Can I use figure files I already have?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Add figures, in Settings, takes .sky, .bin, .dump and .dmp files."
+              "text": "Yes. Add figures, in Settings, takes .sky, .bin, .dump and .dmp files. Since 0.6.2 you can also drop them onto the Skylanders page. Omoio copies them and leaves your files as they are. We haven't tried a file made from a real figure yet."
             }
           },
           {
@@ -185,7 +185,7 @@
           Download for Windows
         </a>
         <!-- The newest version, written here at each release, and in the data above. site.js brings this line up to date in between. -->
-        <p id="download-meta" class="meta">Version 0.6.1 · 31 December 2026 · 64-bit Windows · <a href="https://github.com/Bertrram/omoio/releases/tag/v0.6.1">What's new</a></p>
+        <p id="download-meta" class="meta">Version 0.6.2 · 1 January 2027 · 64-bit Windows · <a href="https://github.com/Bertrram/omoio/releases/tag/v0.6.2">What's new</a></p>
         <p class="note">The installer isn't signed yet, so Windows may warn you. <a href="/#windows-warning">The steps are here</a>.</p>
         <p id="elsewhere" class="note" hidden>Omoio runs on Windows only, so download it on a Windows PC.</p>
       </div>
@@ -202,7 +202,7 @@
           <tr>
             <th scope="row">Spyro's Adventure</th>
             <td><strong>Wii</strong>Played with the portal menu, and as both host and friend, and in duels, in December 2026. Rated Perfect in Dolphin.</td>
-            <td>PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested.</td>
+            <td>PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. One player's controller went quiet after the title screen. They found the setting that helps, and 0.6.2 uses it by itself.</td>
           </tr>
           <tr>
             <th scope="row">Giants</th>
@@ -238,8 +238,10 @@
       <div class="media-text">
         <h2 id="portal-title">No portal needed</h2>
         <p>Press your controller's home button, or Insert or Tab on the keyboard, and the portal menu opens over the game. Pick a figure, trap, vehicle or crystal and it goes on. Each figure is kept as a file, so it keeps the level and gold it earns.</p>
-        <p>In SWAP Force you can mix tops and bottoms. In Trap Team you see which villains you've caught, and since 0.5.1 the ones from a game mode should count too. The Skylanders page says which trap each is in, whether its quest is done and where to find the quest. Since 0.6.1 it also shows every hat with its picture, taken from Imaginators, SuperChargers or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii, and which ones you've collected, read from your saves in Trap Team and in Spyro's Adventure on Wii. In Imaginators on Wii U you can make Senseis and Creation Crystals.</p>
-        <p class="media-note">The figures' and hats' pictures come from your own copy of the game. Omoio doesn't come with them.</p>
+        <p>In SWAP Force you can mix tops and bottoms. In Trap Team you see which villains you've caught, and since 0.5.1 the ones from a game mode should count too. The Skylanders page says which trap each is in, whether its quest is done and where to find the quest. Since 0.6.1 it also shows every hat with its picture, taken from your copy of the game, and which ones you've collected, read from your saves in Trap Team, in Spyro's Adventure on Wii and, since 0.6.2, in Giants on PS3. In Imaginators on Wii U you can make Senseis and Creation Crystals.</p>
+        <p>Since 0.6.2 Omoio also says where to find the hats, Trap Team's trinkets and the Legendary Treasures: the level and the spot, or who sells them. In SuperChargers most of them come by luck. It reads from your saves which trinkets and treasures you have in Trap Team, and which treasures in Giants on PS3.</p>
+        <p>Since 0.6.2 you can change a saved Skylander's level, gold and upgrades. Omoio keeps a copy from before that you can go back to. Traps, vehicles, Creation Crystals, Senseis and the new characters from SuperChargers can't be changed.</p>
+        <p class="media-note">The pictures of figures, hats, trinkets and treasures come from your own copy of the game. Omoio doesn't come with them.</p>
       </div>
       <div class="shot"><picture>
               <source media="(max-width: 760px)" type="image/avif" srcset="shots/special-editions-phone.avif" width="720" height="534">
@@ -338,7 +340,7 @@
       <div class="question-list">
         <details>
           <summary>RPCS3, Cemu and Dolphin can put figures on too. What does Omoio add?</summary>
-          <p>Each of them has a window for it. Omoio puts it in a menu over the game that you use with your controller, with a search, favourites and saved swaps. It also adds playing with a friend, each Skylander's level and upgrades, game modes and copies of your saves. The games don't run faster, since the emulators still do the emulation.</p>
+          <p>Each of them has a window for it. Omoio puts it in a menu over the game that you use with your controller, with a search, favourites and saved swaps. It also adds playing with a friend, each Skylander's level and upgrades, where to find hats and trinkets, game modes and copies of your saves. The games don't run faster, since the emulators still do the emulation.</p>
         </details>
         <details>
           <summary>Can I use my own portal?</summary>
@@ -346,7 +348,7 @@
         </details>
         <details>
           <summary>Can I use figure files I already have?</summary>
-          <p>Yes. Add figures, in Settings, takes .sky, .bin, .dump and .dmp files.</p>
+          <p>Yes. Add figures, in Settings, takes .sky, .bin, .dump and .dmp files. Since 0.6.2 you can also drop them onto the Skylanders page. Omoio copies them and leaves your files as they are. We haven't tried a file made from a real figure yet.</p>
         </details>
         <details>
           <summary>Do Senseis and Creation Crystals work?</summary>
