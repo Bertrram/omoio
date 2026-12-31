@@ -31,7 +31,10 @@ use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetCurrentThread, ProcessPowerThrottling, SetProcessInformation, SetThreadPriority, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+    PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE, THREAD_PRIORITY_HIGHEST,
+};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
@@ -188,6 +191,7 @@ pub fn picture_by(
         // Windows otherwise wakes a waiting thread only every 16 ms, which is
         // as long as a picture lasts.
         unsafe { timeBeginPeriod(1) };
+        stay_quick(true);
         // Windows captures no hidden window, and a friend can be let in from
         // Big Picture while the game is behind it.
         if away(window) {
@@ -212,6 +216,7 @@ pub fn picture_by(
                 }
             }
         }
+        stay_quick(false);
         unsafe { timeEndPeriod(1) };
     });
     started.recv().unwrap_or(Err(Trouble::NoCapture)).map(|()| running)
@@ -222,6 +227,23 @@ pub fn picture_by(
 /// milliseconds of each picture.
 pub(super) fn go_first() {
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
+}
+
+/// Keeps Windows from slowing Omoio down behind the game, or with `false`
+/// leaves that to Windows again.
+///
+/// A program whose windows are all covered may be woken only every 16 ms on
+/// Windows 11, whatever it asked for, and be given the slow cores
+/// (`SetProcessInformation` and "Quality of Service" on learn.microsoft.com).
+/// Behind a game that is what Omoio is: a wait of 1 ms took 13 on one PC. A
+/// Windows that doesn't know one of the two turns the call down.
+fn stay_quick(on: bool) {
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION } else { 0 },
+        StateMask: 0,
+    };
+    let _ = unsafe { SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, (&raw const state).cast(), size_of_val(&state) as u32) };
 }
 
 /// Whether `window` is one of process `pid`'s. A window that has closed is
@@ -715,6 +737,14 @@ const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 /// One is being drawn, one waits, one was sent last, and one is to spare.
 const POOL: i32 = 4;
 
+/// How far ahead of a game's the graphics card's work for a picture goes: the
+/// first of the levels that go before others and still let them by, which
+/// `IDXGIDevice::SetGPUThreadPriority` calls soft realtime, with bit 30 for one
+/// of those. 7, the most without that bit, changed nothing that could be
+/// measured. Each picture is one shrink and one copy, so the game hardly
+/// waits.
+const AHEAD: i32 = 1 << 30 | 16;
+
 type Made<T> = windows::core::Result<T>;
 
 /// Writes down which step of a capture Windows turned down, and with what.
@@ -771,9 +801,12 @@ impl Grab {
         // Capture draws into its pictures from a thread of its own.
         let threads: ID3D11Multithread = device.cast().map_err(failed("sharing the graphics card between threads"))?;
         let _ = unsafe { threads.SetMultithreadProtected(true) };
-        let for_capture: IDirect3DDevice = device
-            .cast::<IDXGIDevice>()
-            .and_then(|card| unsafe { CreateDirect3D11DeviceFromDXGIDevice(&card) }?.cast())
+        let card: IDXGIDevice = device.cast().map_err(failed("lending the graphics card"))?;
+        // Without it a picture waits for whatever the game has queued. It is
+        // sent all the same where this isn't allowed, only later.
+        let _ = unsafe { card.SetGPUThreadPriority(AHEAD) }.map_err(failed("going ahead of the game on the graphics card"));
+        let for_capture: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&card) }
+            .and_then(|made| made.cast())
             .map_err(failed("lending the graphics card"))?;
 
         let item = capturable(window).map_err(failed("asking for the game's window"))?;
