@@ -513,6 +513,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
         ? t("Reading every file. A large game can take a while.")
         : how || t("Reads all of them once, to find a damaged file or a failing drive");
       if (says.textContent !== words) says.textContent = words;
+      says.classList.toggle("told", !!how);
       files.querySelector(".d-row-bar")!.classList.toggle("gone", !running);
       files.querySelector<HTMLElement>(".d-row-fill")!.style.width = `${percent}%`;
       value.classList.toggle("ask", !running);

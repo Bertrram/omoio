@@ -1857,7 +1857,8 @@ body.bp-on .scrim {
   flex: none;
   color: var(--warn);
 }
-/* Said once: a press on Play says the same, with a way to start anyway. */
+/* One thing at a time: a question Play waits on, which is most often this same
+   one with a way to start anyway, stands alone. */
 .start-says:has([data-start-waits]) .files-missing {
   display: none;
 }
@@ -2824,6 +2825,10 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
 .d-row-h {
   color: var(--mute);
   font-size: var(--fs-small);
+}
+/* What came of something the row did, unlike what it is for. */
+.d-row-h.told {
+  color: var(--ink);
 }
 .d-row-v {
   display: flex;
