@@ -2,14 +2,20 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   collectedHats,
   skylanderHats,
+  addFigures,
+  figureChange,
+  restoreFigure,
+  showsSkylanders,
   skylandersCollection,
   usedSkylanders,
   villains as listVillains,
   type CollectedFigure,
   type CollectedHats,
+  type FigureChange,
   type FigureClass,
   type FigureElement,
   type FigureKind,
+  type FigureRefused,
   type SkylanderHats,
   type SkylandersCollection,
   type SkylandersGame,
@@ -17,12 +23,15 @@ import {
   type Villain,
 } from "../api";
 import { HAT_ICON, HAT_SORTS, hatDetails, hatRows, hatsNote, hatTile, sortHats, type HatRow, type HatsFound, type HatSort } from "../components/hats";
+import { pickFigureFiles, tellAdded } from "../components/addedFigures";
+import { openCopies } from "../components/earlierCopies";
+import { asItWasText, changedText, changeLabel, changeOver } from "../components/figureEditor";
 import { onceRead } from "../components/figureRead";
 import { hatsRead, noHatPictures, readHatsByItself } from "../components/hatsRead";
 import { icon } from "../components/icons";
 import { keepFocus, place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
 import { upgradePath } from "../components/upgradePath";
-import { openUpgrades } from "../components/upgrades";
+import { isCovered, openUpgrades } from "../components/upgrades";
 import { image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "../menu/elements";
 import { KIND_MARKS } from "../menu/kinds";
@@ -93,6 +102,25 @@ let open: string | null = null;
 let file: string | null = null;
 /// The hat a figure in the drawer was opened from, by its tile.
 let fromHat: string | null = null;
+
+/// What was done to the figure in the drawer, said there until another is
+/// shown. `undo` is the copy it was before.
+let told: { file: string; text: string; undo?: string } | null = null;
+
+/// Whether the figure in the drawer can be changed now: `is` is null for one
+/// that can't be at all, and `blocked` says why not yet. Asked as it is shown.
+let change: { file: string; is: Pick<FigureChange, "blocked"> | null } | null = null;
+let asking = "";
+
+async function askChange(file: string, entry: Entry): Promise<void> {
+  if (asking === file) return;
+  asking = file;
+  const is = await figureChange(file).catch((err: Partial<FigureRefused>) => ({ blocked: err?.said ?? t("Couldn't look at that figure. Close it and try again.") }));
+  if (asking !== file) return;
+  asking = "";
+  change = { file, is };
+  if (open === entry.key) fillDrawer(entry);
+}
 
 /// Its element's symbol, the game's own once Omoio has read it.
 function symbol(element: string): HTMLElement {
@@ -334,6 +362,9 @@ function details(entry: Entry): HTMLElement[] {
   const { saved, games, nintendo_only: nintendo } = figure!;
   const chosen = shownFile(entry);
   const used = entry.used.find(({ name }) => name === chosen?.name);
+  const said = told && told.file === chosen?.file ? toldLine(entry, told) : null;
+  const canChange = used && change?.file === used.file ? change.is : null;
+  if (used && change?.file !== used.file) void askChange(used.file, entry);
   if (used) {
     const stats = node("div", "fig-stats");
     for (const [label, value] of [
@@ -347,7 +378,11 @@ function details(entry: Entry): HTMLElement[] {
       stats.append(stat);
     }
     if (stats.childElementCount > 0) body.append(stats);
-    body.append(node("p", "fig-note", skylanderNote(used) ?? t("Read from its saved figure. Omoio never changes it.")));
+    const note = node("p", "fig-note", canChange?.blocked ?? skylanderNote(used) ?? t("Read from its saved figure."));
+    note.setAttribute("role", "status");
+    if (said) body.append(said);
+    if (!said || canChange?.blocked) body.append(note);
+    if (canChange) body.append(changeButton(entry, used, canChange.blocked, note));
     const path = upgradePath(used);
     if (path) {
       const see = node("button", "small-btn wide", t("Show upgrades"));
@@ -360,10 +395,14 @@ function details(entry: Entry): HTMLElement[] {
     const day = lastUsed(used);
     if (day) rest.push([t("Last on a portal"), capital(day)]);
     if (rest.length > 0) body.append(facts(rest));
+  } else if (said) {
+    body.append(said);
   } else if (saved.length === 0) {
     body.append(node("p", "fig-note", t("Not saved yet. Pick it in the portal menu while a game that takes it is running, and it is saved here.")));
   } else if (figure!.kind === "character") {
-    body.append(node("p", "fig-note", t("Its level and time played show here once a game has saved to it.")));
+    // Those of the two latest games can't be changed.
+    const later = ["supercharger", "sensei", "villain_sensei"].includes(figure!.class ?? "");
+    body.append(node("p", "fig-note", later ? t("Its level and time played show here once a game has saved to it.") : t("Its level and time played show here once a game has saved to it, and it can be changed then.")));
   }
 
   if (other) {
@@ -381,11 +420,17 @@ function details(entry: Entry): HTMLElement[] {
       if (saved.length > 1) row.setAttribute("aria-pressed", String(one === chosen));
       row.onclick = () => {
         file = one.name;
+        told = null;
         fillDrawer(entry);
       };
       files.append(row);
     }
     body.append(node("h3", "", saved.length === 1 ? t("Saved figure") : t("Saved figures")), files);
+    if (chosen) {
+      const copies = node("button", "small-btn wide", t("Earlier copies"));
+      copies.onclick = () => void openCopies(chosen.name, chosen.file, () => putBack(entry, chosen.file));
+      body.append(copies);
+    }
   }
   const works = node("div", "fig-games");
   for (const each of games) {
@@ -399,6 +444,107 @@ function details(entry: Entry): HTMLElement[] {
   }
   body.append(node("h3", "", nintendo ? t("Works in, but not on the PS3") : t("Works in")), works);
   return [top, body];
+}
+
+/// Found again by this after the drawer is drawn anew.
+const CHANGE = "change-figure";
+const toChange = () => drawer.querySelector<HTMLElement>(`.${CHANGE}`)?.focus({ preventScroll: true });
+
+/// A button that can't be used now still says why when it is pressed.
+function changeButton(entry: Entry, used: UsedSkylander, blocked: string | null, note: HTMLElement): HTMLElement {
+  const made = node("button", `small-btn wide ${CHANGE}`, changeLabel(used));
+  if (blocked) {
+    made.setAttribute("aria-disabled", "true");
+    made.onclick = () => {
+      note.textContent = "";
+      requestAnimationFrame(() => (note.textContent = blocked));
+    };
+    return made;
+  }
+  made.onclick = async () => {
+    const opened = await changeOver(root, used, {
+      closed: toChange,
+      async saved(copy) {
+        if (!copy) return;
+        told = { file: used.file, text: changedText(used.name), undo: copy };
+        await readAgain();
+      },
+      putBack: () => void putBack(entry, used.file),
+      openCopies: () => void openCopies(used.name, used.file, () => putBack(entry, used.file)),
+    });
+    // It went on a portal, or a game started, since the drawer was drawn.
+    if (!opened) void askChange(used.file, entry);
+  };
+  return made;
+}
+
+/// A figure is as an earlier copy had it.
+async function putBack(entry: Entry, of: string): Promise<void> {
+  told = { file: of, text: asItWasText(shownFile(entry)?.name ?? entry.name) };
+  await readAgain();
+}
+
+async function readAgain(): Promise<void> {
+  await arrived();
+  toChange();
+}
+
+function toldLine(entry: Entry, { file: of, text, undo }: NonNullable<typeof told>): HTMLElement {
+  const line = node("div", "notice plain fig-told");
+  const words = node("span", "", text);
+  words.setAttribute("role", "status");
+  line.append(words);
+  if (!undo) return line;
+  const back = node("button", "small-btn", t("Undo"));
+  back.onclick = async () => {
+    back.disabled = true;
+    try {
+      await restoreFigure(of, undo);
+      await putBack(entry, of);
+    } catch (err) {
+      words.textContent = typeof err === "string" ? err : t("Couldn't put that copy back.");
+      back.disabled = false;
+    }
+  };
+  line.append(back);
+  return line;
+}
+
+/// Copies figure files into Omoio and tells how it went: in its drawer for one
+/// Skylander, and in a sheet for more, or when one wasn't taken.
+export async function bringFigures(paths: string[]): Promise<void> {
+  let answers;
+  try {
+    answers = await addFigures(paths);
+  } catch (err) {
+    return tellAdded(typeof err === "string" ? err : t("Couldn't add those files."), paths, arrived);
+  }
+  const [one] = answers;
+  store.setShowsSkylanders(await showsSkylanders().catch(() => store.get().showsSkylanders));
+  const alone = answers.length === 1 && one.is === "added" && one.path !== null;
+  if (alone && store.get().showsSkylanders && !isCovered(root)) {
+    store.setView("skylanders");
+    await arrived();
+    const entry = entries.find(({ figure }) => figure?.saved.some(({ name }) => name === one.name));
+    if (entry) {
+      show(entry, one.name);
+      told = { file: one.path!, text: t("{name} is added. Your own file stays where it was.", { name: one.name }) };
+      fillDrawer(entry);
+      drawer.querySelector<HTMLElement>(".d-close")!.focus();
+      return;
+    }
+  }
+  if (store.get().view === "skylanders") void arrived();
+  return tellAdded(answers, paths, arrived);
+}
+
+function addButton(className: string): HTMLButtonElement {
+  const made = node("button", className, t("Add figures"));
+  made.onclick = async () => {
+    const paths = await pickFigureFiles();
+    if (paths.length > 0) await bringFigures(paths);
+  };
+  return made;
 }
 
 function fillDrawer(shown: Entry | HatRow): void {
@@ -437,7 +583,10 @@ function bringUp(tile: HTMLElement, times = 4): void {
 /// `of` is which of its files, or else the most played.
 function show(shown: Entry | HatRow | null, of: string | null = null): void {
   const key = shown && ("key" in shown ? shown.key : hatKey(shown));
-  if (of !== null || key !== open) file = of;
+  if (of !== null || key !== open) {
+    file = of;
+    told = null;
+  }
   const was = open;
   // Out of a hat, a figure keeps the hat's tile as its place in the list.
   const hat = was?.startsWith("hat-") ? was : fromHat;
@@ -607,6 +756,8 @@ function drawStage(top: boolean): void {
     );
   }
 
+  head.append(addButton("small-btn"));
+
   const grid = node("div", "figs");
   grid.append(...shown.map(tile));
   const stopInGrid = roving(grid);
@@ -620,8 +771,11 @@ function drawStage(top: boolean): void {
   if (shown.length > 0) parts.push(grid);
   else if (words) parts.push(emptyState(t("No Skylanders match \"{query}\"", { query }), section === "every" ? t("Try a different name.") : t("This looks only under {title}. Every element looks through them all.", { title })));
   else if (unread) parts.push(emptyState(t("Couldn't read your figures"), t("Go to another page and back to try again.")));
-  else if (saved === 0 && kept !== "not")
-    parts.push(emptyState(t("No figures saved yet"), t("Open the portal menu in a Skylanders game and pick a character. It is saved here.")));
+  else if (saved === 0 && kept !== "not") {
+    const none = emptyState(t("No figures saved yet"), t("Open the portal menu in a Skylanders game and pick a character. Or add figure files you have."));
+    none.append(addButton("btn"));
+    parts.push(none);
+  }
   else parts.push(emptyState(t("Every one is saved"), t("There is nothing here you don't have.")));
   keepFocus(stage, () => stage.replaceChildren(...parts));
   stage.scrollTop = top ? 0 : at;
@@ -680,6 +834,9 @@ async function arrived(): Promise<void> {
   unread = found === null;
   collection = found ?? { games: [], used: [], figures: [], pictures: {} };
   entries = readEntries(collection, used, villains);
+  // A game may have started or ended.
+  change = null;
+  asking = "";
   drawGames();
   drawRail();
   drawStage(false);

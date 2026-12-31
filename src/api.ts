@@ -1890,10 +1890,11 @@ export async function addFigures(paths: string[], beside = false): Promise<Added
   return answers.map((one) => (one.is === "left" ? { ...one, said: said(one.said) } : one));
 }
 
-/// The figure files among what was dropped on the window, those in a dropped
-/// folder too.
-export function droppedFigures(paths: string[]): Promise<string[]> {
-  return invoke("dropped_figures", { paths });
+/// The figure files among what was dropped on the window. `meant` is for a drop
+/// where the figures are: any small file counts there, and a folder is looked
+/// through.
+export function droppedFigures(paths: string[], meant: boolean): Promise<string[]> {
+  return invoke("dropped_figures", { paths, meant });
 }
 
 /// What can be changed on a saved figure.
@@ -2485,7 +2486,7 @@ export interface CollectedFigure extends Offer {
   picture: string | null;
   /// Its saved files by name, the last written first, each with when that
   /// was, in seconds since the epoch.
-  saved: { name: string; at: number }[];
+  saved: { name: string; file: string; at: number }[];
 }
 
 export interface SkylandersCollection {

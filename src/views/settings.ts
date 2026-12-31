@@ -33,6 +33,7 @@ import {
   setUsername,
   showsSkylanders,
 } from "../api";
+import { pickFigureFiles, tellAdded } from "../components/addedFigures";
 import { menuButtonName, pickMenuButton } from "../components/menuButton";
 import { updateControls } from "../components/omoioUpdate";
 import { openReleases, openWhatsNew } from "../components/whatsNew";
@@ -257,19 +258,13 @@ async function toysPage(): Promise<HTMLElement[]> {
   toys.right.append(
     count,
     button(t("Add figures"), async () => {
-      const picked = await open({
-        multiple: true,
-        directory: false,
-        title: t("Choose your figure files"),
-        filters: [{ name: t("Figure files"), extensions: ["sky", "bin", "dump", "dmp"] }],
-      });
-      const paths = Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
+      const paths = await pickFigureFiles();
       if (paths.length === 0) return;
+      const recount = async () => void (count.textContent = counted((await figures()).length));
       try {
-        const added = await addFigures(paths);
-        count.textContent = counted((await figures()).length);
-        const left = added.find((one) => one.is === "left");
-        toys.say(left ? `${left.file}: ${left.said}` : added.some((one) => one.is === "there") ? t("Some were already there.") : "");
+        const answers = await addFigures(paths);
+        await recount();
+        await tellAdded(answers, paths, recount);
       } catch (err) {
         toys.say(typeof err === "string" ? err : t("Couldn't add those files."));
       }

@@ -9,6 +9,7 @@ import {
 import { nearest } from "../bigpicture/focus";
 import { image, node } from "../menu/dom";
 import { playTimeText } from "../playTime";
+import type { Side } from "../figureDraft";
 import { skylanderElement, skylanderPicture } from "../skylanders";
 import { copyOffered, figureRead, followRead, gigabytes, readFigures, stopFigures } from "./figureRead";
 import { icon } from "./icons";
@@ -20,10 +21,15 @@ import { locale, said, t } from "../language";
 /// texts, prices and icons come from the player's own copy of a game. While
 /// Omoio has none, they are numbered.
 
-type Side = "left" | "right";
-
 /// What is told of an upgrade once it is landed on.
 const about = new WeakMap<HTMLElement, SkylanderUpgrade>();
+/// The same for anything else on the page.
+const notes = new WeakMap<HTMLElement, { name: string; text: string }>();
+
+/// Has the foot of the page tell of `el` once it is landed on.
+export function tells(el: HTMLElement, name: string, text: string): void {
+  notes.set(el, { name, text });
+}
 
 /// The one the page opens on.
 const FIRST = ".every .up-one";
@@ -100,33 +106,54 @@ function card(one: SkylanderUpgrade, nav: boolean): HTMLButtonElement {
   } else {
     spot.append(number());
   }
-  const mark = node("span", "up-mark");
-  mark.innerHTML = icon(one.bought ? "check" : "lock");
-  spot.append(mark);
+  spot.append(node("span", "up-mark"));
   const name = one.kind === "wow_pow" ? powOwnName(one.name) : one.name;
-  const state = one.bought ? t("Bought") : one.price === null ? t("Not bought") : gold(one.price);
-  made.append(spot, node("b", "", name), node("small", "", state));
+  made.append(spot, node("b", "", name), node("small", ""));
   about.set(made, one);
+  paintCard(made);
   return made;
 }
 
-/// Tells of the upgrade `el` is, at the foot of the page. Big Picture calls
+/// `was` is whether the figure has it, while it is being changed.
+function paintCard(made: HTMLElement, was?: boolean): void {
+  const one = about.get(made)!;
+  const changed = was !== undefined && was !== one.bought;
+  made.classList.toggle("on", one.bought);
+  made.classList.toggle("changed", changed);
+  // A lock says it can't be had.
+  made.querySelector(".up-mark")!.innerHTML = icon(one.bought ? "check" : was === undefined || one.kind === "wow_pow" ? "lock" : "plus");
+  const bought = one.bought ? t("Bought") : one.price === null ? t("Not bought") : gold(one.price);
+  made.querySelector("small")!.textContent = !changed ? bought : one.bought ? t("Added ## an upgrade, not saved yet") : t("Taken away ## an upgrade, not saved yet");
+  if (was === undefined || one.kind === "wow_pow") return;
+  made.setAttribute("aria-pressed", String(one.bought));
+  made.setAttribute("aria-label", one.bought ? t("{upgrade}, bought", { upgrade: one.name }) : t("{upgrade}, not bought", { upgrade: one.name }));
+  made.dataset.hint = one.bought ? t("Take away") : t("Add");
+}
+
+/// Tells of what `el` is, at the foot of the page. Big Picture calls
 /// it as its highlight lands, since a pad moves that without the page's own
 /// focus.
 export function upgradeLanded(el: HTMLElement): void {
-  const one = about.get(el);
+  const [one, note] = [about.get(el), notes.get(el)];
   const page = el.closest(".up");
-  if (!one || !page) return;
+  if (!page || !(one || note)) return;
   page.querySelector(".up-one.shown")?.classList.remove("shown");
+  const told = page.querySelector(".up-told")!;
+  if (!one) {
+    const head = node("p", "up-say-h");
+    head.append(node("b", "", note!.name));
+    return told.replaceChildren(head, ...(note!.text ? [node("p", "", note!.text)] : []));
+  }
   el.classList.add("shown");
   const kind = one.kind === "basic" ? t("Basic upgrade") : el.closest(".up-group")!.querySelector("h2")!.textContent!;
   const head = node("p", "up-say-h");
   head.append(node("b", "", one.name));
   if (kind !== one.name) head.append(node("span", "", kind));
-  head.append(node("span", one.bought ? "on" : "", one.bought ? t("Bought") : one.price === null ? t("Not bought") : t("Not bought, {gold}", { gold: gold(one.price) })));
+  const bought = one.bought ? t("Bought") : one.price === null ? t("Not bought") : t("Not bought, {gold}", { gold: gold(one.price) });
+  head.append(node("span", one.bought ? "on" : "", el.classList.contains("changed") ? el.querySelector("small")!.textContent! : bought));
   const text = node("p", "");
   text.append(...worded(one.description));
-  page.querySelector(".up-say")!.replaceChildren(head, ...(one.description ? [text] : []));
+  told.replaceChildren(head, ...(one.description ? [text] : []));
 }
 
 /// Offers to get a game's pictures, for what `why` says, and calls `again`
@@ -190,10 +217,22 @@ function offer(from: NonNullable<SkylanderUpgrades["read_from"]>, again: () => v
   return picturesOffer(from, why, again, nav);
 }
 
+/// How the page differs while the figure is being changed.
+export interface Changing {
+  /// In place of the facts at the top.
+  head: HTMLElement;
+  /// Under what the upgrade landed on does.
+  foot: HTMLElement;
+  press(one: SkylanderUpgrade, card: HTMLElement): void;
+  choose(path: Side): void;
+  /// Why it can't be put on another path, if it can't.
+  keepsPath: string | null;
+}
+
 /// The page itself. `nav` marks what a pad can land on, for Big Picture;
 /// without it the arrow keys move among the upgrades. `again` is called when
 /// their names have been read from a game, to find and draw them anew.
-export function upgradesPage({ figure, known }: Found, again: () => void, nav = false): HTMLElement {
+export function upgradesPage({ figure, known }: Found, again: () => void, nav = false, changing?: Changing): HTMLElement {
   const page = node("section", "up");
   page.setAttribute("aria-label", t("{name}'s upgrades", { name: figure.name }));
   const of = (kind: SkylanderUpgrade["kind"], side: Side | null = null) => known.upgrades.filter((one) => one.kind === kind && one.path === side);
@@ -218,7 +257,7 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
     fact.append(node("dt", "", label), node("dd", "", value));
     facts.append(fact);
   }
-  head.append(skylanderPicture(figure), words, facts);
+  head.append(skylanderPicture(figure), words, changing?.head ?? facts);
 
   const group = (className: string, label: string, all: SkylanderUpgrade[]) => {
     const box = node("div", `up-group ${className}`);
@@ -237,18 +276,29 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
   const fork = node("div", "up-fork");
   const ways = node("div", "up-ways");
   for (const [at, which] of (["left", "right"] as const).entries()) {
-    const chosen = path === which;
-    fork.append(node("span", `${which}${chosen ? " on" : ""}`));
-    const all = of("path", which);
-    const has = all.filter((one) => one.bought).length;
-    const box = group(`up-way-card ${which}${chosen ? " on" : ""}`, known.paths[at].name, all);
-    const state = [chosen ? t("Chosen path") : path ? t("Not chosen") : t("Not chosen yet"), chosen || has > 0 ? t("{n} of {all}", { n: has, all: all.length }) : ""];
-    box.querySelector("h2")!.after(node("span", "up-chosen", state.filter(Boolean).join(", ")));
+    fork.append(node("span", which));
+    const { name, description } = known.paths[at];
+    const box = group(`up-way-card ${which}`, name, of("path", which));
+    const state = node("div", "up-chosen");
+    state.append(node("span", ""));
+    if (changing) {
+      const choose = node("button", nav ? "bp-btn nav" : "small-btn", t("Choose this path"));
+      choose.dataset.key = `path:${which}`;
+      choose.setAttribute("aria-label", t("Choose this path: {path}", { path: name }));
+      choose.setAttribute("aria-disabled", String(changing.keepsPath !== null));
+      choose.onclick = () => changing.choose(which);
+      tells(choose, name, changing.keepsPath ?? description);
+      state.append(choose);
+    }
+    box.querySelector("h2")!.after(state);
     ways.append(box);
   }
 
   const say = node("div", "up-say");
-  say.setAttribute("aria-live", "polite");
+  say.dataset.foot = "";
+  const told = node("div", "up-told");
+  told.setAttribute("aria-live", "polite");
+  say.append(told, ...(changing ? [changing.foot] : []));
   const body = node("div", "up-tree");
   body.append(top, fork, ways);
   page.append(head, ...(known.read_from ? [offer(known.read_from, again, nav)] : []), body, say);
@@ -258,9 +308,10 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
   if (!nav) {
     // One Tab stop, moved in with the arrows.
     first.tabIndex = 0;
-    body.addEventListener("focusin", (event) => {
-      for (const each of cards) each.tabIndex = each === event.target ? 0 : -1;
-      upgradeLanded(event.target as HTMLElement);
+    page.addEventListener("focusin", (event) => {
+      const at = event.target as HTMLElement;
+      if (about.has(at)) for (const each of cards) each.tabIndex = each === at ? 0 : -1;
+      upgradeLanded(at);
     });
     body.addEventListener("keydown", (event) => {
       const move = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as const)[event.key];
@@ -270,49 +321,103 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
       next.focus();
     });
   }
-  for (const each of cards) each.addEventListener("pointerdown", () => upgradeLanded(each));
+  for (const each of cards) {
+    each.addEventListener("pointerdown", () => upgradeLanded(each));
+    if (changing) each.onclick = () => changing.press(about.get(each)!, each);
+  }
+  paintPaths(page, path);
   upgradeLanded(first);
   return page;
 }
 
-/// Opens the page over a whole place on the desktop: `over` is what the
-/// place is drawn in. It closes with its button and with Escape, and gives
-/// the focus back.
-export async function openUpgrades(over: HTMLElement, figure: UsedSkylander): Promise<void> {
-  const found = await findUpgrades(figure);
-  if (!found || over.querySelector(":scope > .up-over")) return;
+/// Lights the way to the chosen path and says how much of it is bought.
+function paintPaths(page: HTMLElement, path: Side | null): void {
+  for (const box of page.querySelectorAll<HTMLElement>(".up-way-card")) {
+    const chosen = path !== null && box.classList.contains(path);
+    box.classList.toggle("on", chosen);
+    const all = box.querySelectorAll(".up-one").length;
+    const has = box.querySelectorAll(".up-one.on").length;
+    const state = [chosen ? t("Chosen path") : path ? t("Not chosen") : t("Not chosen yet"), chosen || has > 0 ? t("{n} of {all}", { n: has, all }) : ""];
+    const [says, choose] = box.querySelector(".up-chosen")!.children as unknown as HTMLElement[];
+    says.textContent = state.filter(Boolean).join(", ");
+    if (!choose) continue;
+    says.classList.toggle("gone", !chosen && has === 0);
+    choose.classList.toggle("gone", chosen);
+  }
+  for (const way of page.querySelectorAll(".up-fork span")) way.classList.toggle("on", path !== null && way.classList.contains(path));
+}
+
+/// Shows the upgrades of a page that is being changed as they are to be.
+/// Its pictures stay where they are, so nothing blinks.
+export function paintUpgrades(page: HTMLElement, path: Side | null, has: (one: SkylanderUpgrade) => { was: boolean; is: boolean }): void {
+  for (const card of page.querySelectorAll<HTMLElement>(".up-one")) {
+    const one = about.get(card)!;
+    const { was, is } = has(one);
+    one.bought = is;
+    paintCard(card, was);
+  }
+  paintPaths(page, path);
+  const shown = page.querySelector<HTMLElement>(".up-one.shown");
+  if (shown) upgradeLanded(shown);
+}
+
+export interface Cover {
+  sheet: HTMLElement;
+  /// Puts a page in it, from its top.
+  show(page: HTMLElement): void;
+  close(): void;
+}
+
+/// Whether such a page is over a place already.
+export const isCovered = (over: HTMLElement): boolean => over.querySelector(":scope > .up-over") !== null;
+
+/// Lays an empty page over a whole place on the desktop: `over` is what the
+/// place is drawn in. Its button and Escape do `leave`. Closing gives the
+/// focus back to what had it, if that is still there.
+export function coverPlace(over: HTMLElement, label: string, leave: () => void): Cover {
   const from = document.activeElement as HTMLElement | null;
   const behind = [...over.children] as HTMLElement[];
   const sheet = node("div", "up-over");
   const back = node("button", "up-back");
   back.innerHTML = icon("x");
-  back.setAttribute("aria-label", t("Close the upgrades"));
-
-  const draw = (next: Found) => {
-    sheet.replaceChildren(
-      upgradesPage(next, () => {
-        if (sheet.isConnected) void findUpgrades(figure).then((read) => read && draw(read));
-      }),
-      back
-    );
-    sheet.scrollTop = 0;
-    sheet.querySelector<HTMLElement>(FIRST)!.focus({ preventScroll: true });
-  };
-  const close = () => {
-    document.removeEventListener("keydown", onKey, true);
-    for (const each of behind) each.inert = false;
-    sheet.remove();
-    if (from?.isConnected) from.focus();
-  };
+  back.setAttribute("aria-label", label);
+  back.onclick = leave;
   // Heard before the place, which would close what is behind.
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || document.querySelector(".scrim") || sheet.getClientRects().length === 0) return;
     event.preventDefault();
-    close();
+    leave();
   };
   document.addEventListener("keydown", onKey, true);
-  back.onclick = close;
   for (const each of behind) each.inert = true;
   over.append(sheet);
+  return {
+    sheet,
+    show(page) {
+      sheet.replaceChildren(page, back);
+      sheet.scrollTop = 0;
+    },
+    close() {
+      document.removeEventListener("keydown", onKey, true);
+      for (const each of behind) each.inert = false;
+      sheet.remove();
+      if (from?.isConnected) from.focus();
+    },
+  };
+}
+
+/// Opens the page over a whole place on the desktop.
+export async function openUpgrades(over: HTMLElement, figure: UsedSkylander): Promise<void> {
+  const found = await findUpgrades(figure);
+  if (!found || isCovered(over)) return;
+  const cover = coverPlace(over, t("Close the upgrades"), () => cover.close());
+  const draw = (next: Found) => {
+    cover.show(
+      upgradesPage(next, () => {
+        if (cover.sheet.isConnected) void findUpgrades(figure).then((read) => read && draw(read));
+      })
+    );
+    cover.sheet.querySelector<HTMLElement>(FIRST)!.focus({ preventScroll: true });
+  };
   draw(found);
 }

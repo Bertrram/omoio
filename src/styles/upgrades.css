@@ -379,6 +379,100 @@
   white-space: nowrap;
 }
 
+/* ---------- while it is being changed ---------- */
+.up-set {
+  display: flex;
+  align-items: flex-end;
+  gap: 1.2em;
+  margin-left: auto;
+  padding-right: 2.6em;
+}
+.up-set label {
+  display: grid;
+  gap: 4px;
+  color: var(--mute);
+}
+.up-set .number {
+  width: 104px;
+}
+.up-set .select {
+  width: 84px;
+}
+.up-one.changed .up-pic {
+  border-style: dashed;
+  border-color: var(--brand-lit);
+}
+.up-one.changed small {
+  color: var(--ink);
+  font-weight: 600;
+}
+.up-way-card .up-one[aria-pressed]:not(.on) .up-mark {
+  color: var(--ink);
+}
+/* One height for both paths, with the button or without, so their upgrades
+   stay level. */
+.changing .up-way-card {
+  align-items: center;
+}
+.changing .up-chosen {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 1em;
+}
+.bp .changing .up-chosen {
+  min-height: 2.8em;
+}
+.up-chosen [aria-disabled="true"] {
+  color: var(--dim);
+}
+.up-do {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 0.7em;
+  padding-top: 0.7em;
+  border-top: 1px solid var(--line);
+}
+.up-changes {
+  flex: 1;
+  min-width: 0;
+  color: var(--mute);
+}
+.up-changes b {
+  color: var(--ink);
+  font-weight: 650;
+}
+.up-changes.bad {
+  color: var(--bad-text);
+}
+.up-changes button {
+  margin-left: 1em;
+}
+.up-do .btn[aria-disabled="true"] {
+  opacity: 0.6;
+}
+/* Level and Gold tell of themselves in more words than an upgrade by number,
+   and the tree isn't to jump as they do. */
+.changing .up-told {
+  min-height: 3.3em;
+}
+/* The foot is higher with its buttons. The rest gives up what it can, so the
+   tree and the foot are both in view on a TV. */
+.changing .up-one {
+  scroll-margin-bottom: 12em;
+}
+.bp .changing .sky-art {
+  width: 5em;
+  height: 5em;
+}
+.bp .changing .up-top {
+  margin-top: 0.6em;
+}
+.bp .changing .up-fork {
+  height: 2em;
+}
+
 /* A short window: the whole tree still fits over its description. */
 @container (max-height: 640px) {
   .up {
@@ -404,6 +498,25 @@
   .up-say {
     min-height: 4.6em;
     padding: 0.6em 1em 0.7em;
+  }
+  .changing .up-head .sky-art {
+    height: 4em;
+  }
+  .changing .up-top {
+    margin-top: 0.4em;
+  }
+  .changing .up-ways {
+    margin-bottom: 0.6em;
+  }
+  .changing .up-say {
+    padding-block: 0.5em;
+  }
+  .changing .up-told {
+    min-height: 3em;
+  }
+  .changing .up-do {
+    margin-top: 0.4em;
+    padding-top: 0.5em;
   }
 }
 
