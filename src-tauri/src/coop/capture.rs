@@ -759,14 +759,6 @@ const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 /// One is being drawn, one waits, one was sent last, and one is to spare.
 const POOL: i32 = 4;
 
-/// How far ahead of a game's the graphics card's work for a picture goes: the
-/// first of the levels that go before others and still let them by, which
-/// `IDXGIDevice::SetGPUThreadPriority` calls soft realtime, with bit 30 for one
-/// of those. 7, the most without that bit, changed nothing that could be
-/// measured. Each picture is one shrink and one copy, so the game hardly
-/// waits.
-const AHEAD: i32 = 1 << 30 | 16;
-
 type Made<T> = windows::core::Result<T>;
 
 /// Writes down which step of a capture Windows turned down, and with what.
@@ -823,12 +815,9 @@ impl Grab {
         // Capture draws into its pictures from a thread of its own.
         let threads: ID3D11Multithread = device.cast().map_err(failed("sharing the graphics card between threads"))?;
         let _ = unsafe { threads.SetMultithreadProtected(true) };
-        let card: IDXGIDevice = device.cast().map_err(failed("lending the graphics card"))?;
-        // Without it a picture waits for whatever the game has queued. It is
-        // sent all the same where this isn't allowed, only later.
-        let _ = unsafe { card.SetGPUThreadPriority(AHEAD) }.map_err(failed("going ahead of the game on the graphics card"));
-        let for_capture: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&card) }
-            .and_then(|made| made.cast())
+        let for_capture: IDirect3DDevice = device
+            .cast::<IDXGIDevice>()
+            .and_then(|card| unsafe { CreateDirect3D11DeviceFromDXGIDevice(&card) }?.cast())
             .map_err(failed("lending the graphics card"))?;
 
         let item = capturable(window).map_err(failed("asking for the game's window"))?;
