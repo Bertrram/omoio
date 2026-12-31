@@ -57,6 +57,20 @@ pub enum Players {
     TeamEach,
 }
 
+/// The Skylanders a run can be drawn from alone, by what their games made of
+/// them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    Giants,
+    Swappers,
+    TrapMasters,
+    #[serde(rename = "superchargers")]
+    SuperChargers,
+    /// The villains among them too.
+    Senseis,
+}
+
 /// What a run is drawn from, which is also what its code holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setup {
@@ -65,6 +79,9 @@ pub struct Setup {
     /// played.
     pub game: Game,
     pub element: Option<Element>,
+    /// `None` for everyone, as in every run from before 0.6.2.
+    #[serde(default)]
+    pub group: Option<Group>,
     pub team: u8,
     pub falls: Falls,
     /// How often Surprise brings someone new by itself.
@@ -78,10 +95,12 @@ impl Setup {
     pub fn tidy(&self) -> Self {
         let mode = self.mode;
         let pick = |fits: bool, own, otherwise| if fits { own } else { otherwise };
+        let group = self.group.filter(|_| matches!(mode, Mode::Unboxing | Mode::LastStanding | Mode::Surprise));
         Self {
             mode,
             game: if mode == Mode::Daily { Game::Spyro } else { self.game },
             element: self.element.filter(|_| mode == Mode::OneElement),
+            group,
             team: match mode {
                 Mode::LastStanding => if matches!(self.team, 1 | 3 | 6) { self.team } else { 6 },
                 Mode::Daily => 3,
@@ -93,7 +112,11 @@ impl Setup {
                 Mode::Surprise => Falls::Nothing,
                 Mode::OneElement => pick(self.falls != Falls::Rests, self.falls, Falls::Nothing),
             },
-            minutes: self.minutes.filter(|minutes| mode == Mode::Surprise && matches!(minutes, 3 | 5 | 10)),
+            // The timer never brings a swapper, whose two halves would have to
+            // go on unseen.
+            minutes: self
+                .minutes
+                .filter(|minutes| mode == Mode::Surprise && group != Some(Group::Swappers) && matches!(minutes, 3 | 5 | 10)),
             players: match (mode, self.players) {
                 (_, Players::One) => Players::One,
                 (Mode::Surprise, _) => Players::TeamEach,
@@ -646,12 +669,12 @@ fn now(run: &Run) -> Now {
 /// in the modes that need enough of them.
 fn order(run: &Run, game: Game) -> Vec<Drawn> {
     if !run.own || run.saved.is_empty() || needs_saved(&run.setup).is_none() {
-        return draws::drawn(run.setup.seed, game, run.setup.element);
+        return draws::drawn(run.setup.seed, game, run.setup.element, run.setup.group);
     }
     let has = |id: u16| run.saved.iter().any(|&saved| family(saved) == family(id));
     draws::drawn_from(
         run.setup.seed,
-        roster::pool(game).into_iter().map(|one| one.id).filter(|&id| has(id)).collect(),
+        draws::pool(game, run.setup.group).into_iter().filter(|&id| has(id)).collect(),
         run.saved.iter().copied().filter(|id| (1000..1016).contains(id)).collect(),
     )
 }
@@ -689,11 +712,16 @@ pub fn needs_saved(setup: &Setup) -> Option<usize> {
     }
 }
 
+/// How many Skylanders a run drawn from one group needs.
+pub fn needs(setup: &Setup) -> usize {
+    needs_saved(setup).unwrap_or(PACK)
+}
+
 /// How many Skylanders can be drawn from the player's `saved` figures.
-pub fn drawable(saved: &[u16], game: Game) -> usize {
+pub fn drawable(saved: &[u16], game: Game, group: Option<Group>) -> usize {
     let has = |id: u16| saved.iter().any(|&one| family(one) == family(id));
     let (tops, whole): (Vec<u16>, Vec<u16>) =
-        roster::pool(game).into_iter().map(|one| one.id).filter(|&id| has(id)).partition(|id| (2000..2016).contains(id));
+        draws::pool(game, group).into_iter().filter(|&id| has(id)).partition(|id| (2000..2016).contains(id));
     let mut bottoms: Vec<u16> = saved.iter().copied().filter(|id| (1000..1016).contains(id)).collect();
     bottoms.sort_unstable();
     bottoms.dedup();
@@ -711,8 +739,11 @@ pub fn start(mut run: Run, game: PlayedIn, at: u64) -> Result<Run, &'static str>
         }
         setup.element = Some(element);
     }
-    if run.own && needs_saved(&run.setup).is_some_and(|needs| drawable(&run.saved, run.setup.game) < needs) {
+    if run.own && needs_saved(&run.setup).is_some_and(|needs| drawable(&run.saved, run.setup.game, run.setup.group) < needs) {
         return Err("You don't have enough saved Skylanders for that.");
+    }
+    if run.setup.group.is_some() && draws::pool(run.setup.game, run.setup.group).len() < needs(&run.setup) {
+        return Err("This game has too few of those Skylanders for that. Let anyone be drawn, or pick a smaller team.");
     }
     let order = order(&run, run.setup.game);
     let members = match run.setup.mode {
@@ -1047,7 +1078,7 @@ pub fn view(run: &Run) -> RunView {
     }
     let left = now.slots.iter().filter(|slot| slot.state != State::Out).count();
     let count = match run.setup.mode {
-        Mode::Unboxing => format!("{} of {}", now.slots.len(), roster::pool(now.game).len()),
+        Mode::Unboxing => format!("{} of {}", now.slots.len(), draws::pool(now.game, run.setup.group).len()),
         Mode::Surprise => format!("{} met", now.slots.len()),
         Mode::OneElement => format!("{} only", run.setup.element.map_or_else(String::new, element_name)),
         Mode::LastStanding | Mode::Daily => match (now.slots.len(), left) {
@@ -1100,7 +1131,7 @@ mod tests {
     }
 
     fn setup(mode: Mode, game: Game) -> Setup {
-        Setup { mode, game, element: None, team: 6, falls: Falls::Out, minutes: None, players: Players::One, seed: 1234 }
+        Setup { mode, game, element: None, group: None, team: 6, falls: Falls::Out, minutes: None, players: Players::One, seed: 1234 }
     }
 
     fn blank(setup: Setup) -> Run {
@@ -1395,6 +1426,69 @@ mod tests {
     }
 
     #[test]
+    fn giants_alone_fill_five_packs_and_then_none_comes() {
+        for (players, chapters) in [(Players::One, 5), (Players::OneTeam, 3)] {
+            let mut run = started(Setup { group: Some(Group::Giants), players, ..setup(Mode::Unboxing, Game::Imaginators) });
+            for _ in 0..chapters {
+                does(&mut run, Action::Chapter);
+                while let Some(card) = all(&run).pack.and_then(|pack| pack.cards.iter().map(|card| card.member.id).find(|id| !pack.picked.contains(id))) {
+                    does(&mut run, Action::Pick { id: card });
+                }
+            }
+            assert_eq!(all(&run).count, "8 of 8", "{players:?}");
+            assert!(ids(&run).into_iter().all(|id| class(id) == Some(Class::Giant)));
+            does(&mut run, Action::Chapter);
+            assert!(all(&run).pack.is_none());
+        }
+    }
+
+    #[test]
+    fn a_surprise_of_giants_comes_round_again_after_all_eight() {
+        let mut run = started(Setup { group: Some(Group::Giants), ..setup(Mode::Surprise, Game::TrapTeam) });
+        let mut met = Vec::new();
+        for _ in 0..9 {
+            let on = all(&run).members.last().unwrap().member.id;
+            met.push(on);
+            does(&mut run, Action::Fell { id: on });
+        }
+        let first: std::collections::HashSet<u16> = met[..8].iter().copied().collect();
+        assert_eq!(first.len(), 8);
+        assert!(first.contains(&met[8]));
+    }
+
+    #[test]
+    fn a_group_goes_only_with_a_mode_and_a_team_it_fits() {
+        let of = |group, setup: Setup| Setup { group: Some(group), ..setup };
+        let swappers = of(Group::Swappers, Setup { minutes: Some(3), ..setup(Mode::Surprise, Game::SwapForce) });
+        assert_eq!(swappers.tidy().minutes, None, "the timer brings no swapper");
+        assert_eq!(of(Group::Giants, setup(Mode::Daily, Game::Giants)).tidy().group, None);
+        assert_eq!(of(Group::Giants, setup(Mode::OneElement, Game::Giants)).tidy().group, None);
+        let two_teams = of(Group::Giants, Setup { players: Players::TeamEach, ..setup(Mode::LastStanding, Game::Giants) });
+        assert!(start(blank(two_teams.clone()), played(Game::Giants), 0).is_err(), "twelve Giants");
+        assert_eq!(ids(&started(Setup { team: 3, ..two_teams })).len(), 6);
+        assert!(start(blank(of(Group::Senseis, setup(Mode::Unboxing, Game::Giants))), played(Game::Giants), 0).is_err());
+    }
+
+    #[test]
+    fn saved_figures_of_a_group_alone_are_drawn() {
+        let run = Run { own: true, saved: vec![101, 102, 104, 9, 16, 5], ..blank(Setup { group: Some(Group::Giants), team: 3, ..setup(Mode::LastStanding, Game::Giants) }) };
+        let mut drawn = ids(&start(run.clone(), played(Game::Giants), 0).unwrap());
+        drawn.sort_unstable();
+        assert_eq!(drawn, [101, 102, 104]);
+        let six = Run { setup: Setup { team: 6, ..run.setup.clone() }, ..run };
+        assert!(start(six, played(Game::Giants), 0).is_err());
+    }
+
+    #[test]
+    fn a_run_from_before_there_were_groups_is_read_and_goes_on_the_same() {
+        let run = started(setup(Mode::Unboxing, Game::Giants));
+        let mut old = serde_json::to_value(&run).unwrap();
+        old["setup"].as_object_mut().unwrap().remove("group").unwrap();
+        let read: Run = serde_json::from_value(old).unwrap();
+        assert_eq!(read, run);
+    }
+
+    #[test]
     fn two_players_take_turns_to_pick_first() {
         let mut run = started(Setup { players: Players::TeamEach, falls: Falls::Rests, ..setup(Mode::Unboxing, Game::Giants) });
         assert_eq!(run.setup.players, Players::OneTeam, "one shared collection");
@@ -1636,7 +1730,7 @@ mod tests {
     fn a_run_from_saved_figures_draws_only_those() {
         // Legendary Bash counts as Bash; one top has no bottom.
         let saved = vec![404, 9, 12, 16, 24, 30, 2004, 2015, 1015];
-        assert_eq!(drawable(&saved, Game::SwapForce), 7);
+        assert_eq!(drawable(&saved, Game::SwapForce, None), 7);
         let mut run = Run { own: true, saved, ..blank(setup(Mode::LastStanding, Game::SwapForce)) };
         run = start(run, played(Game::SwapForce), 0).unwrap();
         let members = all(&run).members;
