@@ -73,8 +73,9 @@ export const EMULATORS: { console: Console; games: string; needIt: string }[] = 
 ];
 
 /// Cemu can also change to another of its builds, which is an install with a
-/// button of its own: one for the official or the usual, one for the faster.
-type Job = "install" | "switch" | "faster";
+/// button of its own: one for the official or the usual, one for the faster,
+/// one for the earlier and back.
+type Job = "install" | "switch" | "faster" | "earlier";
 
 /// How far an install has come, or how the last one ended. Kept here rather
 /// than with a button, since an install goes on while pages come and go.

@@ -139,6 +139,12 @@ pub trait EmulatorBackend: Sync {
         None
     }
 
+    /// Whether the player went back to Omoio's earlier build. `None` where
+    /// there is none to go back to.
+    fn on_earlier(&self, _app: &AppHandle) -> Option<bool> {
+        None
+    }
+
     /// The program of Omoio's own copy of the emulator, there or not.
     fn exe(&self, app: &AppHandle) -> Result<PathBuf, String>;
 

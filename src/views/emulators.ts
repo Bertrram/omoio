@@ -161,7 +161,7 @@ async function rpcs3Rows(): Promise<HTMLElement[]> {
 /// user brings. Omoio adds the file's keys where Cemu looks and nothing more.
 /// Omoio's Cemu is its own, apart from any the user already has, so keys in
 /// theirs don't show here until they are brought over.
-async function cemuRows({ official, chosen, faster }: EmulatorVersion): Promise<HTMLElement[]> {
+async function cemuRows({ official, chosen, faster, earlier }: EmulatorVersion): Promise<HTMLElement[]> {
   const keys = row(t("Wii U disc keys"), KEYS_ARE_FOR);
   const counted = (n: number) => (n === 0 ? t("No keys added") : plural(n, "1 key", "{n} keys"));
   const count = value(counted(await cemuKeys()));
@@ -218,6 +218,18 @@ async function cemuRows({ official, chosen, faster }: EmulatorVersion): Promise<
     );
     offer.right.append(installer("wiiu", t("Switch to the faster Cemu"), "faster", () => installCemu("faster")));
     rows.push(offer.row);
+  }
+  if (earlier) {
+    const using = row(t("Using the earlier Cemu"), t("Omoio doesn't update it. Your saves, keys and settings stay when you switch."));
+    using.right.append(installer("wiiu", t("Switch to Omoio's usual Cemu"), "earlier", () => installCemu("omoio")));
+    rows.push(using.row);
+  } else if (earlier === false) {
+    const back = row(
+      t("Earlier Cemu"),
+      t("Some controllers may work better in it. Omoio won't update it while you use it. Your saves, keys and settings stay when you switch.")
+    );
+    back.right.append(installer("wiiu", t("Switch to the earlier Cemu"), "earlier", () => installCemu("earlier")));
+    rows.push(back.row);
   }
   return [...rows, reinstallRow("wiiu")];
 }
