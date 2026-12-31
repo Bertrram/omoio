@@ -16,7 +16,7 @@ use crate::core::draws::{self, DailyRule};
 use crate::core::figure_data;
 use crate::core::figures::{self, half, Character, Element, Game, Half};
 use crate::core::roster;
-use crate::core::runs::{self, Action, Member, Mode, Picks, PlayedIn, Run, RunView, Setup, State};
+use crate::core::runs::{self, Action, Group, Member, Mode, Picks, PlayedIn, Run, RunView, Setup, State};
 use crate::own_portal;
 use crate::portal_lock;
 use crate::portal_menu;
@@ -377,6 +377,22 @@ pub struct Daily {
     tried: bool,
 }
 
+/// One group a run can be drawn from alone.
+#[derive(Serialize)]
+pub struct GroupFacts {
+    group: Group,
+    all: usize,
+    saved: usize,
+}
+
+fn groups(game: Game, saved: &[u16]) -> Vec<GroupFacts> {
+    draws::GROUPS
+        .into_iter()
+        .map(|group| GroupFacts { group, all: draws::pool(game, Some(group)).len(), saved: runs::drawable(saved, game, Some(group)) })
+        .filter(|one| one.all > 0)
+        .collect()
+}
+
 /// What can be set up in the running game.
 #[derive(Serialize)]
 pub struct Facts {
@@ -388,6 +404,8 @@ pub struct Facts {
     elements: &'static [Element],
     /// How many can be drawn from the player's saved figures.
     saved: usize,
+    /// The groups the game has.
+    groups: Vec<GroupFacts>,
     /// Whether Surprise can bring someone new by itself.
     timed: bool,
     /// `Here::two`.
@@ -408,12 +426,14 @@ pub async fn modes_setup(app: AppHandle) -> Result<Facts, String> {
             let _held = hold(&FILES);
             all(&dir(&app)?).iter().any(|run| run.day == Some(day) && runs::view(run).ended.is_some())
         };
+        let saved = saved_ids(&app);
         Ok(Facts {
             game,
             without_senseis: game != running,
             never_senseis: figures::turns_away_made(playing.console, Some(running)),
             elements: draws::elements(game),
-            saved: runs::drawable(&saved_ids(&app), game),
+            saved: runs::drawable(&saved, game, None),
+            groups: groups(game, &saved),
             timed: backend.portal_is_quiet(pid),
             two: two_play(&app),
             daily: Daily {
@@ -1259,6 +1279,7 @@ mod tests {
             mode,
             game: Game::Giants,
             element: None,
+            group: None,
             team: 6,
             falls: Falls::Out,
             minutes,
@@ -1536,6 +1557,16 @@ mod tests {
         // Everyone drawn on the PS3 is one the menu can make there.
         let every = crate::core::roster::pool(pool_with(Game::Imaginators, Check::Never));
         assert!(every.iter().all(|one| crate::core::imaginators::sensei(one.id).is_none()));
+    }
+
+    #[test]
+    fn a_game_offers_only_the_groups_it_has() {
+        let offered = |game, saved: &[u16]| groups(game, saved).iter().map(|one| (one.group, one.all, one.saved)).collect::<Vec<_>>();
+        assert!(offered(Game::Spyro, &[]).is_empty());
+        assert_eq!(offered(Game::Giants, &[112, 9]), [(Group::Giants, 8, 1)]);
+        // A top without a bottom to go with it can't be drawn.
+        assert_eq!(offered(Game::SwapForce, &[2000, 2001, 1004]), [(Group::Giants, 8, 0), (Group::Swappers, 16, 1)]);
+        assert_eq!(offered(Game::Imaginators, &[]).len(), 5);
     }
 
     #[test]

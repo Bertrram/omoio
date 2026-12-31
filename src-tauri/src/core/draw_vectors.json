@@ -31,5 +31,22 @@
   {"version":1,"mode":1,"game":0,"element":0,"team":0,"falls":1,"minutes":0,"players":1,"seed":0,"code":"4G0-8G0-005"},
   {"version":1,"mode":4,"game":5,"element":3,"team":0,"falls":2,"minutes":0,"players":0,"seed":524287,"code":"6AC-GFZ-ZZP"},
   {"version":1,"mode":3,"game":4,"element":0,"team":0,"falls":2,"minutes":2,"players":2,"seed":77777,"code":"5R0-N2B-YHY"}
+ ],
+ "drawn_of": [
+  {"seed":0,"game":"giants","group":"giants","first":[[101,null],[107,null],[114,null],[102,null],[104,null],[112,null],[110,null],[109,null]]},
+  {"seed":1234,"game":"imaginators","group":"giants","first":[[107,null],[112,null],[109,null],[104,null],[101,null],[114,null],[110,null],[102,null]]},
+  {"seed":1234,"game":"swapforce","group":"swappers","first":[[2009,1015],[2006,1000],[2000,1009],[2010,1002],[2005,1012],[2003,1004],[2013,1007],[2015,1010],[2008,1005],[2014,1011],[2012,1013],[2007,1008],[2001,1014],[2004,1003],[2011,1001],[2002,1006]]},
+  {"seed":524287,"game":"superchargers","group":"swappers","first":[[2001,1000],[2002,1005],[2007,1009],[2012,1006],[2009,1012],[2005,1007],[2010,1011],[2015,1003],[2000,1008],[2003,1002],[2004,1001],[2013,1014],[2006,1010],[2008,1013],[2014,1015],[2011,1004]]},
+  {"seed":77777,"game":"trapteam","group":"trap_masters","first":[[470,null],[467,null],[478,null],[459,null],[455,null],[484,null],[462,null],[475,null],[451,null],[482,null],[466,null],[479,null],[471,null],[454,null],[450,null],[474,null],[458,null],[463,null]]},
+  {"seed":1234,"game":"superchargers","group":"superchargers","first":[[3406,null],[3420,null],[3427,null],[3400,null],[3421,null],[3414,null],[3411,null],[3426,null],[3425,null],[3415,null],[3413,null],[3417,null],[3401,null],[3416,null],[3428,null],[3412,null],[3422,null],[3402,null]]},
+  {"seed":77777,"game":"imaginators","group":"superchargers","first":[[3417,null],[3416,null],[3425,null],[3412,null],[3406,null],[3415,null],[3401,null],[3426,null],[3420,null],[3427,null],[3428,null],[3413,null],[3422,null],[3402,null],[3400,null],[3421,null],[3411,null],[3414,null]]},
+  {"seed":1234,"game":"imaginators","group":"senseis","first":[[621,null],[626,null],[627,null],[615,null],[617,null],[620,null],[614,null],[629,null],[622,null],[602,null],[619,null],[625,null],[609,null],[608,null],[601,null],[616,null],[628,null],[613,null],[611,null],[603,null],[624,null],[604,null],[623,null],[607,null],[612,null],[631,null],[618,null],[605,null],[606,null],[630,null],[610,null]]}
+ ],
+ "codes_2": [
+  {"version":2,"mode":1,"game":1,"group":1,"team":0,"falls":0,"minutes":0,"players":0,"seed":1234,"code":"8J4-001-6J2"},
+  {"version":2,"mode":2,"game":2,"group":2,"team":2,"falls":0,"minutes":0,"players":2,"seed":524287,"code":"94A-1FZ-ZZJ"},
+  {"version":2,"mode":3,"game":3,"group":3,"team":0,"falls":2,"minutes":2,"players":0,"seed":77777,"code":"9PC-M2B-YHF"},
+  {"version":2,"mode":2,"game":4,"group":4,"team":1,"falls":0,"minutes":0,"players":1,"seed":0,"code":"98H-0G0-00D"},
+  {"version":2,"mode":1,"game":5,"group":5,"team":0,"falls":1,"minutes":0,"players":1,"seed":20260,"code":"8TM-8GK-S4V"}
  ]
 }

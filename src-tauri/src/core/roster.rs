@@ -6,9 +6,9 @@
 //! Nintendo's two, which play on one console; Creation Crystals, which are
 //! made in the game; and variants, which are the same Skylander.
 //!
-//! Version 1 of the codes (core/draws.rs) is drawn from this list, so once
-//! Omoio 0.5.0 is out neither the list nor its order changes. A change makes
-//! a version 2 beside it.
+//! Versions 1 and 2 of the codes (core/draws.rs) are drawn from this list, so
+//! neither the list nor its order changes. A change makes a version 3 beside
+//! it.
 
 use crate::core::figures::Game;
 use crate::core::imaginators;

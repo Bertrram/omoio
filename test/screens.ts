@@ -2807,7 +2807,7 @@ test("One player chosen with two there is not asked about again", async () => {
 });
 
 const setupFacts = (two: boolean) =>
-  ({ game: "trap_team", without_senseis: false, elements: ["magic"], saved: 20, timed: true, two, daily: { day: 1, rule: "in_order", next_at: 0, tried: false } }) as unknown as ModesSetup;
+  ({ game: "trap_team", without_senseis: false, elements: ["magic"], saved: 20, groups: [], timed: true, two, daily: { day: 1, rule: "in_order", next_at: 0, tried: false } }) as unknown as ModesSetup;
 
 test("A game mode is set to two players when two play, and can be changed", async () => {
   const words = (mode: Mode, two: boolean) => {
@@ -2824,6 +2824,65 @@ test("A game mode is set to two players when two play, and can be changed", asyn
   const word = [...modePage!.element.querySelectorAll<HTMLElement>(".modes-word")].find((each) => each.textContent!.startsWith("Two players"))!;
   word.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
   check(modePage!.element.querySelector(".modes-sentence")!.textContent!.includes("One player"), "it can't be changed back");
+  turnTo(null);
+});
+
+test("Who can be drawn is chosen where the game has the groups, and a small one says what it does", async () => {
+  portal([]);
+  const facts = { ...setupFacts(false), groups: [{ group: "giants", all: 8, saved: 7 }, { group: "swappers", all: 16, saved: 2 }] } as ModesSetup;
+  const says = () => modePage!.element.querySelector(".modes-middle")!.textContent!;
+  const press = (word: string) =>
+    [...modePage!.element.querySelectorAll<HTMLElement>(".modes-word")].find((each) => each.textContent!.startsWith(word))!.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
+
+  setUp("unboxing", setupFacts(false));
+  check(!says().includes("can be drawn"), "Spyro's Adventure has no groups to choose from");
+  setUp("one_element", facts);
+  check(!says().includes("can be drawn"), "an element is chosen there instead");
+
+  setUp("unboxing", facts);
+  press("Anyone can be drawn");
+  check(says().includes("Only Giants are drawn") && says().includes("There are 8 to draw, so the packs can run out after 5 chapters."), says());
+  check(!says().includes("short run"), "nobody is lost yet");
+  press("rests until");
+  check(says().includes("this can be a short run"), says());
+  press("One player");
+  check(says().includes("after 3 chapters"), says());
+
+  setUp("last_standing", facts);
+  press("Anyone can be drawn");
+  press("One player");
+  check(says().includes("Only Giants are drawn"), "six Giants for two in one team");
+  press("Two players, one team");
+  check(says().includes("Anyone can be drawn") && says().includes("There are 8 Giants, too few for two teams of six."), says());
+  press("six Skylanders");
+  check(says().includes("Only Giants are drawn"), "the Giants chosen come back with room for them");
+
+  setUp("surprise", facts);
+  check(says().includes("and only then"), "the timer can be set");
+  press("new at level 1");
+  press("Anyone can be drawn");
+  check(says().includes("There are 7 to draw. Once you have met them all, they come again."), says());
+  press("Only Giants");
+  check(says().includes("new at level 1") && says().includes("Of those you have 2 saved. Playing with your saved ones needs 6."), says());
+  check(!says().includes("and only then"), "the timer brings no swapper");
+  press("Only swappers");
+  check(says().includes("your saved ones"), "the saved ones chosen come back where there are enough");
+  press("your saved ones");
+  press("Anyone can be drawn");
+  press("Only Giants");
+
+  let started: any;
+  answer("run_start", ({ setup }) => {
+    started = setup;
+    throw new Error("Stop here");
+  });
+  modePage!.press("South");
+  await until(() => started, "the start");
+  check(started.group === "swappers", JSON.stringify(started));
+
+  setUp("last_standing", facts, { ...started, mode: "last_standing", group: "giants", team: 3 });
+  check(says().includes("Only Giants are drawn") && ![...modePage!.element.querySelectorAll(".modes-word")].some((each) => each.textContent!.includes("Giants")), "a code settles who can be drawn");
+  notify(null);
   turnTo(null);
 });
 

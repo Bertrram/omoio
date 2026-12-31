@@ -2605,12 +2605,17 @@ export type Picks = "you" | "friend" | "luck";
 export type Players = "one" | "one_team" | "team_each";
 export type DailyRule = "in_order" | "no_going_back" | "blind" | "take_turns" | "second_chance" | "half_hour";
 
+/// The Skylanders a run can be drawn from alone.
+export type Group = "giants" | "swappers" | "trap_masters" | "superchargers" | "senseis";
+
 /// What a run is drawn from, which is what its code holds.
 export interface Setup {
   mode: Mode;
   game: SkylandersGame;
   /// `null` for one the ring draws.
   element: FigureElement | null;
+  /// `null` for everyone.
+  group: Group | null;
   team: number;
   falls: Falls;
   /// How often a Surprise brings someone new by itself.
@@ -2707,6 +2712,9 @@ export interface ModesSetup {
   elements: FigureElement[];
   /// How many Skylanders can be drawn from the player's saved figures.
   saved: number;
+  /// The groups the game has: how many are in each, and how many of those can
+  /// be drawn from the saved figures.
+  groups: { group: Group; all: number; saved: number }[];
   timed: boolean;
   /// `Here.two`.
   two: boolean;
