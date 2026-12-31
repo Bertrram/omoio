@@ -158,11 +158,8 @@ fn found(image: &mut (impl Read + Seek), game: &library::Game) -> Option<Vec<(St
     }
     if let Some(which) = figures::game_from_title(&game.title) {
         for (folder @ [.., last], names) in [(CHARACTERS, characters(image, which)), (HATS, hats(image, which))] {
-            for name in names {
-                let path = format!("USRDIR/{last}/{name}");
-                let names: Vec<&str> = folder.into_iter().chain([name.as_str()]).collect();
-                found.extend(iso9660::locate(image, &names).filter(|entry| !entry.directory).map(|entry| (path, entry)));
-            }
+            let there = iso9660::list(image, &folder).into_iter();
+            found.extend(there.filter(|(name, entry)| !entry.directory && names.contains(name)).map(|(name, entry)| (format!("USRDIR/{last}/{name}"), entry)));
         }
     }
     Some(found)
