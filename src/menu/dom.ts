@@ -19,11 +19,59 @@ export function image(source: string): HTMLImageElement {
   return made;
 }
 
-/// Brings half a swapper to the middle of its spot. Only SWAP Force draws a
-/// half where it sits on the whole figure, and only its pictures are this
-/// large; the games after it draw each half on its own.
-export function centreHalf(picture: HTMLImageElement, half: "top" | "bottom"): void {
-  picture.addEventListener("load", () => {
-    if (picture.naturalWidth >= 512) picture.classList.add(`half-${half}`);
+/// The part of a picture with something drawn in it: how far in it starts from
+/// the top, right, bottom and left, each as a share of the picture.
+type Margins = [number, number, number, number];
+
+/// Kept by picture, since a menu is drawn again on every press.
+const margins = new Map<string, Margins>();
+
+function marginsOf(picture: HTMLImageElement): Margins {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const pen = canvas.getContext("2d", { willReadFrequently: true })!;
+  pen.drawImage(picture, 0, 0, size, size);
+  const { data } = pen.getImageData(0, 0, size, size);
+  let [top, right, bottom, left] = [size, 0, 0, size];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // A glow fades out over many pixels, and its faintest ones aren't seen.
+      if (data[(y * size + x) * 4 + 3] < 24) continue;
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + 1);
+      left = Math.min(left, x);
+      right = Math.max(right, x + 1);
+    }
+  }
+  return top === size ? [0, 0, 0, 0] : [top / size, 1 - right / size, 1 - bottom / size, left / size];
+}
+
+/// A figure's picture with the empty edge around it cut away, so that every
+/// figure fills its spot alike. The games leave each its own room: SWAP Force
+/// draws half a swapper where it sits on the whole one, in a third of the
+/// picture. Several are layers of one, such as a swapper's two halves, and
+/// are cut alike so they still meet.
+export function figureLayers(sources: string[]): HTMLImageElement[] {
+  const layers = sources.map((source) => {
+    const layer = image(source);
+    // Omoio's files come from an address of their own, and without this the
+    // page may show a picture but not read its pixels.
+    layer.crossOrigin = "anonymous";
+    return layer;
   });
+  const fit = () => {
+    const each = sources.map((source) => margins.get(source));
+    if (!each.every((one) => one !== undefined)) return;
+    const inset = [0, 1, 2, 3].map((side) => `${Math.min(...each.map((one) => one[side])) * 100}%`).join(" ");
+    for (const layer of layers) layer.style.setProperty("object-view-box", `inset(${inset})`);
+  };
+  layers.forEach((layer, index) =>
+    layer.addEventListener("load", () => {
+      margins.set(sources[index], marginsOf(layer));
+      fit();
+    })
+  );
+  fit();
+  return layers;
 }

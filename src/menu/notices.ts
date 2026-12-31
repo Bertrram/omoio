@@ -1,5 +1,5 @@
 import { lines } from "../components/icons";
-import { image, node } from "./dom";
+import { figureLayers, node } from "./dom";
 
 /// What the menu is doing or has done, shown as a card over its heading,
 /// large enough to read from a sofa.
@@ -55,7 +55,7 @@ export function notify(next: Notice | null) {
   const art = node("span", "portal-notice-art");
   const layers = next.picture ?? [];
   if (layers.length > 0 && layers.every(Boolean)) {
-    for (const source of layers) art.appendChild(image(source!));
+    art.append(...figureLayers(layers.map((source) => source!)));
     art.appendChild(node("span", "portal-notice-corner")).appendChild(noticeMark(next.kind, next.cheer));
   } else {
     art.appendChild(noticeMark(next.kind, next.cheer));
