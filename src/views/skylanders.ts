@@ -730,7 +730,7 @@ function drawHats(top: boolean): void {
   const words = plain(query);
   const pictured = [...all, ...never].some(({ picture }) => picture);
   const [shown, apart] = [hatTiles(all, words, pictured), hatTiles(never, words, pictured)];
-  const head = stageHead(t("Hats"), words ? plural(shown.length + apart.length, "1 found", "{n} found") : hatsCount(all));
+  const head = stageHead(t("Hats"), words ? plural(shown.length + apart.length, "1 match", "{n} matches") : hatsCount(all));
   if (all.length > 0) {
     const numbers = all.some(({ adds }) => adds.length > 0);
     head.append(
@@ -942,7 +942,7 @@ function drawStage(top: boolean): void {
   // The Skylanders of the chosen game, whatever version of each was used.
   const count = section === "every" ? collection?.used.find((each) => each.game === game) : undefined;
   const said = words
-    ? plural(shown.length + (also?.count ?? 0), "1 found", "{n} found")
+    ? plural(shown.length + (also?.count ?? 0), "1 match", "{n} matches")
     : [here.length > 0 && (section === "villain" ? t("{n} of {all} caught", { n: saved, all: here.length }) : t("{n} of {all} saved", { n: saved, all: here.length })), count && t("{n} of {all} Skylanders used", { n: count.used, all: count.of }), seconds >= 60 && t("{time} played", { time: playTimeText(seconds) })].filter(Boolean).join(" · ");
   const head = stageHead(title, said);
   // A villain and a piece keep no level or time to sort by.
