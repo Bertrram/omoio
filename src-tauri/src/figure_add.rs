@@ -51,12 +51,25 @@ pub async fn add_figures(app: AppHandle, paths: Vec<String>, beside: bool) -> Re
     Ok(paths.iter().map(|path| add_in(&data, Path::new(path), beside)).collect())
 }
 
+/// More than any figure file is, a tag app's text among them, and less than
+/// any game.
+const MOST_FOR_A_FIGURE: u64 = 64 * 1024;
+
 /// Which of the files dropped on the window are figures, by name and size.
-/// A folder is looked through, and the folders in it.
+/// With `meant`, they were dropped where the figures are: any small file is
+/// one of them, so what is wrong with it can be said, and a folder is looked
+/// through for figures, and the folders in it. Elsewhere a folder is a game.
 #[tauri::command]
-pub async fn dropped_figures(paths: Vec<String>) -> Vec<PathBuf> {
-    let paths = paths.into_iter().map(PathBuf::from);
-    paths.flat_map(|path| if path.is_dir() { figure_files(&path, true) } else { Some(path).filter(|path| is_whole_figure(path)).into_iter().collect() }).collect()
+pub async fn dropped_figures(paths: Vec<String>, meant: bool) -> Vec<PathBuf> {
+    let small = |path: &Path| path.metadata().is_ok_and(|file| file.is_file() && file.len() <= MOST_FOR_A_FIGURE);
+    let of = |path: PathBuf| {
+        if meant && path.is_dir() {
+            figure_files(&path, true)
+        } else {
+            Some(path).filter(|path| is_whole_figure(path) || meant && small(path)).into_iter().collect()
+        }
+    };
+    paths.into_iter().map(PathBuf::from).flat_map(of).collect()
 }
 
 fn add_in(data: &Path, file: &Path, beside: bool) -> Answer {
@@ -333,9 +346,14 @@ mod tests {
         at.mine("game.bin", &[0; 5000]);
         let tag = at.mine("Batman.bin", &[1; 180]);
         let paths = |all: &[&Path]| all.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>();
-        let found = tauri::async_runtime::block_on(dropped_figures(paths(&[&at.0.join("mine")])));
-        assert_eq!(found, [tag, spyro.clone()]);
-        let found = tauri::async_runtime::block_on(dropped_figures(paths(&[&spyro, &at.0.join("mine").join("game.bin")])));
-        assert_eq!(found, [spyro]);
+        let found = |all: &[&Path], meant| tauri::async_runtime::block_on(dropped_figures(paths(all), meant));
+        let folder = at.0.join("mine");
+        assert_eq!(found(&[&folder], true), [tag, spyro.clone()]);
+        assert!(found(&[&folder], false).is_empty(), "a folder is a game elsewhere");
+        let wrong = folder.join("game.bin");
+        assert_eq!(found(&[&spyro, &wrong], false), [spyro.clone()]);
+        assert_eq!(found(&[&spyro, &wrong], true), [spyro.clone(), wrong], "a small file is answered where the figures are");
+        let game = at.mine("disc.bin", &[0; 70_000]);
+        assert_eq!(found(&[&spyro, &game], true), [spyro]);
     }
 }
