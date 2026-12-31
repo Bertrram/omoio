@@ -1,4 +1,6 @@
 import type { CollectedFigure, CollectedHats, Find, SkylanderFinds, SkylanderHats, SkylandersGame, UsedSkylander } from "../src/api";
+import type { Kit, Screen } from "../src/bigpicture/kit";
+import { skylandersScreen } from "../src/bigpicture/skylanders";
 import { store } from "../src/state";
 import { skylandersPlace } from "../src/views/skylanders";
 import { answer, begin } from "./backend";
@@ -78,6 +80,40 @@ async function open({ finds = {}, saves = SAVES, hats = [] }: Given): Promise<vo
   search("");
   choose("");
   pressed("All");
+}
+
+/// Big Picture's Skylanders, each screen on top of the one it was opened
+/// from. `picked` is what is chosen from a list.
+async function onTv(given: Given, picked = "") {
+  await open(given);
+  const host = document.createElement("div");
+  document.getElementById("app")!.replaceChildren(host);
+  const stack: Screen[] = [];
+  const draw = () => host.replaceChildren(stack[stack.length - 1].draw());
+  const kit: Kit = {
+    open: (screen) => (stack.push(screen), draw()),
+    redraw: (screen) => screen === stack[stack.length - 1] && draw(),
+    ask: () => {},
+    pick: async () => picked,
+    record: async () => null,
+    say: () => {},
+    resize: () => {},
+  };
+  kit.open(skylandersScreen(kit, () => ""));
+  await settle();
+  return {
+    screen: () => host.textContent!,
+    first: () => stack[stack.length - 1].first(),
+    tab: (step: number) => stack[stack.length - 1].tab!(step),
+    tabName: () => stack[stack.length - 1].tabName!(),
+    back: () => (stack.pop(), draw()),
+    async press(key: string) {
+      const there = [...host.querySelectorAll<HTMLElement>(".nav")].find((each) => each.dataset.key === key);
+      say(there, `${key} isn't in ${host.textContent}`);
+      there!.click();
+      await settle();
+    },
+  };
 }
 
 export const FINDS: [string, () => Promise<void>][] = [
@@ -194,6 +230,61 @@ export const FINDS: [string, () => Promise<void>][] = [
       tiles[0].focus();
       tiles[0].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
       say(document.activeElement === tiles[tiles.length - 1], "to the last one");
+    },
+  ],
+  [
+    "Big Picture leads to the trinkets, to where one is found and to who wears it, and back",
+    async () => {
+      const { screen, first, tab, back, press } = await onTv({ finds: { games: [TRAP_TEAM] } });
+      say(screen().includes("Trinkets1 of 3 collected") && screen().includes("Legendary Treasures1 of 2 found"), screen());
+      await press("things:trinket");
+      say(first() === "trinket-trapteam-5" && screen().includes("Missing · Rank 26") && screen().includes("CC BY-SA 3.0"), `${first()}: ${screen()}`);
+      await press("trinket-trapteam-5");
+      const order = ["Made-up Flower", "Collected", "Where to find it", "Skylanders Academy", "Worn by", "Bash"].map((words) => screen().indexOf(words));
+      say(first() === "where:trapteam:0" && order.every((each, i) => each > (order[i - 1] ?? -1)), `${first()}: ${screen()}`);
+      await press("worn:Bash");
+      say(screen().includes("Bash") && !screen().includes("Where to find it"), screen());
+      back();
+      back();
+      tab(-1);
+      say(first() === "trinket-trapteam-13" && !screen().includes("Made-up Flower"), `${first()}: ${screen()}`);
+      back();
+      say(first() === "sky:most", first()!);
+    },
+  ],
+  [
+    "Big Picture calls nothing missing that a save doesn't tell of, and lets a game be chosen",
+    async () => {
+      const untold = "Omoio can't see which treasures you've found in SWAP Force.";
+      const { screen, first, tab, tabName, press } = await onTv({ finds: { games: [SWAP_FORCE, TRAP_TEAM] } }, "swapforce");
+      await press("things:treasure");
+      say(screen().includes("Trap Team · 1 of 2 found") && screen().includes("SWAP Force · 1 treasure") && screen().split(untold).length === 2, screen());
+      tab(-1);
+      say(screen().includes("Made-up Statue") && !screen().includes("Made-up Lamp") && screen().split(untold).length === 2, screen());
+      await press("things:game");
+      say(first() === "treasure-swapforce-7" && !screen().includes("Made-up Statue") && !screen().includes("Missing"), `${first()}: ${screen()}`);
+      say(tabName() === null, "nothing to choose between where no save tells");
+    },
+  ],
+  [
+    "Big Picture lists the hats, and says which a game never gives",
+    async () => {
+      // 170 is given in Trap Team, and 11 isn't.
+      const { screen, press } = await onTv({ hats: [hat(170, "Made-up Hat", ["trapteam"]), hat(11, "Another Hat", ["trapteam"])] }, "trapteam");
+      await press("things:hat");
+      await press("things:game");
+      const order = ["Made-up Hat", "Not found in Trap Team", "Another Hat"].map((words) => screen().indexOf(words));
+      say(order.every((each, i) => each > (order[i - 1] ?? -1)), screen());
+      await press("hat-170");
+      say(screen().includes("Where to find itMonster Marsh") && screen().includes("Trap Team"), screen());
+    },
+  ],
+  [
+    "Big Picture sends the player to the desktop for a copy that isn't read yet",
+    async () => {
+      const { screen, first, press } = await onTv({ finds: { games: [UNREAD], read_from: [{ title_id: "FINDS1", title: "Skylanders Trap Team", again: false }] } });
+      await press("things:trinket");
+      say(first() === "none" && screen().includes("The pictures haven't been taken from Skylanders Trap Team yet") && screen().includes("on the desktop"), `${first()}: ${screen()}`);
     },
   ],
 ];

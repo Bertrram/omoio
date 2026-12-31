@@ -86,6 +86,9 @@ interface Part {
 interface List {
   count: string;
   note: string;
+  /// The notes of all its parts in one, for a list cut down to some of them,
+  /// where a part can be left out with its own.
+  unsaid?: string;
   parts: Part[];
   /// The games to choose between.
   games: SkylandersGame[];
@@ -118,6 +121,7 @@ function findsOf(kind: FindKind, from: Things, game: SkylandersGame | "", around
   return {
     count: findsCount(kind, groups),
     note: several ? "" : findNote(kind, groups),
+    unsaid: several ? findNote(kind, groups) : "",
     parts: groups.map((group) => ({
       ...(several && { title: `${SKYLANDER_GAMES[group.game]} · ${findCount(group)}`, note: findNote(kind, [group]) }),
       tiles: sortFinds(group.rows, "have").map(tile),
@@ -205,13 +209,15 @@ function thingsScreen(kind: Kind, from: Things, around: Around): Screen {
       if (!tells(all)) kept = "all";
       const head = page.querySelector(".bp-listpage-head")!;
       head.classList.add("bp-library-head");
-      head.append(h("span", "bp-count", all.count));
+      // The game stands over the first tile, where up from it leads.
+      const picks = h("div", "bp-things-picks");
+      head.append(h("span", "bp-count", all.count), picks);
       if (all.games.length > 1) {
         const pick = navButton("bp-btn", "things:game", () => void choose(all.games));
         const now = game ? SKYLANDER_GAMES[game] : t("Every game");
         pick.append(h("span", "", now));
         pick.setAttribute("aria-label", `${t("Game")}: ${now}`);
-        head.append(pick);
+        picks.append(pick);
       }
       if (tells(all)) {
         const tabs = h("div", "bp-tabs");
@@ -224,7 +230,7 @@ function thingsScreen(kind: Kind, from: Things, around: Around): Screen {
           tabs.append(tab);
         }
         tabs.insertAdjacentHTML("beforeend", cap("RB"));
-        head.append(tabs);
+        picks.append(tabs);
       }
 
       const missing = unread(kind, from, game);
@@ -233,7 +239,8 @@ function thingsScreen(kind: Kind, from: Things, around: Around): Screen {
       const shown = parts.flatMap(({ tiles }) => tiles);
       first = shown[0]?.thing.key ?? "none";
       if (missing && some.length > 0) list.append(h("p", "bp-list-note", missing.filter(Boolean).map((line) => (/[.]$/.test(line) ? line : `${line}.`)).join(" ")));
-      if (all.note) list.append(h("p", "bp-list-note", all.note));
+      const cut = kept !== "all" && all.unsaid;
+      if (all.note || cut) list.append(h("p", "bp-list-note", all.note || all.unsaid));
       if (shown.length === 0) {
         const [title, text] = some.length === 0 && missing ? missing : nothing(some.some(({ thing }) => thing.have === "unknown"));
         list.append(row("none", title, "", undefined, text));
@@ -242,7 +249,7 @@ function thingsScreen(kind: Kind, from: Things, around: Around): Screen {
       const pictured = some.some(({ thing }) => thing.picture);
       const drawn = parts.flatMap(({ title, note, tiles }) => [
         ...(title ? [heading(title)] : []),
-        ...(note ? [h("p", "bp-list-note", note)] : []),
+        ...(note && !cut ? [h("p", "bp-list-note", note)] : []),
         pictured ? grid(tiles, kit) : lines(tiles, kit),
       ]);
       // Its links are a mouse's. A pad lands on it so it can be read.
@@ -347,11 +354,12 @@ function findPage(each: FindRow, { open }: Around): Screen {
 }
 
 function thingPage(over: string, { name, picture, have }: Pick<Thing, "name" | "picture" | "have">, state: string, rows: () => HTMLElement[]): Screen {
+  let first: string | undefined;
   return {
     section: "home",
-    first: () => undefined,
+    first: () => first,
     draw() {
-      const page = h("div", `bp-screen bp-scroll ${picture ? "bp-figure" : "bp-listpage"}`);
+      const page = h("div", `bp-screen bp-scroll bp-thing ${picture ? "bp-figure" : "bp-listpage"}`);
       const side = h("div", "bp-figure-side");
       const list = h("div", "bp-list");
       list.append(...rows());
@@ -363,6 +371,7 @@ function thingPage(over: string, { name, picture, have }: Pick<Thing, "name" | "
         if (have === "yes") said.insertAdjacentHTML("afterbegin", icon("check"));
         side.append(said);
       }
+      first = list.querySelector<HTMLElement>(".nav")?.dataset.key;
       side.append(list);
       if (picture) page.append(hatArt({ picture, have }, "bp-thing-art"));
       page.append(side);

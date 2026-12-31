@@ -1510,13 +1510,26 @@ body.bp-on .bp {
   flex-basis: 100%;
   margin: 0;
 }
-.bp-library-head > .bp-btn {
+.bp-things-picks {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6em 1.2em;
+}
+.bp-things-picks:empty {
+  display: none;
+}
+.bp-things-picks > .bp-btn {
   height: 2.3em;
   padding: 0 1.1em;
-  align-self: center;
 }
+.bp-things-picks > .bp-tabs {
+  margin: 0;
+}
+/* Clear of the ring around a tile under it. */
 .bp-listpage > .bp-list-h {
-  margin-top: 2em;
+  margin: 2em 0 1.2em;
 }
 .bp-thing-art {
   position: relative;
@@ -1601,6 +1614,16 @@ body.bp-on .bp {
   height: 1.2em;
   color: var(--go);
 }
+/* All of what it adds in a game, which can be three things. */
+.bp-thing .bp-row-value {
+  white-space: normal;
+  text-wrap: balance;
+}
+/* Where it is, which is what the page is opened for. */
+.bp-thing .bp-row-hint {
+  font-size: max(14px * var(--bp-text), 0.94em);
+  text-wrap: pretty;
+}
 .bp-row-art .sky-art {
   width: 100%;
 }
@@ -1620,6 +1643,9 @@ body.bp-on .bp {
   border: 0;
   color: var(--mute);
   font-size: max(14px * var(--bp-text), 0.82em);
+}
+.bp-credit .link-btn {
+  font-size: inherit;
 }
 
 /* How far a game's trophies are, under the page's title. */
