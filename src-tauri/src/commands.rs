@@ -1215,8 +1215,8 @@ pub struct ImportCheck {
 /// What to warn about before a game is imported: whether its emulator rates
 /// it below playing well, whether another console has a version that plays
 /// well, and whether part of this copy is missing, which for an archive only
-/// `game_warning` can say, once it is out. Answered before the long part of an import, unpacking an
-/// archive, starts.
+/// `game_warning` can say, once it is out. Answered before the long
+/// part of an import, unpacking an archive, starts.
 #[tauri::command]
 pub async fn import_check(app: AppHandle, path: String, state: State<'_, InstallState>) -> Result<ImportCheck, String> {
     let cancel = state.cancel_import.clone();

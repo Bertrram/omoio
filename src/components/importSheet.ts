@@ -240,8 +240,8 @@ function sheet(dropped?: string[]): void {
   }
 
   /// What a warning, or a list of them, is headed with: a copy that isn't
-  /// whole, a game without the portal menu, one that may not run well, or, for Imaginators on the Wii U,
-  /// only what its made figures need.
+  /// whole, a game without the portal menu, one that may not run well,
+  /// or, for Imaginators on the Wii U, only what its made figures need.
   function kicker(warnings: ImportWarning[]): string {
     if (warnings.some((warning) => warning.files)) return t("Part of the game is missing");
     if (warnings.every((warning) => warning.portal)) return t("No portal menu yet");
@@ -251,8 +251,9 @@ function sheet(dropped?: string[]): void {
   }
 
   /// Asks before a game that may not run well, one with part of it missing,
-  /// or a Skylanders game the portal menu doesn't work in, is imported. True for Import anyway;
-  /// Cancel, Escape and a click outside the sheet are all false.
+  /// or a Skylanders game the portal menu doesn't work in, is imported. True
+  /// for Import anyway; Cancel, Escape and a click outside the sheet are all
+  /// false.
   function confirmWarning(warning: ImportWarning): Promise<boolean> {
     busy = false;
     sheet.setAttribute("role", "alertdialog");
