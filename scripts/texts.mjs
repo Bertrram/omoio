@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseSync } from "vite";
 import { ownLetters, sayer } from "../src/sentences.ts";
+import { sentences } from "../src/where/places.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const LANGUAGES = path.join(ROOT, "src/languages");
@@ -209,11 +210,13 @@ for (const [english, translated] of [
   if (two(english) !== translated) problems.push(`src/sentences.ts: "${english}" became "${two(english)}"`);
 }
 
-// Written in English with the release and shown as Rust's sentences are.
+// Written in English with the release, or among the facts on where things
+// are found, and shown as Rust's sentences are.
 const news = JSON.parse(fs.readFileSync(path.join(ROOT, "src/whats-new.json"), "utf8"));
 const finished = new Map([
   ...Object.keys(rust).map((english) => [english, "rust.json"]),
   ...[...news.lines, ...news.earlier.lines].map((english) => [english, "src/whats-new.json"]),
+  ...sentences().map((english) => [english, "src/where"]),
 ]);
 const wanted = new Map(inCode);
 for (const [english, where] of finished) {
