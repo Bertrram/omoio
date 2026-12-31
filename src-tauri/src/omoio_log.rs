@@ -6,11 +6,12 @@
 //! are kept at most.
 
 use crate::own_language;
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const LIMIT: u64 = 1024 * 1024;
 
@@ -150,11 +151,23 @@ pub fn line(what: &str) {
 /// second: less than that nobody feels.
 const SLOW: Duration = Duration::from_millis(50);
 
+/// How long the same command then goes unsaid. A menu asks for the pads 20
+/// times a second, and on a PC where each took this long the log would hold
+/// nothing else within the hour.
+const SAID_LATELY: Duration = Duration::from_secs(10);
+
 /// Notes work the page asked for that took long, so what makes Omoio slow on
 /// a player's PC is in the log they send. Not each quick one, which would
 /// push everything else out of the log.
 pub fn if_slow(what: &str, took: Duration, held_the_window: bool) {
+    static SAID: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
     if took >= SLOW {
+        let mut said = SAID.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if said.get(what).is_some_and(|last| last.elapsed() < SAID_LATELY) {
+            return;
+        }
+        said.insert(what.to_string(), Instant::now());
+        drop(said);
         let held = if held_the_window { ", and held the window meanwhile" } else { "" };
         line(&format!("Slow: {what} took {} ms{held}", took.as_millis()));
     }
@@ -204,10 +217,12 @@ mod tests {
         if_slow("a_quick_one", ms(49), true);
         if_slow("a_slow_one", ms(50), false);
         if_slow("a_worse_one", ms(1234), true);
+        if_slow("a_worse_one", ms(1235), true);
         let log = std::fs::read_to_string(path().unwrap()).unwrap();
         assert!(!log.contains("a_quick_one"));
         assert!(log.contains("Slow: a_slow_one took 50 ms\n"));
         assert!(log.contains("Slow: a_worse_one took 1234 ms, and held the window meanwhile\n"));
+        assert!(!log.contains("1235 ms"), "one asked for many times a second fills the log");
     }
 
     #[test]
