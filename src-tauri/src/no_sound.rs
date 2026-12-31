@@ -11,12 +11,19 @@
 //!
 //! Looked at while a game runs, as Windows lists only programs with sound
 //! open. The last look is kept until Omoio closes, since the page is behind
-//! the game while it runs. Only a press changes anything: someone may have
+//! the game while it runs. Only the player changes anything: someone may have
 //! turned the emulator down on purpose.
+//!
+//! The volume a player gives one game is that same volume of Windows'. As
+//! Windows remembers it for the emulator, every game after would get it too,
+//! so what was there before is kept for those (`starts_at`).
 
-use crate::commands::{game_and_emulator, off_the_window};
+use crate::commands::{game_and_emulator, off_the_window, settings_path};
+use crate::core::settings::Settings;
 use crate::session::Session;
 use crate::slow::{Row, Slow};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Manager};
 use windows::core::Interface;
@@ -34,6 +41,9 @@ struct Level {
     muted: bool,
     percent: u8,
 }
+
+/// All the way up.
+const LOUD: Level = Level { muted: false, percent: 100 };
 
 impl Level {
     fn new(muted: bool, volume: f32) -> Self {
@@ -107,9 +117,9 @@ fn in_use(open: &[Open]) -> Option<Level> {
     open.iter().max_by_key(|one| (one.active, !one.active && one.on_default, !one.level.is_silent())).map(|one| one.level)
 }
 
-/// What the emulator has open on every device, and with `turn_up` each turned
-/// all the way up first.
-fn listen(all: &IMMDeviceEnumerator, pid: u32, turn_up: bool) -> Sound {
+/// What the emulator has open on every device, each put on what `change`
+/// answers for it first, from the device's name and the level there now.
+fn listen(all: &IMMDeviceEnumerator, pid: u32, change: &mut dyn FnMut(&str, Level) -> Option<Level>) -> Sound {
     let mut sound = Sound { windows: windows_own(all), ..Sound::default() };
     let mut found = Vec::new();
     let default = unsafe { all.GetDefaultAudioEndpoint(eRender, eConsole) }.ok().and_then(|device| name_of(&device));
@@ -119,7 +129,8 @@ fn listen(all: &IMMDeviceEnumerator, pid: u32, turn_up: bool) -> Sound {
             for at in 0..devices.GetCount()? {
                 // One device that won't answer doesn't hide the others.
                 let device = devices.Item(at)?;
-                let on_default = default.is_some() && name_of(&device) == default;
+                let name = name_of(&device);
+                let on_default = name.is_some() && name == default;
                 let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
                     continue;
                 };
@@ -134,11 +145,12 @@ fn listen(all: &IMMDeviceEnumerator, pid: u32, turn_up: bool) -> Sound {
                         continue;
                     }
                     let volume = one.cast::<ISimpleAudioVolume>()?;
-                    if turn_up {
-                        volume.SetMute(false, std::ptr::null())?;
-                        volume.SetMasterVolume(1.0, std::ptr::null())?;
+                    let level = || Ok::<_, windows::core::Error>(Level::new(volume.GetMute()?.as_bool(), volume.GetMasterVolume()?));
+                    if let Some(to) = change(name.as_deref().unwrap_or_default(), level()?) {
+                        volume.SetMasterVolume(f32::from(to.percent) / 100.0, std::ptr::null())?;
+                        volume.SetMute(to.muted, std::ptr::null())?;
                     }
-                    let level = Level::new(volume.GetMute()?.as_bool(), volume.GetMasterVolume()?);
+                    let level = level()?;
                     found.push(Open { level, active: state == AudioSessionStateActive, on_default });
                     let peak = one.cast::<IAudioMeterInformation>().and_then(|meter| meter.GetPeakValue());
                     sound.gave |= peak.is_ok_and(|peak| peak > 0.0);
@@ -151,6 +163,32 @@ fn listen(all: &IMMDeviceEnumerator, pid: u32, turn_up: bool) -> Sound {
     let _ = on_each();
     sound.emulator = in_use(&found);
     sound
+}
+
+/// How the settings name an emulator on one device.
+fn place(emulator: &str, device: &str) -> String {
+    format!("{emulator} {device}")
+}
+
+/// What the emulator is turned to as a game starts, in percent, where Windows
+/// has it at `now`: the game's own volume, or for a game without one what was
+/// there before another game's. `None` leaves it alone.
+fn starts_at(settings: &mut Settings, title_id: &str, place: &str, now: u8) -> Option<u8> {
+    let Some(&own) = settings.volumes.get(title_id) else {
+        return settings.volumes_before.remove(place);
+    };
+    settings.volumes_before.entry(place.to_string()).or_insert(now);
+    Some(own)
+}
+
+/// Forgets every volume that would keep this emulator down. Windows may still
+/// have it at this game's, so what the next game is given is all the way up.
+fn up_again(settings: &mut Settings, title_id: &str, emulator: &str) {
+    settings.volumes.remove(title_id);
+    let of_it = place(emulator, "");
+    for (_, before) in settings.volumes_before.iter_mut().filter(|(place, _)| place.starts_with(&of_it)) {
+        *before = LOUD.percent;
+    }
 }
 
 /// The last game looked at, by its title id.
@@ -167,6 +205,10 @@ fn held<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub struct Watch {
     title_id: String,
     emulator: &'static str,
+    settings: Option<PathBuf>,
+    /// The devices whose volume is this game's. Each is set once, so one the
+    /// player changes in Windows while they play stays.
+    set_on: HashSet<String>,
     rounds: u32,
     gave: bool,
     /// Whether the look before this one found nothing open.
@@ -174,12 +216,50 @@ pub struct Watch {
     noted: Option<Sound>,
 }
 
+/// Whether any game has a volume of its own, or had when another was played.
+fn any_volume(settings: &Settings) -> bool {
+    !settings.volumes.is_empty() || !settings.volumes_before.is_empty()
+}
+
 /// Every fifth round is ten seconds.
 const EVERY: u32 = 5;
 
 impl Watch {
-    pub fn new(title_id: String, emulator: &'static str) -> Self {
-        Watch { title_id, emulator, rounds: 0, gave: false, missed: false, noted: None }
+    pub fn new(title_id: String, emulator: &'static str, settings: Option<PathBuf>) -> Self {
+        Watch { title_id, emulator, settings, set_on: HashSet::new(), rounds: 0, gave: false, missed: false, noted: None }
+    }
+
+    /// Whether the emulator may still be as loud as the game before this one.
+    pub fn waits(&self) -> bool {
+        self.set_on.is_empty() && self.settings.as_deref().is_some_and(|file| any_volume(&Settings::load(file)))
+    }
+
+    /// Puts the volume of this game on each device the emulator has come to.
+    pub fn set_volume(&mut self, all: &IMMDeviceEnumerator, pid: u32) {
+        let Some(file) = &self.settings else {
+            return;
+        };
+        // Another program can have the file for a moment. A device counts as
+        // set only once the settings were read.
+        if Settings::load(file).unopened {
+            return;
+        }
+        // An emulator can have several open on one device.
+        let mut given: HashMap<String, Option<u8>> = HashMap::new();
+        listen(all, pid, &mut |device, now| {
+            if self.set_on.contains(device) {
+                return None;
+            }
+            let to = given.entry(device.to_string()).or_insert_with(|| {
+                let mut to = None;
+                if any_volume(&Settings::load(file)) {
+                    Settings::edit(file, |settings| to = starts_at(settings, &self.title_id, &place(self.emulator, device), now.percent)).ok()?;
+                }
+                to
+            });
+            to.map(|percent| Level { percent, ..now })
+        });
+        self.set_on.extend(given.into_keys());
     }
 
     /// What to write down, when it isn't as it was.
@@ -189,7 +269,7 @@ impl Watch {
             return None;
         }
         let turn_up = held(&WANTED_UP).as_ref() == Some(&self.title_id);
-        let sound = listen(all, pid, turn_up);
+        let sound = listen(all, pid, &mut |_, _| turn_up.then_some(LOUD));
         if turn_up && sound.emulator.is_some() {
             *held(&WANTED_UP) = None;
         }
@@ -286,7 +366,8 @@ fn answer(app: &AppHandle, title_id: &str, turn_up: bool) -> Result<Slow, String
     let pid = session.playing().filter(|playing| playing.title_id == title_id).and_then(|_| session.pid());
     let mut said = String::new();
     if turn_up {
-        let sound = pid.map(|pid| listen(&all, pid, true)).filter(|sound| sound.emulator.is_some());
+        Settings::edit(&settings_path(app)?, |settings| up_again(settings, title_id, emulator))?;
+        let sound = pid.map(|pid| listen(&all, pid, &mut |_, _| Some(LOUD))).filter(|sound| sound.emulator.is_some());
         said = match sound {
             Some(sound) => {
                 *held(&LAST) = Some((title_id.to_string(), sound));
@@ -302,7 +383,7 @@ fn answer(app: &AppHandle, title_id: &str, turn_up: bool) -> Result<Slow, String
     Ok(Slow {
         about: String::new(),
         rows: rows(emulator, windows_own(&all), last.as_ref()),
-        note: "If none of this helps, save a report under Logs in Omoio's settings on the desktop, and share it on Omoio's Discord."
+        note: "If none of this helps, press Something wrong? on the game's page on the desktop, and share the report on Omoio's Discord."
             .to_string(),
         said,
     })
@@ -319,11 +400,44 @@ pub async fn sound_change(app: AppHandle, title_id: String, id: String) -> Resul
     off_the_window(move || answer(&app, &title_id, id == TURN_UP)).await?
 }
 
+/// The volume this game was given, in percent, or `None` while it has none
+/// of its own.
+#[tauri::command(async)]
+pub fn game_volume(app: AppHandle, title_id: String) -> Result<Option<u8>, String> {
+    Ok(Settings::load(&settings_path(&app)?).volumes.get(&title_id).copied())
+}
+
+/// Keeps a volume for this game, and gives it to the game at once while it
+/// runs.
+#[tauri::command]
+pub async fn set_game_volume(app: AppHandle, title_id: String, percent: u8) -> Result<(), String> {
+    off_the_window(move || {
+        let percent = percent.min(100);
+        let (backend, _) = game_and_emulator(&app, &title_id)?;
+        let file = settings_path(&app)?;
+        Settings::edit(&file, |settings| settings.volumes.insert(title_id.clone(), percent))?;
+        // "Turn it up", pressed before this, would go over it at the start.
+        held(&WANTED_UP).take_if(|wanted| *wanted == title_id);
+        let session = app.state::<Session>();
+        let running = session.playing().filter(|playing| playing.title_id == title_id).and_then(|_| session.pid());
+        let (Some(pid), Some(all)) = (running, devices()) else {
+            return Ok(());
+        };
+        listen(&all, pid, &mut |device, now| {
+            // Kept before it is changed, or `Watch` could take the new level
+            // for the old.
+            Settings::edit(&file, |settings| starts_at(settings, &title_id, &place(backend.name(), device), now.percent)).ok()?;
+            Some(Level { muted: false, percent })
+        });
+        Ok(())
+    })
+    .await?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const LOUD: Level = Level { muted: false, percent: 100 };
     const MUTED: Level = Level { muted: true, percent: 100 };
 
     fn sound(emulator: Option<Level>, gave: bool) -> Sound {
@@ -372,12 +486,41 @@ mod tests {
 
     #[test]
     fn a_moment_without_sound_is_not_taken_for_none() {
-        let mut watch = Watch::new("SSPP52".to_string(), "Dolphin");
+        let mut watch = Watch::new("SSPP52".to_string(), "Dolphin", None);
         assert_eq!(watch.take_in(sound(None, false)), None, "still starting");
         assert_eq!(watch.take_in(sound(Some(LOUD), true)), Some(sound(Some(LOUD), true)));
         assert_eq!(watch.take_in(sound(Some(LOUD), false)), Some(sound(Some(LOUD), true)), "it did give sound");
         assert_eq!(watch.take_in(sound(None, false)), None, "closing");
         assert_eq!(watch.take_in(sound(None, false)), Some(sound(None, true)), "gone for good");
+    }
+
+    #[test]
+    fn a_games_volume_is_not_left_for_the_next_game() {
+        let mut settings = Settings::default();
+        assert_eq!(starts_at(&mut settings, "A", "Cemu tv", 80), None, "nothing chosen, nothing touched");
+        assert!(!any_volume(&settings));
+        settings.volumes.insert("A".to_string(), 30);
+        settings.volumes.insert("B".to_string(), 0);
+        assert_eq!(starts_at(&mut settings, "A", "Cemu tv", 80), Some(30));
+        assert_eq!(starts_at(&mut settings, "B", "Cemu tv", 30), Some(0), "another with its own");
+        assert_eq!(starts_at(&mut settings, "C", "Cemu headset", 100), None, "other speakers keep theirs");
+        assert_eq!(starts_at(&mut settings, "C", "Dolphin tv", 100), None, "and so does another emulator");
+        assert_eq!(starts_at(&mut settings, "C", "Cemu tv", 0), Some(80), "as it was before both");
+        assert_eq!(starts_at(&mut settings, "C", "Cemu tv", 60), None, "once, or a later change in Windows would go");
+        assert_eq!(starts_at(&mut settings, "A", "Cemu tv", 60), Some(30), "still kept");
+        assert_eq!(settings.volumes_before["Cemu tv"], 60);
+    }
+
+    #[test]
+    fn turned_up_is_not_left_low_for_the_next_game() {
+        let mut settings = Settings::default();
+        settings.volumes.insert("A".to_string(), 0);
+        starts_at(&mut settings, "A", "Cemu tv", 80);
+        settings.volumes_before.insert("Dolphin tv".to_string(), 40);
+        up_again(&mut settings, "A", "Cemu");
+        assert!(settings.volumes.is_empty());
+        assert_eq!(starts_at(&mut settings, "C", "Cemu tv", 0), Some(100), "Windows still has the 0");
+        assert_eq!(starts_at(&mut settings, "D", "Dolphin tv", 10), Some(40), "another emulator's is left");
     }
 
     #[test]

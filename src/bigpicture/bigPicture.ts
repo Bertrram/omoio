@@ -8,7 +8,9 @@ import {
   figurePictures,
   type FigurePictures,
   gameCompatibility,
+  gameSettings,
   gameTrophies,
+  gameVolume,
   getSettings,
   firstStart,
   gameModes,
@@ -25,6 +27,7 @@ import {
   portalButton,
   resumeGame,
   setBigPicture,
+  setGameVolume,
   setModeOn,
   setStartInBigPicture,
   startModes,
@@ -69,6 +72,7 @@ import { h, navButton, type Choice, type Kit, type Question, type Screen, type S
 import { skylandersScreen } from "./skylanders";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, trophiesScreen, type Category } from "./settings";
 import { helpScreen } from "./slow";
+import { PICTURE_AND_RATE, pictureAndRate } from "../components/gameSettingsSheet";
 import { SLOW, SOUND } from "../components/slowSheet";
 import { locale, parts, plural, said, saidAs, t } from "../language";
 
@@ -912,6 +916,37 @@ function askWaiting(): void {
   outside = dialogLayer.firstElementChild as HTMLElement;
 }
 
+/// How loud this game is, chosen from a list and heard at once in a game that
+/// runs.
+function volumeButton({ title_id }: Game): HTMLElement {
+  const button = navButton("bp-btn", "game:volume", async () => {
+    const steps = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 0];
+    // The desktop's slider has steps between these.
+    if (now !== null && !steps.includes(now)) steps.push(now);
+    const choices = steps.sort((a, b) => b - a).map((n) => ({ value: String(n), label: t("{percent}%", { percent: n }) }));
+    const picked = await pick(t("Volume"), choices, String(now ?? ""), t("For this game only. The PC's own volume stays as it is."));
+    if (picked === null) return;
+    try {
+      await setGameVolume(title_id, Number(picked));
+      show(Number(picked));
+    } catch (err) {
+      say(typeof err === "string" ? err : t("Couldn't change the volume. Try again."));
+    }
+  });
+  button.dataset.game = title_id;
+  const count = h("span", "bp-btn-count");
+  button.append(t("Volume"), count);
+  let now: number | null = null;
+  const show = (percent: number | null) => {
+    now = percent;
+    count.textContent = percent === null ? "" : t("{percent}%", { percent });
+    count.classList.toggle("gone", percent === null);
+  };
+  show(null);
+  void gameVolume(title_id).then(show).catch(() => {});
+  return button;
+}
+
 function pick(title: string, choices: Choice[], chosen: string, note?: string): Promise<string | null> {
   return new Promise((resolve) => {
     const card = h("div", "bp-dialog-card bp-picker");
@@ -1550,6 +1585,7 @@ function gamePage(titleId: string, section: Section): Screen {
       // Only what this game's emulator offers, as on the desktop.
       const extras = h("div", "bp-page-actions bp-page-extras");
       const offers: [boolean, string, string, () => Screen][] = [
+        [game.features.settings, "picture", PICTURE_AND_RATE, () => gameOptionsScreen(kit, game, section, "picture")],
         [game.features.settings, "settings", t("Settings"), () => gameOptionsScreen(kit, game, section)],
         [game.features.settings, "slow", SLOW.title, () => helpScreen(SLOW, kit, game, section, openGame)],
         // Windows has a volume for every emulator.
@@ -1562,7 +1598,14 @@ function gamePage(titleId: string, section: Section): Screen {
         const button = navButton("bp-btn", `game:${id}`, () => open(make()));
         button.dataset.game = titleId;
         button.textContent = label;
+        if (id === "sound") extras.append(volumeButton(game));
         extras.append(button);
+        if (id === "picture") {
+          void gameSettings(titleId)
+            .then((settings) => button.append(h("span", "bp-btn-count", pictureAndRate(settings))))
+            // Its screen says why.
+            .catch(() => {});
+        }
       }
       if (game.toy_menu && playable(game) && !running) {
         const guide = navButton("bp-btn", "game:toy-guide", () => void showToyGuide(game, () => void play(game)));

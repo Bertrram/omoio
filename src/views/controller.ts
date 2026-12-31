@@ -385,6 +385,7 @@ function keyboardBoard(
   const speed = document.createElement("label");
   speed.className = "key-speed";
   const range = document.createElement("input");
+  range.className = "slider";
   range.type = "range";
   range.min = String(slowest);
   range.max = String(fastest);

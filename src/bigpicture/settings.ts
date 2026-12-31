@@ -63,7 +63,7 @@ import {
   type Trophies,
 } from "../api";
 import { icon } from "../components/icons";
-import { changedCount, putAllBack, GRAPHICS_COME_BACK, GROUP_TITLES, OMOIOS_CHOICE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY, FRAMES, onlySixty, pastScreen, rateWords } from "../components/gameSettingsSheet";
+import { changedCount, putAllBack, GRAPHICS_COME_BACK, GROUP_TITLES, nothingFaster, nothingLarger, OMOIOS_CHOICE, PICTURE_AND_RATE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY, FRAMES, onlySixty, pastScreen, rateWords } from "../components/gameSettingsSheet";
 import {
   ASK_HINT,
   ASK_LABEL,
@@ -422,7 +422,8 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         t("The PS3's region, and the language its games start in unless a game language is picked.")
       ),
       languageRow(kit, screen, settings, languages),
-      row("gen:name", t("Username"), account.username || t("Not set"), undefined, t("Changed in Settings on the desktop, where there is a keyboard."))
+      row("gen:name", t("Username"), account.username || t("Not set"), undefined, t("Changed in Settings on the desktop, where there is a keyboard.")),
+      row("gen:friends-see", t("Name friends see"), settings.friends_see || t("Not set"), undefined, t("Changed in Settings on the desktop, where there is a keyboard."))
     );
     return rows;
   }
@@ -642,7 +643,8 @@ function shown(option: GameOption, value: string | undefined, fallback: string):
   return said(value);
 }
 
-export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Screen {
+/// `only` leaves the picture and the frame rate alone on the screen.
+export function gameOptionsScreen(kit: Kit, game: Game, section: Section, only?: "picture"): Screen {
   let data: GameSettings | null = null;
   /// How many bytes of prepared graphics can be cleared.
   let graphics = 0;
@@ -653,13 +655,14 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
   const screen: Screen = {
     section,
     first: () => {
+      if (only) return "opt:picture";
       if (data && common(data).length > 0 && language) return "gen:language";
       if (data?.picture) return "opt:picture";
       const option = data && common(data)[0];
       return option ? `opt:${option.key}` : "opt:none";
     },
     draw() {
-      const { page, list } = listPage(game.title, t("Settings"));
+      const { page, list } = listPage(game.title, only ? PICTURE_AND_RATE : t("Settings"));
       if (failed) {
         list.append(row("opt:none", failed, ""));
         return page;
@@ -682,18 +685,18 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
       }
       const known = data;
       const options = common(known);
-      if (options.length === 0) {
+      if (options.length === 0 && !only) {
         list.append(row("opt:none", t("Nothing to change yet"), "", undefined, t("Start the game once and its settings appear here.")));
         return page;
       }
-      if (settingsToCome(known)) {
+      if (settingsToCome(known) && !only) {
         list.append(h("p", "bp-list-note", t("Start the game once and the rest of its settings appear here.")));
       }
       const fallback = t("{emulator} default", { emulator: known.emulator });
       if (store.get().playing?.title_id === game.title_id) {
         list.append(h("p", "bp-list-note", t("Changes take effect the next time the game starts.")));
       }
-      if (language) list.append(languageRow(kit, screen, language.settings, language.languages));
+      if (language && !only) list.append(languageRow(kit, screen, language.settings, language.languages));
       const picture = known.picture;
       if (picture) {
         const now = pictureNow(picture, known.chosen);
@@ -713,6 +716,8 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
             hint
           )
         );
+      } else if (only) {
+        list.append(row("opt:picture", t("Picture"), "", undefined, nothingLarger(game.features.packs)));
       }
       const smooth = known.smooth;
       if (smooth) {
@@ -723,7 +728,10 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section): Scree
         } else {
           list.append(row("opt:smooth", FRAMES, smooth.now === null ? PICTURE_NAMES.original : String(smooth.now), () => pickRate(smooth), words));
         }
+      } else if (only) {
+        list.append(row("opt:smooth", FRAMES, "", undefined, nothingFaster(game.features.packs)));
       }
+      if (only) return page;
       let group = "";
       for (const option of options) {
         if (option.group !== group) {

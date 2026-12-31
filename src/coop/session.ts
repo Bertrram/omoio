@@ -431,11 +431,16 @@ export function inviteOver(place: Place): Promise<void> {
   return invite(isLong(now.code ?? "") ? "long" : "short");
 }
 
-/// Keeps the name friends see. Says whether it was kept.
+/// Keeps the name friends see, and gives it back as it was kept.
+export async function rename(name: string): Promise<string> {
+  myName = await coopSetName(name.trim());
+  tell();
+  return myName;
+}
+
+/// The same from the friend screen. Says whether it was kept.
 export function keepName(name: string): Promise<boolean> {
-  return run(async () => {
-    myName = await coopSetName(name.trim());
-  }, t("Couldn't keep that name. Try another."));
+  return run(() => rename(name), t("Couldn't keep that name. Try another."));
 }
 
 export function pasteReply(): Promise<boolean> {

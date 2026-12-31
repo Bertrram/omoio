@@ -952,10 +952,19 @@ fn note_sound_output(app: &AppHandle, pid: u32) {
     let session = app.state::<Session>();
     let mut watch = session.playing().and_then(|playing| {
         let backend = crate::backends::for_console(playing.console)?;
-        Some(crate::no_sound::Watch::new(playing.title_id, backend.name()))
+        Some(crate::no_sound::Watch::new(playing.title_id, backend.name(), crate::commands::settings_path(app).ok()))
     });
     while session.pid() == Some(pid) {
-        std::thread::sleep(std::time::Duration::from_secs(2));
+        // Two seconds of a game as loud as the one before it are too many.
+        for _ in 0..8 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            if let Some(watch) = watch.as_mut().filter(|watch| watch.waits()) {
+                watch.set_volume(&all, pid);
+            }
+        }
+        if let Some(watch) = &mut watch {
+            watch.set_volume(&all, pid);
+        }
         if let Some(said) = heard.look(output()) {
             session.note(said);
         }

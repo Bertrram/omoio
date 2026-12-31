@@ -25,6 +25,9 @@ import {
   removeGame,
   revealFolder,
   startModes,
+  gameVolume,
+  setGameVolume,
+  reportGame,
   CONSOLE_SHORT,
   EMULATOR_OF,
   type Game,
@@ -40,7 +43,7 @@ import { icon, type IconName } from "./icons";
 import { openHost } from "../coop/screen";
 import { PLAY_WITH } from "../coop/words";
 import type { CatalogueSelection } from "../state";
-import { changedCount, GRAPHICS_COME_BACK, openGameSettings } from "./gameSettingsSheet";
+import { changedCount, GRAPHICS_COME_BACK, openGameSettings, PICTURE_AND_RATE, pictureAndRate } from "./gameSettingsSheet";
 import { asksFirst, button } from "./settingRow";
 import { isOneFile, openImportSheet } from "./importSheet";
 import { rawgCredit } from "./rawgCredit";
@@ -345,9 +348,15 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
         <section class="set-card" id="detail-list-card">
           <h2 class="card-h">${t("This game")}</h2>
           <div class="d-list" id="detail-list">
+            ${listRow("picture", "tv", PICTURE_AND_RATE, t("How sharp and how smooth this game is"))}
             ${listRow("settings", "settings-2", t("Game settings"), t("Picture, sound and speed, for this game only"))}
             ${listRow("slow", "gauge", t("Runs slowly?"), t("What can make it lighter on this PC"))}
+            <div class="d-row still" id="detail-volume">
+              ${icon("sliders-horizontal", "d-ico")}${rowWords(t("Volume"), t("For this game only. The PC's own volume stays as it is"))}
+              <input class="slider" type="range" min="0" max="100" step="5" value="100" aria-label="${t("Volume")}"><span class="d-row-v mono"></span>
+            </div>
             ${listRow("sound", "volume-2", t("No sound?"), t("Whether Windows lets this game be heard"))}
+            ${listRow("report", "circle-question-mark", t("Something wrong?"), t("Puts a report about this game on the desktop, to share when you ask for help. Nothing is sent"))}
             ${listRow("language", "languages", t("Game language"), t("One choice for every game, in Settings"))}
             ${listRow("packs", "puzzle", t("Community packs"), t("Fixes and extras other players made"))}
             ${listRow("update", "refresh-cw", t("Game version"), t("Look for official updates"))}
@@ -404,6 +413,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     [offers.updates, "update"],
     [offers.saves, "saves"],
     [offers.settings, "settings"],
+    [offers.settings, "picture"],
     [offers.settings, "slow"],
     [offers.packs, "packs"],
     [offers.language, "language"],
@@ -826,34 +836,87 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     openPacks(game.title_id, game.title, game.console, showPackCount);
 
   const settingsRow = body.querySelector<HTMLButtonElement>("#detail-settings")!;
+  const pictureRow = body.querySelector<HTMLButtonElement>("#detail-picture")!;
   const showSettingsCount = async () => {
     try {
-      const changed = changedCount(await gameSettings(game.title_id));
+      const settings = await gameSettings(game.title_id);
+      const changed = changedCount(settings);
       if (left()) return;
-      settingsRow.disabled = settingsTop.disabled = false;
+      settingsRow.disabled = settingsTop.disabled = pictureRow.disabled = false;
+      valueOf("picture").textContent = pictureAndRate(settings);
       valueOf("settings").textContent = changed === 0 ? t("Default") : t("{changed} changed", { changed });
     } catch (err) {
       if (left()) return;
       // A Wii U disc image's settings are filed under an id only known once
       // the game has run, which the message says.
-      settingsRow.disabled = settingsTop.disabled = true;
-      valueOf("settings").textContent = "";
+      settingsRow.disabled = settingsTop.disabled = pictureRow.disabled = true;
+      valueOf("settings").textContent = valueOf("picture").textContent = "";
       listNote.textContent = typeof err === "string" ? err : t("Couldn't read this game's settings.");
     }
   };
   if (offers.settings && game.set_up) void showSettingsCount();
-  const openSettings = () => openGameSettings(game.title_id, game.title, async () => {
+  const settingsSaved = async () => {
     void showSettingsCount();
+    // The picture and the frame rate can be a pack's.
+    if (offers.packs) void showPackCount();
     // Which portal the game uses decides what its page says.
     store.setGames(await listGames());
-  });
+  };
+  const openSettings = () => openGameSettings(game.title_id, game.title, settingsSaved);
+  pictureRow.onclick = () => openGameSettings(game.title_id, game.title, settingsSaved, { packs: offers.packs });
   settingsRow.onclick = settingsTop.onclick = openSettings;
   body.querySelector<HTMLButtonElement>("#detail-slow")!.onclick = () =>
     openHelp(SLOW, game.title_id, openSettings, () => {
       void showSettingsCount();
       if (offers.packs) void showPackCount();
     });
-  body.querySelector<HTMLButtonElement>("#detail-sound")!.onclick = () => openHelp(SOUND, game.title_id, openSettings, () => {});
+  const volume = body.querySelector<HTMLInputElement>("#detail-volume input")!;
+  const showLoud = (percent: number | null) => (valueOf("volume").textContent = percent === null ? t("Not set") : t("{percent}%", { percent }));
+  const showVolume = async () => {
+    const percent = await gameVolume(game.title_id).catch(() => null);
+    if (left()) return;
+    volume.value = String(percent ?? 100);
+    showLoud(percent);
+  };
+  if (game.set_up) void showVolume();
+  volume.oninput = () => showLoud(Number(volume.value));
+  let saving = false;
+  volume.onchange = async () => {
+    // An arrow key held down changes it faster than it is saved, and two
+    // saved at once could end on the older.
+    if (saving) return;
+    saving = true;
+    try {
+      let saved: string;
+      do {
+        saved = volume.value;
+        await setGameVolume(game.title_id, Number(saved));
+      } while (volume.value !== saved);
+    } catch (err) {
+      listNote.textContent = typeof err === "string" ? err : t("Couldn't change the volume. Try again.");
+      void showVolume();
+    }
+    saving = false;
+  };
+  body.querySelector<HTMLButtonElement>("#detail-sound")!.onclick = () => openHelp(SOUND, game.title_id, openSettings, () => void showVolume());
+
+  const reportRow = body.querySelector<HTMLButtonElement>("#detail-report")!;
+  const reportSays = reportRow.querySelector<HTMLElement>(".d-row-h")!;
+  reportSays.setAttribute("role", "status");
+  reportRow.onclick = async () => {
+    reportRow.disabled = true;
+    valueOf("report").textContent = t("Saving…");
+    try {
+      const name = await reportGame(game.title_id);
+      reportSays.textContent = t("It's on the desktop, called {name}. Share it on Omoio's Discord if you want help", { name });
+    } catch (err) {
+      reportSays.textContent = typeof err === "string" ? err : t("Couldn't save the report.");
+    }
+    valueOf("report").textContent = "";
+    reportRow.disabled = false;
+    // Only where the wait took the focus away, not from where someone is now.
+    if (document.activeElement === document.body) reportRow.focus({ preventScroll: true });
+  };
 
   // One choice for every game, so the row shows it and opens it in Settings.
   const showLanguage = async () => {
