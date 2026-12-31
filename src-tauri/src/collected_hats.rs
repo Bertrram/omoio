@@ -118,10 +118,13 @@ impl Slots {
                 let Some(name) = name.to_str().filter(|name| hat_saves::is_slot(name)) else { continue };
                 any = true;
                 let bytes = bytes_of(&file.path()).unwrap_or_default();
-                if hat_saves::is_unused(name, &bytes) {
+                let hats = hat_saves::read(game, &bytes);
+                // Only of one that can't be read: far into the game, a sound
+                // save can begin like an unused one.
+                if hats.is_none() && hat_saves::is_unused(name, &bytes) {
                     continue;
                 }
-                self.hats.add(hat_saves::read(game, &bytes));
+                self.hats.add(hats);
                 self.trinkets.add(hat_saves::trinkets(game, &bytes));
                 self.treasures.add(hat_saves::treasures(game, &bytes));
             }
@@ -264,6 +267,18 @@ mod tests {
         assert!(!of(&trinkets).lacks.contains(&7) && of(&trinkets).lacks.contains(&30), "a hat's number is no trinket's");
         assert_eq!((of(&treasures).has, of(&treasures).lacks.len()), (BTreeSet::from([300, 314, 316]), 18));
         assert!(told.hats.collected.unwrap().has.contains(&12) && trinkets.whole && treasures.whole);
+    }
+
+    #[test]
+    fn a_sound_save_that_begins_like_an_unused_one_counts() {
+        let saves = Saves::new("far");
+        let far = with_bits(Game::TrapTeam, &[28, 56 + 4, 204 + 11]);
+        assert!(hat_saves::is_unused("E_SLOT_1", &far), "by its first words alone");
+        saves.write("E_SLOT_1", &far);
+        saves.write("E_SLOT_2", &with_bits(Game::TrapTeam, &[]));
+        let told = saves.all(Game::TrapTeam);
+        assert!(told.hats.collected.unwrap().has.contains(&12));
+        assert_eq!(told.treasures.unwrap().collected.unwrap().has, BTreeSet::from([306]));
     }
 
     #[test]
