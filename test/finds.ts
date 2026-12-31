@@ -185,6 +185,11 @@ export const FINDS: [string, () => Promise<void>][] = [
       search("auric");
       say(names() === "Made-up Pipe", names());
       search("");
+      // 215 is in Soda Springs, and Auric sells it too.
+      await open({ hats: [hat(215, "Two-place Hat", ["trapteam"])] });
+      const at = (text: string) => (search(text), tile("Two-place Hat").querySelector(".fig-facts")!.textContent);
+      say(at("auric") === "Auric" && at("soda") === "Soda Springs", `${at("auric")}, ${at("soda")}`);
+      search("");
     },
   ],
   [

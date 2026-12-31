@@ -344,19 +344,20 @@ const trapteam = listed([
   ...NEVER_GIVEN.flatMap(([first, last]) => Array.from({ length: last - first + 1 }, (_, at): Hats[number] => [first + at, NOT_HERE])),
 ]);
 
-/// Spyro's Adventure's that were in the PS3, PC, Xbox 360 or 3DS version
-/// alone. The fifth of that kind, 45, is the Wii's, the only version whose
-/// saves Omoio can read, so none of these can be had in one it reads.
-const OTHER_VERSIONS = [9, 18, 43, 44];
+/// The one of the five without a place in Spyro's Adventure that is the Wii
+/// version's, the only one whose saves Omoio can read.
+const THE_WIIS = 45;
 
 /// Whether what the game never gives is in another version of it.
 export const inOneVersion = (game: SkylandersGame) => game === "spyro";
 
-/// Whether the game gives the hat at all. Trap Team knows the hats of the
-/// games before it, but only a figure that wears one brings it along.
+/// Whether the game gives the hat at all, by whether there is a place for it.
+/// Trap Team knows the hats of the games before it, but only a figure that
+/// wears one brings it along.
 export function isGivenIn(game: SkylandersGame, hat: number): boolean {
-  if (inOneVersion(game)) return !OTHER_VERSIONS.includes(hat);
-  return !HATS[game].each.get(hat)?.includes(NOT_HERE);
+  const { each, rest } = HATS[game];
+  const places = each.get(hat) ?? rest;
+  return (places.length > 0 && !places.includes(NOT_HERE)) || (inOneVersion(game) && hat === THE_WIIS);
 }
 
 export const HATS: Record<SkylandersGame, Listed> = {

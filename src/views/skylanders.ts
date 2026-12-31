@@ -541,7 +541,7 @@ function hatTiles(rows: HatRow[], words: string, pictured: boolean): HTMLElement
   return sortHats(rows, hatSort).flatMap((row) => {
     const match = isWanted(row.have, kept) && hatMatch(row, words);
     if (!match) return [];
-    const place = match.at ? placeName("hat", match.at, row.id) : null;
+    const place = match.at ? placeName("hat", match.at, row.id, {}, (name) => isIn([name], words)) : null;
     // The drawer tells of every game, whichever is chosen.
     return [thingTile(hatThing(row, hatSort, place), hatKey(row) === open, pictured, () => show(hatKey(row) === open ? null : rowsOf("").find(({ id }) => id === row.id)!))];
   });

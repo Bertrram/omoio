@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { isGivenIn } from "./hats.ts";
 import { ADVENTURE_PACKS, chapterOf, LISTS, placesOf, sentences } from "./places.ts";
 
 const rust = readFileSync(new URL("../../src-tauri/src/core/hats.rs", import.meta.url), "utf8");
@@ -86,6 +87,14 @@ test("each place says something, in a level that is one", () => {
   }
   assert.equal(chapterOf("trapteam", "Monster Marsh"), 7);
   assert.equal(chapterOf("swapforce", "Winter Keep"), null);
+});
+
+test("only the hats a game gives count towards having them all", () => {
+  const given = (game, last) => Array.from({ length: last }, (_, at) => at + 1).filter((hat) => isGivenIn(game, hat)).length;
+  assert.deepEqual([given("giants", 253), given("swapforce", 253), given("trapteam", 253)], [89, 147, 118]);
+  // On the Wii, whose saves are the ones that can be read.
+  assert.equal(given("spyro", 253), 41);
+  assert.ok(isGivenIn("spyro", 45) && !isGivenIn("spyro", 9) && !isGivenIn("trapteam", 152) && isGivenIn("superchargers", 12));
 });
 
 test("the sentences are short and written as the rest of Omoio", () => {
