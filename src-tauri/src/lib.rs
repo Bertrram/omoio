@@ -62,6 +62,19 @@ mod window_commands;
 
 pub use real_portal::asked_to_change;
 
+/// Notes the commands that hold the window up (`omoio_log::if_slow`). A plain
+/// command does all its work in here, on the window's thread. An async one is
+/// only started, and `commands::off_the_window` times what it does.
+fn timed(run: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        let name = invoke.message.command().to_string();
+        let asked = std::time::Instant::now();
+        let known = run(invoke);
+        omoio_log::if_slow(&name, asked.elapsed(), true);
+        known
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     omoio_log::say_if_start_fails();
@@ -206,7 +219,8 @@ pub fn run() {
             omoio_log::line("Starting: all is tidied up");
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(timed(tauri::generate_handler![
+            commands::library_drawn,
             commands::get_hardware_info,
             commands::get_rpcs3_version,
             commands::install_rpcs3,
@@ -488,7 +502,7 @@ pub fn run() {
             commands::pads_connected,
             commands::pads_to_press,
             pad_battery::pad_batteries,
-        ])
+        ]))
         .build(tauri::generate_context!())
         .map(|app| {
             app.run(|app, event| {

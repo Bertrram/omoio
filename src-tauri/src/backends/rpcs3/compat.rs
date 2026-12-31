@@ -236,15 +236,22 @@ fn read_cache(app: &AppHandle) -> Option<Cache> {
     (cache.version == CACHE_VERSION).then_some(cache)
 }
 
-/// The status we have for a title, and whether the copy it came from is old
-/// enough to be worth refreshing. `None` when we have never downloaded the
-/// list, or when the list simply has no result for this title.
-pub fn look_up(app: &AppHandle, title_id: &str) -> (Option<Entry>, bool) {
-    let Some(cache) = read_cache(app) else {
-        return (None, true);
+/// What the list says of a title.
+pub struct Found {
+    /// `None` when we have never downloaded the list, or when the list has no
+    /// result for this title.
+    pub entry: Option<Entry>,
+    /// The copy is old enough to be worth refreshing, or there is none.
+    pub stale: bool,
+    pub have_list: bool,
+}
+
+pub fn look_up(app: &AppHandle, title_id: &str) -> Found {
+    let Some(mut cache) = read_cache(app) else {
+        return Found { entry: None, stale: true, have_list: false };
     };
     let stale = now().saturating_sub(cache.fetched) > STALE_AFTER.as_secs();
-    (cache.titles.get(title_id).cloned(), stale)
+    Found { entry: cache.titles.remove(title_id), stale, have_list: true }
 }
 
 pub fn have_list(app: &AppHandle) -> bool {

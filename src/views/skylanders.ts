@@ -665,18 +665,23 @@ function drawKept(): void {
 }
 
 let asked = 0;
+/// What the figures and the hats on the page were drawn from.
+let figuresFrom = "";
+let hatsFrom = "";
 
 /// Read again each time the page comes up, since a game may have written to
-/// a figure. What is on the screen stays until the answer is there.
+/// a figure. What is on the screen stays until the answer is there, and also
+/// after it when nothing has changed. The day is part of it, as the page says
+/// "today".
 async function arrived(): Promise<void> {
   const ask = ++asked;
-  void readHats(ask);
-  const [found, used, villains] = await Promise.all([
-    skylandersCollection().catch(() => null),
-    usedSkylanders().catch((): UsedSkylander[] => []),
-    listVillains().catch((): Villain[] => []),
-  ]);
+  const reading = usedSkylanders().catch((): UsedSkylander[] => []);
+  void readHats(ask, reading);
+  const [found, used, villains] = await Promise.all([skylandersCollection().catch(() => null), reading, listVillains().catch((): Villain[] => [])]);
   if (ask !== asked) return;
+  const from = JSON.stringify([found, used, villains, new Date().toDateString()]);
+  if (from === figuresFrom) return;
+  figuresFrom = from;
   unread = found === null;
   collection = found ?? { games: [], used: [], figures: [], pictures: {} };
   entries = readEntries(collection, used, villains);
@@ -689,11 +694,15 @@ async function arrived(): Promise<void> {
 }
 
 /// On their own, since they can wait for a disc image on a drive that sleeps.
-async function readHats(ask: number): Promise<void> {
-  const [read, collected] = await Promise.all([skylanderHats().catch(() => NO_HATS), collectedHats().catch((): CollectedHats[] => [])]);
+async function readHats(ask: number, reading: Promise<UsedSkylander[]>): Promise<void> {
+  const inSaves = async () => collectedHats((await reading).flatMap(({ hat_id: hat }) => hat ?? []));
+  const [read, collected] = await Promise.all([skylanderHats().catch(() => NO_HATS), inSaves().catch((): CollectedHats[] => [])]);
   if (ask !== asked) return;
   hats = { hats: read, collected };
   void readHatsByItself(() => hats.hats.read_from);
+  const from = JSON.stringify(hats);
+  if (from === hatsFrom) return;
+  hatsFrom = from;
   // The figures come with them, once they are read.
   if (!collection) return;
   const at = section;
@@ -720,6 +729,9 @@ head.append(
 );
 drawKept();
 onceRead(() => {
+  // A picture read again keeps its name, and the page would take it for the
+  // one it has.
+  figuresFrom = hatsFrom = "";
   if (store.get().view === "skylanders") void arrived();
 });
 

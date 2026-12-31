@@ -18,6 +18,7 @@ commands.allow = [
     "look_for_firmware",
     "install_firmware",
     "list_games",
+    "library_drawn",
     "library_notice",
     "import_game",
     "find_game",

@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const LIMIT: u64 = 1024 * 1024;
 
@@ -146,6 +146,20 @@ pub fn line(what: &str) {
     let _ = writeln!(file, "{} {what}", stamp(now.as_millis() as u64));
 }
 
+/// How long a command may take before the log says so. Three frames at 60 a
+/// second: less than that nobody feels.
+const SLOW: Duration = Duration::from_millis(50);
+
+/// Notes work the page asked for that took long, so what makes Omoio slow on
+/// a player's PC is in the log they send. Not each quick one, which would
+/// push everything else out of the log.
+pub fn if_slow(what: &str, took: Duration, held_the_window: bool) {
+    if took >= SLOW {
+        let held = if held_the_window { ", and held the window meanwhile" } else { "" };
+        line(&format!("Slow: {what} took {} ms{held}", took.as_millis()));
+    }
+}
+
 /// `2026-12-09 14:03:07.250`, from milliseconds since 1970 in UTC. The
 /// date is Howard Hinnant's `civil_from_days`
 /// (howardhinnant.github.io/date_algorithms.html), as no crate in the build
@@ -174,7 +188,7 @@ pub fn stamp(millis: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{failed_at, IN_THE_LOG, line, path, read_in, stamp, NO_WINDOW, PAGE, WINDOW};
+    use super::{failed_at, if_slow, IN_THE_LOG, line, path, read_in, stamp, NO_WINDOW, PAGE, WINDOW};
 
     #[test]
     fn a_test_never_writes_to_the_players_own_log() {
@@ -182,6 +196,18 @@ mod tests {
         assert!(!written.starts_with(std::env::var_os("APPDATA").unwrap()));
         line("written by a test");
         assert!(std::fs::read_to_string(&written).unwrap().contains("written by a test"));
+    }
+
+    #[test]
+    fn only_a_slow_command_is_noted() {
+        let ms = std::time::Duration::from_millis;
+        if_slow("a_quick_one", ms(49), true);
+        if_slow("a_slow_one", ms(50), false);
+        if_slow("a_worse_one", ms(1234), true);
+        let log = std::fs::read_to_string(path().unwrap()).unwrap();
+        assert!(!log.contains("a_quick_one"));
+        assert!(log.contains("Slow: a_slow_one took 50 ms\n"));
+        assert!(log.contains("Slow: a_worse_one took 1234 ms, and held the window meanwhile\n"));
     }
 
     #[test]
