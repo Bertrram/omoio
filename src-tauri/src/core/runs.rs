@@ -1078,7 +1078,8 @@ pub fn view(run: &Run) -> RunView {
     }
     let left = now.slots.iter().filter(|slot| slot.state != State::Out).count();
     let count = match run.setup.mode {
-        Mode::Unboxing => format!("{} of {}", now.slots.len(), draws::pool(now.game, run.setup.group).len()),
+        // An earlier game can have fewer to draw than are in the run already.
+        Mode::Unboxing => format!("{} of {}", now.slots.len(), draws::pool(now.game, run.setup.group).len().max(now.slots.len())),
         Mode::Surprise => format!("{} met", now.slots.len()),
         Mode::OneElement => format!("{} only", run.setup.element.map_or_else(String::new, element_name)),
         Mode::LastStanding | Mode::Daily => match (now.slots.len(), left) {
@@ -1440,6 +1441,27 @@ mod tests {
             does(&mut run, Action::Chapter);
             assert!(all(&run).pack.is_none());
         }
+    }
+
+    #[test]
+    fn a_group_an_earlier_game_lacks_waits_there_and_is_drawn_again_after() {
+        let unboxing = started(Setup { group: Some(Group::TrapMasters), ..setup(Mode::Unboxing, Game::TrapTeam) });
+        let mut run = unboxing.clone();
+        go_on_in(&mut run, played(Game::Giants), Game::Giants, 0);
+        assert!(!can_play(&run));
+        assert_eq!(all(&run).count, "3 of 3");
+        does(&mut run, Action::Chapter);
+        assert!(all(&run).pack.is_none());
+        go_on_in(&mut run, played(Game::TrapTeam), Game::TrapTeam, 0);
+        assert_eq!(all(&run).count, "3 of 18");
+        does(&mut run, Action::Chapter);
+        assert_eq!(pack(&run).len(), 3);
+
+        let mut run = started(Setup { group: Some(Group::TrapMasters), ..setup(Mode::Surprise, Game::TrapTeam) });
+        go_on_in(&mut run, played(Game::Giants), Game::Giants, 0);
+        assert!(!can_play(&run));
+        go_on_in(&mut run, played(Game::TrapTeam), Game::TrapTeam, 0);
+        assert!(can_play(&run));
     }
 
     #[test]
