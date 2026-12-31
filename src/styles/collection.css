@@ -556,15 +556,15 @@
 /* The faces of the ones wearing it. */
 .hat-on {
   position: absolute;
-  left: 7px;
-  bottom: 7px;
+  inset: auto 7px 7px;
   display: flex;
+  flex-wrap: wrap;
   gap: 3px;
 }
 .hat-on .sky-art,
 .hat-more {
-  width: 26px;
-  height: 26px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--r-s);
   box-shadow: 0 0 0 1px var(--line2);
 }
