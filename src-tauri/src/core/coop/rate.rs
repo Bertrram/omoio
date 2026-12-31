@@ -202,11 +202,15 @@ impl Rate {
         // bad to count alone.
         let lately = self.losses.iter().sum::<f32>() / SECOND as f32;
 
+        // Once less is sent than every picture takes, loss that isn't heavy is
+        // the line's own. It must not keep the picture down there for good.
+        let own = self.few && self.loss <= NARROW;
+
         let rested = since_cut.is_none_or(|since| since >= CUT_EVERY);
         // While a queue empties the trip stays long for a while, and that is
         // no reason to send less still unless it gets longer.
         let fills = self.queued >= 2 && (self.after.is_none() || line.delay_up_us > 5_000);
-        if rested && (fills || lately > TOO_LOST) {
+        if rested && (fills || (lately > TOO_LOST && !own)) {
             let before = self.total;
             self.cut(lost, line, at_ms);
             self.before = (at_once && self.after.is_some()).then_some(before);
@@ -221,7 +225,7 @@ impl Rate {
                 self.low = self.delay;
                 self.settle(carries, at_ms);
             }
-        } else if up >= QUEUED / 2 || lately > 0.02 {
+        } else if up >= QUEUED / 2 || (lately > 0.02 && !own) {
             self.clean_since = Some(at_ms);
         } else if at_ms.saturating_sub(*self.clean_since.get_or_insert(at_ms)) >= CLEAN {
             // A few seconds of loss take it all the way down on a line that
@@ -512,6 +516,30 @@ mod tests {
         for turn in 0..1_200 {
             let setting = rate.hear(Line { lost: 0.02, mended: 0.06, ..FINE }, turn * 100);
             assert!(rate.total_kbps() >= 2_000 && setting.fps == 60, "{} kbit/s at {turn}", rate.total_kbps());
+        }
+    }
+
+    #[test]
+    fn one_bad_moment_on_a_line_that_always_loses_some_passes() {
+        for lost in [0.03, 0.08] {
+            let steady = Line { lost, kbps: 6_000, ..FINE };
+            let burst = Line { lost: 0.6, ..steady };
+            let later = |delay_up_us| Line { delay_up_us, ..steady };
+            let spike = [later(100_000), steady, steady, steady, later(-100_000)];
+            for moment in [&[burst; 10][..], &spike[..]] {
+                let mut rate = Rate::new(Place::Elsewhere);
+                let lines = std::iter::repeat_n(steady, 600).chain(moment.iter().copied()).chain(std::iter::repeat_n(steady, 3_000));
+                let after = 600 + moment.len() + 600;
+                let mut halved = 0;
+                for (turn, line) in lines.enumerate() {
+                    let setting = rate.hear(line, turn as u64 * 100);
+                    if turn >= after {
+                        assert!(rate.total_kbps() >= 1_999, "{lost}: {} at {turn}", rate.total_kbps());
+                        halved += u32::from(setting.fps == FEWER);
+                    }
+                }
+                assert_eq!(halved, 0, "{lost}: reports with half the pictures, a minute after");
+            }
         }
     }
 
