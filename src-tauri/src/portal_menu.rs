@@ -1054,14 +1054,15 @@ fn can_replace(copy: &[u8], now: &[u8]) -> bool {
 
 /// Puts a kept copy of one of the user's figures back in its place, whole
 /// and as it was. The figure as it is now becomes a copy first, so this can
-/// be undone the same way.
-pub fn restore(app: &AppHandle, figure: &str, copy: &str) -> Result<(), String> {
+/// be undone the same way. `left` is the sum of what a change left, when this
+/// undoes it (`figure_change::Changed`).
+pub fn restore(app: &AppHandle, figure: &str, copy: &str, left: Option<&str>) -> Result<(), String> {
     let path = saved(app, figure)?;
     crate::coop::away::is_here(app, path)?;
     let taken = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    restore_from(path, Path::new(copy), &backups(app)?, taken)?;
+    restore_from(path, Path::new(copy), &backups(app)?, taken, left)?;
     crate::omoio_log::line(&format!(
         "Put back {}'s copy {}",
         in_log(character_of(app, path)),
@@ -1120,7 +1121,7 @@ pub(crate) fn put_in_place(figure: &Path, old: &[u8], new: &[u8], write: impl Fn
     Err(if holds(old) { NotPut::PutBack } else { NotPut::Broken })
 }
 
-fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Result<(), String> {
+fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64, left: Option<&str>) -> Result<(), String> {
     use std::io::Read;
     let _turn = one_at_a_time();
     let as_it_was = || "Couldn't put that copy back. The figure is as it was.".to_string();
@@ -1137,6 +1138,10 @@ fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Resul
     })?;
     let mut now = Vec::new();
     file.read_to_end(&mut now).map_err(failed)?;
+    if left.is_some_and(|left| crate::figure_change::sum(&now) != left) {
+        let name = figure.file_stem().unwrap_or_default().to_string_lossy();
+        return Err(format!("{name} has been played since the change, so it stays as it is. The one from before is among its earlier copies."));
+    }
     if !copies_of(figure, &now, backups).iter().any(|kept| kept.path == copy) {
         return Err("That copy isn't of this figure, or isn't there any more.".to_string());
     }
@@ -2715,16 +2720,19 @@ mod tests {
 
         // As it is while the figure is on the portal: refused, and unchanged.
         let on = std::fs::OpenOptions::new().read(true).write(true).open(&figure).unwrap();
-        assert!(restore_from(&figure, &rich, &backups, 300).unwrap_err().contains("on the portal"));
+        assert!(restore_from(&figure, &rich, &backups, 300, None).unwrap_err().contains("on the portal"));
         drop(on);
         assert_eq!(std::fs::read(&figure).unwrap(), played(1));
 
         std::fs::write(&figure, played(2)).unwrap();
-        restore_from(&figure, &rich, &backups, 300).unwrap();
+        let left = crate::figure_change::sum(&played(1));
+        assert!(restore_from(&figure, &rich, &backups, 300, Some(&left)).unwrap_err().contains("played since"));
+        assert_eq!(std::fs::read(&figure).unwrap(), played(2), "what was played since a change isn't undone with it");
+        restore_from(&figure, &rich, &backups, 300, None).unwrap();
         assert_eq!(std::fs::read(&figure).unwrap(), played(9));
         let undo = backups.join("King Pen.sky").join("300.sky");
         assert_eq!(std::fs::read(&undo).unwrap(), played(2), "what it was is kept");
-        restore_from(&figure, &undo, &backups, 400).unwrap();
+        restore_from(&figure, &undo, &backups, 400, Some(&crate::figure_change::sum(&played(9)))).unwrap();
         assert_eq!(std::fs::read(&figure).unwrap(), played(2));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2739,7 +2747,7 @@ mod tests {
             back_up_into(&figure, &backups, 100 + u64::from(n)).unwrap();
         }
         std::fs::write(&figure, played(77)).unwrap();
-        restore_from(&figure, &backups.join("King Pen.sky").join("100.sky"), &backups, 900).unwrap();
+        restore_from(&figure, &backups.join("King Pen.sky").join("100.sky"), &backups, 900, None).unwrap();
         assert_eq!(std::fs::read(&figure).unwrap(), played(0));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2755,7 +2763,7 @@ mod tests {
         }
         std::fs::write(&figure, played(77)).unwrap();
         let folder = backups.join("King Pen.sky");
-        restore_from(&figure, &folder.join("1005.sky"), &backups, 5).unwrap();
+        restore_from(&figure, &folder.join("1005.sky"), &backups, 5, None).unwrap();
         assert_eq!(std::fs::read(&figure).unwrap(), played(5));
         let copies = copies_in(&folder);
         assert_eq!(copies.len(), BACKUPS_KEPT);
@@ -2779,7 +2787,7 @@ mod tests {
         let outside = root.join("100.sky");
         std::fs::write(&figure, played(1)).unwrap();
         std::fs::write(&outside, played(2)).unwrap();
-        assert!(restore_from(&figure, &outside, &root.join("Backups"), 100).is_err());
+        assert!(restore_from(&figure, &outside, &root.join("Backups"), 100, None).is_err());
         assert_eq!(std::fs::read(&figure).unwrap(), played(1));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -2817,7 +2825,7 @@ mod tests {
         let offered = copies_of(&renamed, &std::fs::read(&renamed).unwrap(), &backups);
         assert_eq!(offered.iter().filter(|copy| copy.before_change).count(), 2);
         let oldest = offered.last().unwrap();
-        restore_from(&renamed, &oldest.path, &backups, 5000).unwrap();
+        restore_from(&renamed, &oldest.path, &backups, 5000, None).unwrap();
         assert_eq!(std::fs::read(&renamed).unwrap(), played(1));
         let _ = std::fs::remove_dir_all(&root);
     }

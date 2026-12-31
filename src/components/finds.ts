@@ -108,7 +108,7 @@ export interface FindGroup {
   saves: InSaves | null;
 }
 
-export const NO_FINDS: SkylanderFinds = { games: [], read_from: [], locked: null };
+export const NO_FINDS: SkylanderFinds = { games: [], read_from: [], locked: [] };
 
 const SETS = { trinket: "trinkets", treasure: "treasures" } as const;
 
@@ -140,10 +140,9 @@ export function findSources(kind: FindKind, finds: SkylanderFinds, game: Skyland
   return finds.read_from.filter(({ title }) => wanting.some((each) => isNamed(title, each.game)));
 }
 
-/// The game left out of those for its encrypted disc image, where that is one
-/// of these.
+/// The newest game left out of those for its encrypted disc image.
 export function findLocked(kind: FindKind, { games, locked }: SkylanderFinds, game: SkylandersGame | ""): string | null {
-  return locked && games.some((each) => each[SETS[kind]]?.length === 0 && (!game || each.game === game) && isNamed(locked, each.game)) ? locked : null;
+  return locked.find((title) => games.some((each) => each[SETS[kind]]?.length === 0 && (!game || each.game === game) && isNamed(title, each.game))) ?? null;
 }
 
 /// By Omoio's own name for each, "Skylanders Giants" (figures.rs), never the

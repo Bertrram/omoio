@@ -3,6 +3,7 @@ import {
   figureChange,
   figureCopies,
   restoreFigure,
+  type ChangedFigure,
   type FigureChange,
   type FigureCopy,
   type FigureRefused,
@@ -55,9 +56,8 @@ interface Around {
   drawn(land?: string): void;
   /// Leaves the page, and asks nothing.
   close(): void;
-  /// The figure is changed. `copy` is what it was, null when it was so
-  /// already.
-  saved(copy: string | null): void;
+  /// The figure is changed, or null when it was so already.
+  saved(done: ChangedFigure | null): void;
   /// It is as it was, after a change that broke off.
   putBack(): void;
   openCopies(): void;
@@ -299,9 +299,9 @@ function figureEditor(first: Found, asked: FigureChange, around: Around): Editor
     note = null;
     paint();
     try {
-      const copy = await changeFigure(file, change.sum, wanted);
+      const done = await changeFigure(file, change.sum, wanted);
       saving = false;
-      around.saved(copy);
+      around.saved(done);
     } catch (err) {
       saving = false;
       await failed(reason(err, name));
@@ -383,7 +383,7 @@ export async function openEditor(figure: UsedSkylander, around: Around): Promise
 export async function changeOver(
   over: HTMLElement,
   figure: UsedSkylander,
-  { closed, ...then }: { saved(copy: string | null): void; putBack(): void; openCopies(): void; closed(): void }
+  { closed, ...then }: { saved(done: ChangedFigure | null): void; putBack(): void; openCopies(): void; closed(): void }
 ): Promise<boolean> {
   const editor = await openEditor(figure, {
     drawn: (land) => {
@@ -391,7 +391,7 @@ export async function changeOver(
       if (land) editor?.page().querySelector<HTMLElement>(`[data-key="${land}"]`)?.focus();
     },
     close: leave,
-    saved: (copy) => (leave(), then.saved(copy)),
+    saved: (done) => (leave(), then.saved(done)),
     putBack: () => (leave(), then.putBack()),
     openCopies: () => (leave(), then.openCopies()),
   });

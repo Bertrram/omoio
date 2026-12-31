@@ -138,8 +138,9 @@ pub struct Overview {
     games: Vec<InGame>,
     /// Those with some to read, the newest first.
     read_from: Vec<Source>,
-    /// The newest left out of those because its disc image is encrypted.
-    locked: Option<&'static str>,
+    /// Those left out of those because their disc image is encrypted, the
+    /// newest first.
+    locked: Vec<&'static str>,
 }
 
 /// A line of the game's text as it can be shown, with a line break in it as a
@@ -356,7 +357,7 @@ mod tests {
             [(Game::SuperChargers, None, Some(0)), (Game::TrapTeam, Some(3), Some(0)), (Game::SwapForce, None, Some(3)), (Game::Giants, None, Some(0))]
         );
         data.library(&[GAMES[0], GAMES[6]]);
-        assert_eq!(data.overview(), Overview { games: vec![], read_from: vec![], locked: None });
+        assert_eq!(data.overview(), Overview { games: vec![], read_from: vec![], locked: vec![] });
     }
 
     /// The page's tests take their answer from the same file, so what they
@@ -376,6 +377,20 @@ mod tests {
         let sent: serde_json::Value = serde_json::from_str(&sent).unwrap();
         let given: serde_json::Value = serde_json::from_str(include_str!("../../test/finds/skylander_finds.json")).unwrap();
         assert_eq!(sent, given, "{sent}");
+    }
+
+    #[test]
+    fn every_game_with_an_encrypted_image_is_named() {
+        let data = Data::new("locked");
+        let mut image = vec![0; 0x1000];
+        image[0xF70..0xF80].copy_from_slice(b"Encrypted 3K BLD");
+        std::fs::write(data.0.join("game.iso"), image).unwrap();
+        let path = serde_json::to_string(&data.0.join("game.iso")).unwrap();
+        let library = std::fs::read_to_string(data.0.join("library.json")).unwrap().replace(r#""path":"x""#, &format!(r#""path":{path}"#));
+        data.write("library.json", &library);
+        let found = data.overview();
+        assert_eq!(found.locked, [Game::TrapTeam.name(), Game::Giants.name()], "the PS3's, the newest first");
+        assert_eq!(data.asks(), ["WUD4", "WUD1", "WUD3"]);
     }
 
     #[test]

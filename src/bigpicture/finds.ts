@@ -99,7 +99,7 @@ const NAMES: Record<Kind, string> = { hat: t("Hats"), trinket: FIND_WORDS.trinke
 const MARKS: Record<Kind, string> = { hat: HAT_ICON, ...FIND_ICONS };
 
 function hatsOf(from: Things, game: SkylandersGame | "", around: Around): List {
-  const { rows, never } = hatsIn(from.hats, from.used, from.games, game);
+  const { rows, counted, never } = hatsIn(from.hats, from.used, from.games, game);
   const every = new Map(hatRows(from.hats, from.used, "").map((each) => [each.id, each]));
   // Its page tells of every game, whichever is chosen.
   const tiles = (some: HatRow[]) =>
@@ -109,7 +109,7 @@ function hatsOf(from: Things, game: SkylandersGame | "", around: Around): List {
     const [title, note] = neverWords(from.games, game);
     parts.push({ title, note, tiles: tiles(never) });
   }
-  return { count: hatsCount(rows), note: rows.length > 0 ? hatsNote(from.hats, game) : "", parts, games: from.games };
+  return { count: hatsCount(counted), note: rows.length > 0 ? hatsNote(from.hats, game) : "", parts, games: from.games };
 }
 
 function findsOf(kind: FindKind, from: Things, game: SkylandersGame | "", around: Around): List {
@@ -134,7 +134,9 @@ const listOf = (kind: Kind, from: Things, game: SkylandersGame | "", around: Aro
 function unread(kind: Kind, { hats: { hats }, finds }: Things, game: SkylandersGame | ""): [string, string] | null {
   const sources = kind === "hat" ? hats.read_from : findSources(kind, finds, game);
   if (sources.length > 0) {
-    return [t("The pictures haven't been taken from {game} yet", { game: list(sources.map(({ title }) => title)) }), t("Open the Skylanders page on the desktop to get them.")];
+    // The PS3's copy and the Wii U's have one title.
+    const titles = [...new Set(sources.map(({ title }) => title))];
+    return [t("The pictures haven't been taken from {game} yet", { game: list(titles) }), t("Open the Skylanders page on the desktop to get them.")];
   }
   if (kind === "hat" && hats.hats.some(({ picture }) => picture)) return null;
   const locked = kind === "hat" ? hats.locked : findLocked(kind, finds, game);
@@ -322,7 +324,7 @@ function factRows(title: string, facts: [string, string][]): HTMLElement[] {
 function wearerRows(title: string, worn: UsedSkylander[], open: (figure: UsedSkylander) => void): HTMLElement[] {
   if (worn.length === 0) return [];
   const rows = worn.map((figure) => {
-    const line = row(`worn:${figure.name}`, figure.nickname ?? figure.name, "", () => open(figure));
+    const line = row(`worn:${figure.file}`, figure.nickname ?? figure.name, "", () => open(figure));
     line.dataset.hint = t("Open");
     const art = h("span", "bp-row-art");
     art.append(skylanderPicture(figure));

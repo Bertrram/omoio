@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { figureChange, figureCopies, restoreFigure, skylandersCollection, usedSkylanders, type FigureChange, type FigureRefused, type SkylandersCollection, type UsedSkylander } from "../api";
+import { figureChange, figureCopies, restoreFigure, skylandersCollection, usedSkylanders, type ChangedFigure, type FigureChange, type FigureRefused, type SkylandersCollection, type UsedSkylander } from "../api";
 import { aboutCopies } from "../components/earlierCopies";
 import { asItWasText, changedText, changeLabel, copyText } from "../components/figureEditor";
 import { upgradePath } from "../components/upgradePath";
@@ -75,7 +75,7 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
 
   const screen: Screen = {
     section: "home",
-    first: () => (!all?.length ? "sky:none" : most() ? "sky:most" : `sky:${sortSkylanders(all, sort)[0].name}`),
+    first: () => (!all?.length ? "sky:none" : most() ? "sky:most" : `sky:${sortSkylanders(all, sort)[0].file}`),
     draw() {
       const { page, list } = listPage("", "Skylanders");
       if (state === "failed") {
@@ -133,7 +133,7 @@ function opens(className: string, key: string, figure: UsedSkylander, open: Open
 }
 
 function tile(figure: UsedSkylander, open: Open): HTMLElement {
-  const made = opens("bp-fig", `sky:${figure.name}`, figure, open);
+  const made = opens("bp-fig", `sky:${figure.file}`, figure, open);
   const far = [figure.level === null ? "" : t("Level {level}", { level: figure.level }), figure.seconds === null ? "" : playTimeText(figure.seconds)];
   made.append(skylanderPicture(figure), h("span", "bp-tile-name", figure.name), h("span", "bp-tile-meta", far.filter(Boolean).join(" · ")));
   return made;
@@ -172,7 +172,7 @@ function skylanderScreen(kit: Kit, first: UsedSkylander, again: () => Promise<Us
   /// The game that ran when that was asked.
   let askedIn: string | null | undefined;
   /// What was done to it, and the copy it was before.
-  let told: { text: string; undo?: string } | null = null;
+  let told: { text: string; undo?: ChangedFigure } | null = null;
 
   const ask = async () => {
     askedIn = store.get().playing?.title_id ?? null;
@@ -180,16 +180,16 @@ function skylanderScreen(kit: Kit, first: UsedSkylander, again: () => Promise<Us
     kit.redraw(screen);
   };
 
-  const changed = async (text: string, undo?: string) => {
+  const changed = async (text: string, undo?: ChangedFigure) => {
     told = { text, undo };
     figure = (await again()).find(({ file }) => file === figure.file) ?? figure;
     screen.left = "change";
     await ask();
   };
 
-  const putBack = async (copy: string, text: string) => {
+  const putBack = async (copy: string, text: string, left?: string) => {
     try {
-      await restoreFigure(figure.file, copy);
+      await restoreFigure(figure.file, copy, left);
       await changed(text);
     } catch (err) {
       kit.say(typeof err === "string" ? err : t("Couldn't put that copy back."));
@@ -214,7 +214,7 @@ function skylanderScreen(kit: Kit, first: UsedSkylander, again: () => Promise<Us
 
   const openChange = () => {
     const page = changeScreen(kit, figure, {
-      saved: (copy) => void (copy && changed(changedText(figure.name), copy)),
+      saved: (done) => void (done && changed(changedText(figure.name), done)),
       putBack: () => void changed(asItWasText(figure.name)),
       openCopies: () => void pickCopy(),
       refused() {
@@ -245,7 +245,7 @@ function skylanderScreen(kit: Kit, first: UsedSkylander, again: () => Promise<Us
       const actions = h("div", "bp-figure-actions");
       const { undo } = told ?? {};
       if (undo) {
-        const back = navButton("bp-btn", "undo", () => void putBack(undo, asItWasText(figure.name)));
+        const back = navButton("bp-btn", "undo", () => void putBack(undo.copy, asItWasText(figure.name), undo.sum));
         back.textContent = t("Undo");
         actions.append(back);
       }
@@ -262,7 +262,8 @@ function skylanderScreen(kit: Kit, first: UsedSkylander, again: () => Promise<Us
         open.dataset.hint = t("Open");
         if (blocked) {
           open.setAttribute("aria-disabled", "true");
-          open.onclick = () => kit.say(blocked);
+          // A visit to a friend's game ends with this page still up.
+          open.onclick = () => void ask().then(() => change?.blocked && kit.say(change.blocked));
         }
         actions.append(open);
       }

@@ -3603,10 +3603,11 @@ pub fn figure_copies(app: AppHandle, path: String) -> Result<Vec<crate::portal_m
     crate::portal_menu::copies(&app, &path)
 }
 
-/// Puts an earlier copy of a saved figure back in its place.
+/// Puts an earlier copy of a saved figure back in its place. `left` is for one
+/// that undoes a change.
 #[tauri::command]
-pub fn restore_figure(app: AppHandle, path: String, copy: String) -> Result<(), String> {
-    crate::portal_menu::restore(&app, &path, &copy)
+pub fn restore_figure(app: AppHandle, path: String, copy: String, left: Option<String>) -> Result<(), String> {
+    crate::portal_menu::restore(&app, &path, &copy, left.as_deref())
 }
 
 #[tauri::command]
@@ -4119,11 +4120,10 @@ pub async fn used_skylanders(app: AppHandle) -> Result<Vec<crate::portal_menu::U
 }
 
 /// One saved Skylander's upgrades by name, with their icons, each bought or
-/// not. By its file's name without the extension, as `used_skylanders` gives
-/// it. `None` for one with no upgrades to show.
+/// not. By its file, as `used_skylanders` gives it. `None` for one with no upgrades to show.
 #[tauri::command]
-pub async fn skylander_upgrades(app: AppHandle, name: String) -> Result<Option<crate::upgrades::SkylanderUpgrades>, String> {
-    Ok(crate::upgrades::of(&omoio_data_dir(&app)?, &name, crate::figure_pictures::READS_UPGRADES))
+pub async fn skylander_upgrades(app: AppHandle, path: String) -> Result<Option<crate::upgrades::SkylanderUpgrades>, String> {
+    Ok(crate::upgrades::of(&omoio_data_dir(&app)?, Path::new(&path), crate::figure_pictures::READS_UPGRADES))
 }
 
 /// What every hat read from the user's games does, for the Skylanders page.

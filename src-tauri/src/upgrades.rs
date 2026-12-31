@@ -257,9 +257,9 @@ impl<'a> LastUsed<'a> {
 
 /// The games in the library to read what is missing from: those `wanted`
 /// takes, and says which they are, whose folder of pictures hasn't got it yet,
-/// as `has` tells. The one last played first, then the newest. Beside them the
-/// first that was left out, as its disc image is encrypted.
-pub(crate) fn sources(data: &Path, library: &Library, last: Option<&str>, wanted: impl Fn(&library::Game) -> Option<Game>, has: impl Fn(&Path) -> bool) -> (Vec<Source>, Option<&'static str>) {
+/// as `has` tells. The one last played first, then the newest. Beside them
+/// those left out as their disc image is encrypted, in the same order.
+pub(crate) fn sources(data: &Path, library: &Library, last: Option<&str>, wanted: impl Fn(&library::Game) -> Option<Game>, has: impl Fn(&Path) -> bool) -> (Vec<Source>, Vec<&'static str>) {
     let source = |game: &library::Game| {
         let which = wanted(game)?;
         let folder = is_plain_id(&game.title_id).then(|| data.join("figure-pictures").join(&game.title_id))?;
@@ -278,20 +278,20 @@ pub(crate) fn sources(data: &Path, library: &Library, last: Option<&str>, wanted
     let mut found: Vec<_> = library.games().iter().filter_map(source).collect();
     found.sort_by_key(|(rank, ..)| std::cmp::Reverse(*rank));
     let (locked, open): (Vec<_>, Vec<_>) = found.into_iter().partition(|(_, locked, _)| *locked);
-    (open.into_iter().map(|(.., own)| own).collect(), locked.first().map(|(.., own)| own.title))
+    (open.into_iter().map(|(.., own)| own).collect(), locked.into_iter().map(|(.., own)| own.title).collect())
 }
 
-/// The upgrades of a saved Skylander, by its file's name without the
-/// extension, as the Skylanders page has it. `None` for a figure that has
-/// none to show: not a Skylander's, or one no game has written to.
+/// The upgrades of a saved Skylander, by its file. Two can have one name, as
+/// Spyro.sky and Spyro.bin. `None` for a figure that has none to
+/// show: not a Skylander's, or one no game has written to.
 /// `can_read` is whether the reader Omoio fetches writes upgrades at all.
-pub fn of(data: &Path, name: &str, can_read: bool) -> Option<SkylanderUpgrades> {
+pub fn of(data: &Path, figure: &Path, can_read: bool) -> Option<SkylanderUpgrades> {
     // Looked for among the files rather than made into a path.
     let figure = std::fs::read_dir(data.join("figures"))
         .ok()?
         .flatten()
         .map(|entry| entry.path())
-        .find(|path| portal_menu::is_figure(path) && path.file_stem().is_some_and(|stem| *stem == *name))?;
+        .find(|path| portal_menu::is_figure(path) && path.file_name() == figure.file_name())?;
     let bytes = portal_menu::as_it_was(&figure)?;
     let progress = figure_data::progress(&bytes).filter(|progress| progress.upgrades.is_some())?;
     let (id, variant) = (figure_data::id(&bytes), figure_data::variant(&bytes));
@@ -445,7 +445,7 @@ mod tests {
         }
 
         fn of(&self, name: &str) -> Option<SkylanderUpgrades> {
-            of(&self.0, name, true)
+            of(&self.0, Path::new(&format!("{name}.sky")), true)
         }
 
         fn from(&self) -> Option<String> {
@@ -480,6 +480,13 @@ mod tests {
         assert_eq!(found.read_from, None);
         assert!(data.of("New Bash").is_none(), "no game has written to it");
         assert!(data.of("..\\library").is_none(), "not one of the figures");
+
+        // A second one of that name, and nothing bought.
+        let mut other = made(4, 0x1801);
+        write(&mut other, 8, 1, [0u8; 336]);
+        data.write("figures/My Bash.bin", &encrypted(&other));
+        assert!(bought(&data.of("My Bash").unwrap(), Kind::Basic, None)[0]);
+        assert_eq!(bought(&of(&data.0, Path::new("My Bash.bin"), true).unwrap(), Kind::Basic, None), [false; 4]);
     }
 
     #[test]
@@ -502,7 +509,7 @@ mod tests {
         let found = data.of("My Bash").unwrap();
         assert!(found.upgrades.is_empty() && found.paths.is_empty());
         assert_eq!(found.read_from, source("BLES02055", Game::TrapTeam, false), "the newest, and the PS3's needs no copy");
-        assert_eq!(of(&data.0, "My Bash", false).unwrap().read_from, None, "with a reader that has none to give");
+        assert_eq!(of(&data.0, Path::new("My Bash.sky"), false).unwrap().read_from, None, "with a reader that has none to give");
 
         data.write("figure-pictures/BLES01689/4-0000.png", b"");
         used_in(&data.0, "My Bash.sky", "BLES01689");
@@ -535,8 +542,8 @@ mod tests {
     fn real_upgrades() {
         let data = PathBuf::from(std::env::var("OMOIO_DATA").unwrap());
         let names = std::fs::read_dir(data.join("figures")).unwrap().flatten();
-        let names = names.filter_map(|entry| Some(entry.path().file_stem()?.to_string_lossy().into_owned()));
-        let all: BTreeMap<String, SkylanderUpgrades> = names.filter_map(|name| of(&data, &name, true).map(|found| (name, found))).collect();
+        let all: BTreeMap<String, SkylanderUpgrades> =
+            names.filter_map(|entry| Some((entry.file_name().to_string_lossy().into_owned(), of(&data, &entry.path(), true)?))).collect();
         println!("\nREAL {}", serde_json::to_string(&all).unwrap());
     }
 }

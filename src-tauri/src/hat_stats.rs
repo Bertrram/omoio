@@ -338,7 +338,7 @@ pub fn overview(data: &Path, can_read: bool) -> Overview {
     let wanted = |game: &library::Game| known(game).filter(|&which| had.is_none_or(|had| which > had));
     let has = |folder: &Path| read(folder).is_some() && folder.join(PICTURES).is_dir();
     let (read_from, locked) = if can_read { upgrades::sources(data, &library, None, wanted, has) } else { Default::default() };
-    Overview { hats: hats.listed(), names: hats::all().collect(), read_from, locked }
+    Overview { hats: hats.listed(), names: hats::all().collect(), read_from, locked: locked.first().copied() }
 }
 
 #[cfg(test)]

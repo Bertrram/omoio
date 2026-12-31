@@ -195,7 +195,7 @@ export interface Found {
 /// upgrades to show.
 export async function findUpgrades(figure: UsedSkylander): Promise<Found | null> {
   if (!figure.upgrades) return null;
-  const found = await skylanderUpgrades(figure.name).catch(() => null);
+  const found = await skylanderUpgrades(figure.file).catch(() => null);
   const byNumber = numbered(figure);
   if (!found?.upgrades.length) return { figure, known: { ...byNumber, read_from: found?.read_from ?? null } };
   const pow = (one: SkylanderUpgrade) => one.kind === "wow_pow";

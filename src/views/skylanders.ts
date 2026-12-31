@@ -10,6 +10,7 @@ import {
   skylandersCollection,
   usedSkylanders,
   villains as listVillains,
+  type ChangedFigure,
   type CollectedFigure,
   type CollectedHats,
   type FigureChange,
@@ -85,7 +86,7 @@ interface Entry {
   /// Its icon, for one with no picture.
   mark: string;
   saved: boolean;
-  /// How far each of its files has come, by name, the most played first.
+  /// How far each of its files has come, the most played first.
   used: UsedSkylander[];
   figure?: CollectedFigure;
   villain?: Villain;
@@ -125,15 +126,16 @@ let section: Section = "every";
 let sort: SkylanderSort = "time";
 let hatSort: HatSort = "have";
 let findSort: FindSort = "have";
-/// The tile open in the drawer, and which of its files.
+/// The tile open in the drawer, and which of its files, by path: two can
+/// have one name, as Spyro.sky and Spyro.bin.
 let open: string | null = null;
 let file: string | null = null;
 /// The hat or trinket a figure in the drawer was opened from, by its tile.
 let fromHat: string | null = null;
 
 /// What was done to the figure in the drawer, said there until another is
-/// shown. `undo` is the copy it was before.
-let told: { file: string; text: string; undo?: string } | null = null;
+/// shown or the page comes up again. `undo` is the copy it was before.
+let told: { file: string; text: string; undo?: ChangedFigure } | null = null;
 
 /// Whether the figure in the drawer can be changed now: `is` is null for one
 /// that can't be at all, and `blocked` says why not yet. Asked as it is shown.
@@ -167,9 +169,9 @@ function kindMark(kind: (typeof ALSO)[number][0]): HTMLElement {
 }
 
 function readEntries(found: SkylandersCollection, used: UsedSkylander[], villains: Villain[]): Entry[] {
-  const progress = new Map(used.map((each) => [each.name, each]));
+  const progress = new Map(used.map((each) => [each.file, each]));
   const figures = found.figures.map(withKaos).map((figure): Entry => {
-    const files = figure.saved.flatMap(({ name }) => progress.get(name) ?? []);
+    const files = figure.saved.flatMap(({ file }) => progress.get(file) ?? []);
     files.sort((a, b) => (b.seconds ?? 0) - (a.seconds ?? 0));
     const { kind, element } = figure;
     const mark = kind === "crystal" ? ELEMENT_MARKS.crystal : (KIND_MARKS as Record<string, string>)[element === "kaos" ? "" : kind];
@@ -356,7 +358,7 @@ function questRows({ quest, trap }: Villain): [string, string][] {
 /// The one of a figure's files the drawer shows.
 function shownFile({ figure, used }: Entry): CollectedFigure["saved"][number] | undefined {
   const saved = figure?.saved ?? [];
-  return saved.find(({ name }) => name === file) ?? saved.find(({ name }) => name === used[0]?.name) ?? saved[0];
+  return saved.find((one) => one.file === file) ?? saved.find((one) => one.file === used[0]?.file) ?? saved[0];
 }
 
 /// Everything about one: its picture large, how far it has come, its files
@@ -386,7 +388,7 @@ function details(entry: Entry): HTMLElement[] {
 
   const { saved, games, nintendo_only: nintendo } = figure!;
   const chosen = shownFile(entry);
-  const used = entry.used.find(({ name }) => name === chosen?.name);
+  const used = entry.used.find((one) => one.file === chosen?.file);
   const said = told && told.file === chosen?.file ? toldLine(entry, told) : null;
   const canChange = used && change?.file === used.file ? change.is : null;
   if (used && change?.file !== used.file) void askChange(used.file, entry);
@@ -441,12 +443,12 @@ function details(entry: Entry): HTMLElement[] {
     const files = node("div", "fig-files");
     for (const one of saved) {
       const row = node("button", "fig-file");
-      const far = entry.used.find(({ name }) => name === one.name);
+      const far = entry.used.find((each) => each.file === one.file);
       row.append(node("span", "fig-file-name", one.name), node("span", "", [far?.level && t("Level {level}", { level: far.level }), whenText(new Date(one.at * 1000))].filter(Boolean).join(" · ")));
       row.disabled = saved.length === 1;
       if (saved.length > 1) row.setAttribute("aria-pressed", String(one === chosen));
       row.onclick = () => {
-        file = one.name;
+        file = one.file;
         told = null;
         fillDrawer(entry);
       };
@@ -482,18 +484,21 @@ function changeButton(entry: Entry, used: UsedSkylander, blocked: string | null,
   const made = node("button", `small-btn wide ${CHANGE}`, changeLabel(used));
   if (blocked) {
     made.setAttribute("aria-disabled", "true");
-    made.onclick = () => {
+    made.onclick = async () => {
       note.textContent = "";
-      requestAnimationFrame(() => (note.textContent = blocked));
+      // A visit to a friend's game ends with this page still up.
+      const is = await figureChange(used.file).catch(() => ({ blocked }));
+      if (is?.blocked) note.textContent = is.blocked;
+      else void askChange(used.file, entry);
     };
     return made;
   }
   made.onclick = async () => {
     const opened = await changeOver(root, used, {
       closed: toChange,
-      async saved(copy) {
-        if (!copy) return;
-        told = { file: used.file, text: changedText(used.name), undo: copy };
+      async saved(done) {
+        if (!done) return;
+        told = { file: used.file, text: changedText(used.name), undo: done };
         await readAgain();
       },
       putBack: () => void putBack(entry, used.file),
@@ -526,7 +531,7 @@ function toldLine(entry: Entry, { file: of, text, undo }: NonNullable<typeof tol
   back.onclick = async () => {
     back.disabled = true;
     try {
-      await restoreFigure(of, undo);
+      await restoreFigure(of, undo.copy, undo.sum);
       await putBack(entry, of);
     } catch (err) {
       words.textContent = typeof err === "string" ? err : t("Couldn't put that copy back.");
@@ -552,9 +557,9 @@ export async function bringFigures(paths: string[]): Promise<void> {
   if (alone && store.get().showsSkylanders && !isCovered(root)) {
     store.setView("skylanders");
     await arrived();
-    const entry = entries.find(({ figure }) => figure?.saved.some(({ name }) => name === one.name));
+    const entry = entries.find(({ figure }) => figure?.saved.some(({ file }) => file === one.path));
     if (entry) {
-      show(entry, one.name);
+      show(entry, one.path);
       told = { file: one.path!, text: t("{name} is added. Your own file stays where it was.", { name: one.name }) };
       fillDrawer(entry);
       drawer.querySelector<HTMLElement>(".d-close")!.focus();
@@ -578,7 +583,7 @@ type Shown = Entry | HatRow | FindRow;
 
 function fillDrawer(shown: Shown): void {
   const at = drawer.scrollTop;
-  const wearer = (figure: UsedSkylander) => show(ownerOf(figure), figure.name);
+  const wearer = (figure: UsedSkylander) => show(ownerOf(figure), figure.file);
   const [top, body] = "key" in shown ? details(shown) : "find" in shown ? findDetails(shown, facts, wearer) : hatDetails(shown, gamesWith(shown, mineNow(), game), facts, wearer);
   const close = node("button", "d-close");
   close.innerHTML = icon("x");
@@ -726,11 +731,11 @@ function gridOf(tiles: HTMLElement[], pictured: boolean): HTMLElement {
 
 function drawHats(top: boolean): void {
   const at = stage.scrollTop;
-  const { rows: all, never } = hatsIn(hats, usedNow(), mineNow(), game);
+  const { rows: all, counted, never } = hatsIn(hats, usedNow(), mineNow(), game);
   const words = plain(query);
   const pictured = [...all, ...never].some(({ picture }) => picture);
   const [shown, apart] = [hatTiles(all, words, pictured), hatTiles(never, words, pictured)];
-  const head = stageHead(t("Hats"), words ? plural(shown.length + apart.length, "1 match", "{n} matches") : hatsCount(all));
+  const head = stageHead(t("Hats"), words ? plural(shown.length + apart.length, "1 match", "{n} matches") : hatsCount(counted));
   if (all.length > 0) {
     const numbers = all.some(({ adds }) => adds.length > 0);
     head.append(
@@ -842,9 +847,9 @@ function countsOf(of: SkylandersGame): Far[] {
   const add = (at: Section, name: string, had: number | null, all: number) => {
     if (had !== null && all > 0) counts.push({ name, had, all, open: to(at, had, all) });
   };
-  const { rows } = hatsIn(hats, usedNow(), mineNow(), of);
+  const { counted } = hatsIn(hats, usedNow(), mineNow(), of);
   // With a save unread there may be more of them.
-  if (hats.collected.some((each) => each.game === of && each.collected && each.whole)) add("hats", t("Hats"), hatsHad(rows), rows.length);
+  if (hats.collected.some((each) => each.game === of && each.collected && each.whole)) add("hats", t("Hats"), hatsHad(counted), counted.length);
   for (const kind of FIND_KINDS) for (const { had, rows } of groupsOf(kind, of)) add(kind, FIND_WORDS[kind].name, had, rows.length);
   if (of === "trapteam") {
     const ids = (some: Entry[]) => new Set(some.map(({ villain }) => villain!.id)).size;
@@ -863,8 +868,8 @@ function drawFar(): void {
 
 function drawRail(): void {
   const here = entries.filter(inGame);
-  const { rows: listed, never } = hatsIn(hats, usedNow(), mineNow(), game);
-  const had = hatsHad(listed);
+  const { rows: listed, counted, never } = hatsIn(hats, usedNow(), mineNow(), game);
+  const had = hatsHad(counted);
   const anyHats = listed.length + never.length > 0 || hats.hats.read_from.length > 0 || hats.hats.locked !== null;
   // A villain in two traps is one villain caught.
   const count = (of: Section): [string, number] => {
@@ -901,7 +906,7 @@ function drawRail(): void {
       ...item("every", icon("layout-grid"), t("Every element")),
       ...(anyHats
         ? [
-            railItem(HAT_ICON, t("Hats"), listed.length > 0 ? `${had === null ? "" : `${had}/`}${listed.length}` : "", section === "hats", () => {
+            railItem(HAT_ICON, t("Hats"), counted.length > 0 ? `${had === null ? "" : `${had}/`}${counted.length}` : "", section === "hats", () => {
               section = "hats";
               drawKept();
               drawStage(true);
@@ -1094,7 +1099,16 @@ async function readHats(ask: number, reading: Promise<UsedSkylander[]>): Promise
   }
 }
 
-const { root, head, list, stage, drawer } = place("skylanders", "Skylanders", () => void arrived(), () => show(null));
+const { root, head, list, stage, drawer } = place(
+  "skylanders",
+  "Skylanders",
+  () => {
+    // The figure may have been played since.
+    told = null;
+    void arrived();
+  },
+  () => show(null)
+);
 const stopInRail = roving(list);
 const gameSpot = node("div", "rail-game");
 const keptSpot = node("div", "");

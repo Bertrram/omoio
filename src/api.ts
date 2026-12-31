@@ -1977,10 +1977,16 @@ function refused(err: FigureRefused): never {
   throw { ...err, said: said(err.said) };
 }
 
+/// A change that was made: the copy of the figure as it was, and the sum of
+/// what it is now, both for `restoreFigure`.
+export interface ChangedFigure {
+  copy: string;
+  sum: string;
+}
+
 /// Changes a saved figure. What is left out of `wanted` stays as it is, and
-/// `upgrades` holds all of them. Resolves to the copy of the figure as it was,
-/// for `restoreFigure`, or null when nothing changed. Rejects with a
-/// `FigureRefused`.
+/// `upgrades` holds all of them. Resolves to null when nothing
+/// changed. Rejects with a `FigureRefused`.
 export function changeFigure(
   path: string,
   sum: string,
@@ -1990,8 +1996,8 @@ export function changeFigure(
     path?: "left" | "right";
     upgrades?: { basic: boolean[]; path: boolean[]; soul_gem: boolean };
   }
-): Promise<string | null> {
-  return invoke<string | null>("change_figure", { path, sum, wanted }).catch(refused);
+): Promise<ChangedFigure | null> {
+  return invoke<ChangedFigure | null>("change_figure", { path, sum, wanted }).catch(refused);
 }
 
 /// Moves one of the user's saved figures to the Recycle Bin.
@@ -2018,9 +2024,10 @@ export function figureCopies(path: string): Promise<FigureCopy[]> {
 }
 
 /// Puts an earlier copy of a saved figure back in its place. The figure as it
-/// is now is kept as a copy.
-export function restoreFigure(path: string, copy: string): Promise<void> {
-  return invoke("restore_figure", { path, copy });
+/// is now is kept as a copy. With `left`, a change's sum, it is refused when
+/// the figure is no longer what that change left.
+export function restoreFigure(path: string, copy: string, left?: string): Promise<void> {
+  return invoke("restore_figure", { path, copy, left });
 }
 
 /// Stars a saved figure, or takes the star away.
@@ -2502,8 +2509,9 @@ export interface SkylanderFinds {
   games: { game: SkylandersGame; trinkets: Find[] | null; treasures: Find[] | null }[];
   /// The games with some to read, the newest first.
   read_from: { title_id: string; title: string; again: boolean }[];
-  /// The newest left out of those because its disc image is encrypted.
-  locked: string | null;
+  /// Those left out of those because their disc image is encrypted, the
+  /// newest first.
+  locked: string[];
 }
 
 export function skylanderFinds(): Promise<SkylanderFinds> {
@@ -2585,10 +2593,10 @@ export interface SkylanderUpgrades {
   read_from: { title_id: string; title: string; again: boolean } | null;
 }
 
-/// What a saved Skylander's upgrades are, by its file's name. Null for one
+/// What a saved Skylander's upgrades are, by its file. Null for one
 /// that has none to show.
-export function skylanderUpgrades(name: string): Promise<SkylanderUpgrades | null> {
-  return invoke("skylander_upgrades", { name });
+export function skylanderUpgrades(path: string): Promise<SkylanderUpgrades | null> {
+  return invoke("skylander_upgrades", { path });
 }
 
 /// A Skylanders figure on the Skylanders page, saved or not.
@@ -2598,7 +2606,7 @@ export interface CollectedFigure extends Offer {
   /// Only the Wii U versions of those read it.
   nintendo_only: boolean;
   picture: string | null;
-  /// Its saved files by name, the last written first, each with when that
+  /// Its saved files, the last written first, each with when that
   /// was, in seconds since the epoch.
   saved: { name: string; file: string; at: number }[];
 }

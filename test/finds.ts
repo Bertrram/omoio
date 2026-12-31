@@ -64,13 +64,13 @@ function choose(game: SkylandersGame | ""): void {
 async function open({ finds = {}, saves = SAVES, hats = [], mine = ["trapteam", "swapforce"] }: Given): Promise<void> {
   begin();
   const bash = { name: "Bash", file: "Bash", id: 4, variant: 0, element: "earth", kind: "character", class: null, half: null, picture: null, symbol: null, seconds: 60, level: 3, experience: 1, gold: 1, path: null, upgrades: null, nickname: null, hat: null, hat_id: null, trinket_id: 5, hat_does: null, hat_picture: null, hero_points: null, last_used: null } as unknown as UsedSkylander;
-  const figure = { id: 4, variant: 0, name: "Bash", kind: "character", element: "earth", class: null, half: null, games: ["trapteam"], nintendo_only: false, picture: null, saved: [{ name: "Bash", at: 1 }] } as unknown as CollectedFigure;
-  const elsewhere = { ...figure, id: 5, name: "Saved elsewhere", games: ["superchargers"], saved: [{ name: "Other", at: 1 }] };
+  const figure = { id: 4, variant: 0, name: "Bash", kind: "character", element: "earth", class: null, half: null, games: ["trapteam"], nintendo_only: false, picture: null, saved: [{ name: "Bash", file: "Bash", at: 1 }] } as unknown as CollectedFigure;
+  const elsewhere = { ...figure, id: 5, name: "Saved elsewhere", games: ["superchargers"], saved: [{ name: "Other", file: "Other", at: 1 }] };
   answer("skylanders_collection", () => ({ games: mine, used: [], figures: [figure, elsewhere], pictures: {} }));
   answer("used_skylanders", () => [bash]);
   answer("villains", () => []);
   answer("skylander_hats", (): SkylanderHats => ({ hats, names: {}, read_from: [], locked: null }));
-  answer("skylander_finds", (): SkylanderFinds => ({ games: [], read_from: [], locked: null, ...finds }));
+  answer("skylander_finds", (): SkylanderFinds => ({ games: [], read_from: [], locked: [], ...finds }));
   answer("collected_hats", () => saves);
   answer("may_read_by_itself", () => false);
   store.setGames([]);
@@ -224,6 +224,26 @@ export const FINDS: [string, () => Promise<void>][] = [
     },
   ],
   [
+    "The top hats Giants' save never tells of are listed and not counted",
+    async () => {
+      const hats = [hat(1, "Given Hat", ["giants"]), hat(12, "Had Hat", ["giants"]), hat(94, "Bronze Top Hat", ["giants"])];
+      const saves: CollectedHats[] = [{ game: "giants", ...told([1, 12], []), trinkets: null, treasures: null }];
+      for (const mine of [["giants"], ["giants", "trapteam"]] as SkylandersGame[][]) {
+        await open({ mine, hats, saves });
+        say(within(".far").textContent!.includes("Hats2 of 2"), within(".far").textContent!);
+        every(".far-count")[0].click();
+        say(line("Hats")!.textContent!.endsWith("2/2") && within(".stage-h").textContent!.includes("2 of 2 collected"), `${line("Hats")!.textContent} and ${stage()}`);
+        say(names() === "Given Hat,Had Hat,Bronze Top Hat", names());
+        if (mine.length > 1) choose("");
+      }
+      say(line("Hats")!.textContent!.endsWith("2/3"), `of every game: ${line("Hats")!.textContent}`);
+      const { screen, press } = await onTv({ mine: ["giants", "trapteam"], hats, saves }, "giants");
+      await press("things:hat");
+      await press("things:game");
+      say(screen().includes("2 of 2 collected") && screen().includes("Bronze Top Hat"), screen());
+    },
+  ],
+  [
     "What only another version of Spyro's Adventure has doesn't count, and what no game here gives neither",
     async () => {
       const spyro: CollectedHats = { game: "spyro", ...told([12], [1, 9]), trinkets: null, treasures: null };
@@ -251,9 +271,16 @@ export const FINDS: [string, () => Promise<void>][] = [
   [
     "A copy that is locked, or not read yet, is said to be so",
     async () => {
-      await open({ finds: { games: [UNREAD], locked: "Skylanders Trap Team" } });
+      await open({ finds: { games: [UNREAD], locked: ["Skylanders Trap Team"] } });
       line("Legendary Treasures")!.click();
       say(stage().includes("Couldn't take the pictures from Skylanders Trap Team") && names() === "", stage());
+      // An older one says so too, once it is chosen.
+      const giants: SkylanderFinds["games"][number] = { game: "giants", trinkets: null, treasures: [] };
+      await open({ mine: ["giants", "trapteam"], finds: { games: [UNREAD, giants], locked: ["Skylanders Trap Team", "Skylanders Giants"] } });
+      choose("giants");
+      line("Legendary Treasures")!.click();
+      say(stage().includes("Couldn't take the pictures from Skylanders Giants"), stage());
+      choose("");
       await open({ finds: { games: [UNREAD], read_from: [{ title_id: "FINDS1", title: "Skylanders Trap Team", again: false }] } });
       line("Trinkets")!.click();
       say(stage().includes("The pictures haven't been taken from Skylanders Trap Team yet"), stage());
@@ -330,6 +357,10 @@ export const FINDS: [string, () => Promise<void>][] = [
       const { screen, first, press } = await onTv({ finds: { games: [UNREAD], read_from: [{ title_id: "FINDS1", title: "Skylanders Trap Team", again: false }] } });
       await press("things:trinket");
       say(first() === "none" && screen().includes("The pictures haven't been taken from Skylanders Trap Team yet") && screen().includes("on the desktop"), `${first()}: ${screen()}`);
+      const copy = (title_id: string) => ({ title_id, title: "Skylanders Trap Team", again: false });
+      const two = await onTv({ finds: { games: [UNREAD], read_from: [copy("FINDS1"), copy("FINDS2")] } });
+      await two.press("things:trinket");
+      say(two.screen().includes("haven't been taken from Skylanders Trap Team yet"), two.screen());
     },
   ],
 ];

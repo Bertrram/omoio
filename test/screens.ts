@@ -3762,7 +3762,7 @@ function changeable(figure: UsedSkylander, more: object = {}): { figure: UsedSky
     if (gold !== undefined) figure.gold = gold;
     if (path) figure.path = path;
     if (upgrades) figure.upgrades = { ...figure.upgrades!, ...upgrades };
-    return "C:/copies/before.sky";
+    return { copy: "C:/copies/before.sky", sum: "as changed" };
   });
   return { figure, sent };
 }
@@ -3823,13 +3823,60 @@ test("A Skylander's level, gold and upgrades are changed only as they are saved,
   answer("restore_figure", (args) => void ((back = args), (figure.level = 8)));
   buttonSaying("Undo", drawerOf(page)).click();
   await until(() => drawerOf(page).textContent!.includes("Bash is as it was."), "it back as it was");
-  check(back.path === figure.file && back.copy === "C:/copies/before.sky", JSON.stringify(back));
+  check(back.path === figure.file && back.copy === "C:/copies/before.sky" && back.left === "as changed", JSON.stringify(back));
   check(drawerOf(page).querySelector(".fig-stats")!.textContent!.includes("8"), "the level it had");
 
   changeable(figure, { blocked: "Close Skylanders Giants first." });
   store.setView("library");
   store.setView("skylanders");
   await until(() => drawerOf(page).textContent!.includes("Close Skylanders Giants first."), "why not now, beside what was done");
+});
+
+test("Undo is gone once the page has been left, as the figure may have been played since", async () => {
+  const { figure } = changeable(played());
+  const page = await atFigure([figure]);
+  const change = async (level: string) => {
+    await atChange(page);
+    pickLevel(level);
+    keyed("change:save").click();
+    await until(() => drawerOf(page).textContent!.includes("Bash is changed."), "word of the change");
+  };
+  await change("20");
+  const said = "Bash has been played since the change, so it stays as it is. The one from before is among its earlier copies.";
+  answer("restore_figure", () => {
+    throw said;
+  });
+  buttonSaying("Undo", drawerOf(page)).click();
+  await until(() => drawerOf(page).textContent!.includes(said), "why it wasn't undone");
+  for (const playedThen of [false, true]) {
+    store.setView("library");
+    if (playedThen) figure.gold = 4200;
+    called.length = 0;
+    store.setView("skylanders");
+    await until(() => called.includes("figure_change") && !drawerOf(page).textContent!.includes("Undo"), "the page without it");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    check(!drawerOf(page).textContent!.includes("is changed") && drawerOf(page).querySelector(".change-figure") !== null, drawerOf(page).textContent!);
+    if (!playedThen) await change("19");
+  }
+});
+
+test("Of two files with one name, the one shown is the one that is changed", async () => {
+  const bin = wearing("Spyro", 16, { ...played(), name: "Spyro", id: 16, file: "C:/figures/Spyro.bin", level: 5, seconds: 900 });
+  const sky = { ...bin, file: "C:/figures/Spyro.sky", level: 12, seconds: 60 };
+  const { sent } = changeable(bin);
+  answer("figure_change", ({ path }) => ({ sum: path, most_level: 20, most_gold: 65000, can_change_path: true, now: { ...(path === bin.file ? bin : sky) }, blocked: null }));
+  const page = await atFigure([bin, sky]);
+  const shows = () => `${drawerOf(page).querySelector(".fig-stats b")!.textContent} ${[...drawerOf(page).querySelectorAll(".fig-file")].map((row) => row.getAttribute("aria-pressed")).join()}`;
+  check(shows() === "5 true,false", shows());
+  drawerOf(page).querySelectorAll<HTMLElement>(".fig-file")[1].click();
+  check(shows() === "12 false,true", shows());
+  await atChange(page);
+  check(keyed<HTMLSelectElement>("change:level").value === "12", keyed<HTMLSelectElement>("change:level").value);
+  pickLevel("20");
+  keyed("change:save").click();
+  await until(() => sent.length === 1, "the change");
+  check(sent[0].path === sky.file && sent[0].sum === sky.file, JSON.stringify(sent[0]));
+  await until(() => drawerOf(page).textContent!.includes("Spyro is changed."), "word of it");
 });
 
 test("What a figure can't hold says why, and choosing the other path turns to it", async () => {
@@ -3917,6 +3964,13 @@ test("Why a figure can't be changed now stands with the button, and another kind
   check(button.getAttribute("aria-disabled") === "true", "it looks as if it could be pressed");
   button.click();
   check(!page.querySelector(".changing"), "it opened all the same");
+  await until(() => drawerOf(page).textContent!.includes(why), "why not, once more");
+
+  // A visit to a friend's game ends with the page still up.
+  changeable(figure);
+  button.click();
+  await until(() => page.querySelector(".change-figure")?.getAttribute("aria-disabled") === null, "a button that can be pressed again");
+  check(!drawerOf(page).textContent!.includes(why), "why not, when it can be");
 
   store.setView("library");
   answer("figure_change", () => null);
@@ -4038,10 +4092,10 @@ test("Big Picture changes a Skylander, and asks before another place takes the p
     await until(() => page.textContent!.includes("Bash is changed."), "word of the change");
     check(sent[0].wanted.level === 15 && nav("Undo") !== undefined, JSON.stringify(sent));
     let back = "";
-    answer("restore_figure", ({ copy }) => void (back = copy));
+    answer("restore_figure", ({ copy, left }) => void (back = `${copy} ${left}`));
     await press("Undo");
     await until(() => page.textContent!.includes("Bash is as it was."), "it back");
-    check(back === "C:/copies/before.sky", back);
+    check(back === "C:/copies/before.sky as changed", back);
   } finally {
     store.setBigPicture({ on: false, suspended: false });
   }

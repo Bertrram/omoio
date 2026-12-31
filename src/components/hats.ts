@@ -123,14 +123,18 @@ export function hatsCount(rows: HatRow[]): string {
 
 /// The hats of `game`, or of all of `mine`, that count towards having them
 /// all, and those that are known there and never given, which no one could
-/// finish.
-export function hatsIn(found: HatsFound, used: UsedSkylander[], mine: SkylandersGame[], game: SkylandersGame | ""): { rows: HatRow[]; never: HatRow[] } {
+/// finish. `counted` are the ones to say a number of: of one game whose saves
+/// were all read, only those they tell of. Giants' leave out three top hats.
+export function hatsIn(found: HatsFound, used: UsedSkylander[], mine: SkylandersGame[], game: SkylandersGame | ""): { rows: HatRow[]; counted: HatRow[]; never: HatRow[] } {
   const all = hatRows(found, used, game);
   // With Imaginators alone they are all worn from an earlier game.
   const giving = (game ? [game] : mine).filter((each) => each !== "imaginators");
-  if (giving.length === 0 || (game && !knowsHatsOf(found, game))) return { rows: all, never: [] };
+  if (giving.length === 0 || (game && !knowsHatsOf(found, game))) return { rows: all, counted: all, never: [] };
   const given = ({ id }: HatRow) => giving.some((each) => givesHat(each, id));
-  return { rows: all.filter(given), never: all.filter((row) => !given(row)) };
+  const rows = all.filter(given);
+  const only = game || (mine.length === 1 ? mine[0] : null);
+  const tells = found.collected.some((each) => each.game === only && each.collected && each.whole);
+  return { rows, counted: tells ? rows.filter(({ have }) => have !== "unknown") : rows, never: all.filter((row) => !given(row)) };
 }
 
 /// The title over those never given, and what to know about them.
@@ -271,7 +275,7 @@ export function wearers(worn: UsedSkylander[], open: (figure: UsedSkylander) => 
 
 function wearer(figure: UsedSkylander, open: () => void): HTMLElement {
   const made = node("button", "hat-who");
-  made.dataset.file = figure.name;
+  made.dataset.file = figure.file;
   made.append(skylanderPicture(figure), node("span", "", figure.nickname ?? figure.name));
   made.title = figure.name;
   made.onclick = open;

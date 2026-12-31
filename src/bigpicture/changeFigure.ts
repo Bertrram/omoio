@@ -1,4 +1,4 @@
-import type { UsedSkylander } from "../api";
+import type { ChangedFigure, UsedSkylander } from "../api";
 import { openEditor, type Editor } from "../components/figureEditor";
 import { upgradeLanded } from "../components/upgrades";
 import { t } from "../language";
@@ -8,7 +8,7 @@ import { h, type Kit, type Screen } from "./kit";
 export function changeScreen(
   kit: Kit,
   figure: UsedSkylander,
-  then: { saved(copy: string | null): void; putBack(): void; openCopies(): void; refused(): void }
+  then: { saved(done: ChangedFigure | null): void; putBack(): void; openCopies(): void; refused(): void }
 ): Screen {
   let editor: Editor | null = null;
   const leave = (run?: () => void) => {
@@ -34,7 +34,7 @@ export function changeScreen(
       kit.redraw(screen);
     },
     close: () => leave(),
-    saved: (copy) => leave(() => then.saved(copy)),
+    saved: (done) => leave(() => then.saved(done)),
     putBack: () => leave(then.putBack),
     openCopies: () => leave(then.openCopies),
   }).then((made) => {

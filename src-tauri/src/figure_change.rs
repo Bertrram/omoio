@@ -9,7 +9,7 @@
 //! point, the figure is whole, as it was or as it was to be. Going back to a
 //! copy is `portal_menu::restore`.
 
-use crate::coop::away;
+use crate::coop::{self, away};
 use crate::core::figure_data::{self, Progress, SIZE};
 use crate::core::figure_edit::{self, Limits, No, Wanted};
 use crate::core::figures;
@@ -35,6 +35,15 @@ pub struct Changeable {
     now: Progress,
     /// Why it can't be changed at the moment, in words.
     blocked: Option<String>,
+}
+
+/// A change that was made. The page gives both back to undo it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Changed {
+    /// The figure as it was.
+    copy: PathBuf,
+    /// Of what it is now, so one played since isn't undone.
+    sum: String,
 }
 
 /// Why a figure wasn't changed. The page does something of its own for some.
@@ -82,17 +91,22 @@ fn name_of(figure: &Path) -> String {
     figure.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-fn sum(bytes: &[u8]) -> String {
+pub(crate) fn sum(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Why no figure, or not this one, can be changed now. Any Skylanders game
-/// counts: it may keep what it read of a figure that is off the portal.
+/// counts, a friend's too: it may keep what it read of a figure that is off
+/// the portal.
 fn blocked(app: &AppHandle, figure: &Path) -> Option<String> {
     let playing = app.state::<Session>().playing().filter(|playing| figures::is_skylanders(&playing.title));
     if let Some(playing) = playing {
         let game = playing.title;
         return Some(format!("Close {game} first. A game writes to its figures while it runs, and would write over the change."));
+    }
+    if let Some(visiting) = coop::visiting(app).filter(|visiting| figures::is_skylanders(&visiting.title)) {
+        let game = visiting.title;
+        return Some(format!("Leave your friend's game first. {game} may write over the change while it runs."));
     }
     if let Err(said) = away::is_here(app, figure) {
         return Some(said);
@@ -124,10 +138,9 @@ fn changeable(name: &str, bytes: Option<&[u8; SIZE]>, blocked: Option<String>) -
 }
 
 /// Changes one of the player's saved figures. `sum` is the one the page got
-/// with what it shows. Gives the copy it was kept in, to go back to, or
-/// `None` when it was that way already.
+/// with what it shows. Gives `None` when it was that way already.
 #[tauri::command]
-pub async fn change_figure(app: AppHandle, path: String, sum: String, wanted: Wanted) -> Result<Option<PathBuf>, Refused> {
+pub async fn change_figure(app: AppHandle, path: String, sum: String, wanted: Wanted) -> Result<Option<Changed>, Refused> {
     let gone = || Refused::new(Why::Gone, &name_of(Path::new(&path)));
     let figure = portal_menu::saved(&app, &path).map_err(|_| gone())?;
     if let Some(said) = blocked(&app, figure) {
@@ -151,7 +164,7 @@ fn change_in(
     expected: &str,
     wanted: &Wanted,
     write: impl Fn(&Path, &[u8]) -> io::Result<()>,
-) -> Result<Option<PathBuf>, Refused> {
+) -> Result<Option<Changed>, Refused> {
     let _turn = portal_menu::one_at_a_time();
     let refused = |why| Refused::new(why, &name_of(figure));
     // Held until the changed one is in its place, so no emulator can take the
@@ -189,7 +202,7 @@ fn change_in(
         }
         NotPut::Broken => refused(Why::Broken),
     })?;
-    Ok(Some(copy))
+    Ok(Some(Changed { copy, sum: sum(&new) }))
 }
 
 #[cfg(test)]
@@ -221,10 +234,14 @@ mod tests {
         }
 
         fn with(&self, expected: &str, wanted: &Wanted, write: impl Fn(&Path, &[u8]) -> io::Result<()>) -> Result<Option<PathBuf>, Why> {
-            change_in(&self.spyro(), &self.0.join("Backups"), expected, wanted, write).map_err(|refused| {
+            let done = change_in(&self.spyro(), &self.0.join("Backups"), expected, wanted, write).map_err(|refused| {
                 assert!(refused.said.contains("Spyro"), "{}", refused.said);
                 refused.why
-            })
+            })?;
+            Ok(done.map(|done| {
+                assert_eq!(done.sum, sum(&self.held()));
+                done.copy
+            }))
         }
 
         fn copies(&self) -> Vec<PathBuf> {
