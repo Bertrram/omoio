@@ -336,13 +336,39 @@ struct Work {
     last: Option<Last>,
     /// The time the last picture went out with. The next has a later one.
     sent_us: u64,
-    /// When the next picture is due. It may go half a picture sooner: a
-    /// screen that isn't at 60 shows a game's pictures unevenly, and waiting
-    /// would only make them older.
-    due: Instant,
+    /// The waiting picture hasn't had to wait yet.
+    new: bool,
+    pace: Pace,
     whole_at: Option<Instant>,
     whole_wanted: bool,
     view: Option<View>,
+}
+
+/// Keeps a game that draws more pictures than are sent to those that are.
+struct Pace {
+    /// When the next picture is due.
+    due: Instant,
+}
+
+impl Pace {
+    /// From when on a picture may go. One that has only just come may go a
+    /// whole picture early, since a game's don't come quite evenly and waiting
+    /// makes them older. One that was too early waits for longer: the next is
+    /// then likely to come first and go in its place, with no wait at all.
+    fn from(&self, new: bool, each: Duration) -> Instant {
+        self.due.checked_sub(if new { each } else { each / 2 }).unwrap_or(self.due)
+    }
+
+    /// Counted on from when this one was due, so that one that is late doesn't
+    /// have those after it wait.
+    fn went(&mut self, now: Instant, each: Duration) {
+        self.due = (self.due + each).max(now);
+    }
+}
+
+/// How long one picture lasts.
+fn each(shape: Shape) -> Duration {
+    Duration::from_secs(1) / shape.fps.max(1)
 }
 
 /// The picture that went last.
@@ -391,7 +417,8 @@ impl Work {
             waiting: None,
             last: None,
             sent_us: 0,
-            due: now,
+            new: false,
+            pace: Pace { due: now },
             whole_at: None,
             whole_wanted: false,
             view: None,
@@ -417,7 +444,8 @@ impl Work {
         // picture, the window being minimised, and the thread being stopped.
         let mut wait = Duration::from_millis(20);
         if self.ready > 0 && self.waiting.is_some() {
-            wait = wait.min(self.soonest().saturating_duration_since(Instant::now()));
+            let each = each(shape(self.links.setting(), self.maker.card));
+            wait = wait.min(self.pace.from(false, each).saturating_duration_since(Instant::now()));
         }
         let wake = self.woken.recv_timeout(wait).ok();
         self.hear(wake)?;
@@ -440,7 +468,7 @@ impl Work {
         match wake {
             Some(Wake::Frame) => match self.grab.newest() {
                 Ok(Some(newest)) => {
-                    self.waiting = Some(newest);
+                    (self.waiting, self.new) = (Some(newest), true);
                     if let Some(long) = self.fresh.came(Instant::now()) {
                         crate::omoio_log::line(&format!("a friend's picture: Windows gives new pictures again, after {} s without", long.as_secs()));
                     }
@@ -505,11 +533,6 @@ impl Work {
         }
     }
 
-    fn soonest(&self) -> Instant {
-        let fps = shape(self.links.setting(), self.maker.card).fps;
-        self.due.checked_sub(Duration::from_secs(1) / fps / 2).unwrap_or(self.due)
-    }
-
     /// Gives the encoder the next picture, if it is time, it takes one and
     /// there is one to give.
     fn feed(&mut self) -> Result<(), Trouble> {
@@ -517,11 +540,14 @@ impl Work {
         let now = Instant::now();
         let whole = self.whole_wanted && self.whole_at.is_none_or(|at| now - at >= WHOLE);
         let again = self.last.as_ref().is_some_and(|last| whole || now - last.given >= STILL);
-        if self.ready == 0 || now < self.soonest() || self.waiting.is_none() && !again {
+        if self.ready == 0 || self.waiting.is_none() && !again {
             return Ok(());
         }
         let setting = self.links.setting();
         let shape = shape(setting, self.maker.card);
+        if now < self.pace.from(std::mem::take(&mut self.new), each(shape)) {
+            return Ok(());
+        }
         let Some(encoder) = self.encoder.as_mut().filter(|encoder| encoder.shape() == shape) else {
             return self.start_encoder(Change::Shape);
         };
@@ -554,10 +580,7 @@ impl Work {
         self.given += 1;
         (self.ready, self.silent) = (self.ready - 1, now);
         self.owing.get_or_insert(now);
-        // Counted on from when this one was due, since a game's pictures don't
-        // come quite evenly and each small delay would otherwise cost one.
-        let each = Duration::from_secs(1) / shape.fps;
-        self.due = (self.due + each).max(now + each / 2);
+        self.pace.went(now, each(shape));
         if whole {
             self.whole_at = Some(now);
             self.whole_wanted = false;
@@ -1160,6 +1183,50 @@ mod tests {
         assert!(!has_hung(at(60_000), None, false, began), "there was nothing to give it");
         let new = began + (STARTS - HUNG);
         assert!(!has_hung(at(5_000), None, true, new) && has_hung(at(5_001), None, true, new), "a new one may take longer");
+    }
+
+    /// Ten seconds of a game that draws `drawn` pictures a second, a third of
+    /// them up to 6 ms late and one a second very late, with `sent` going out
+    /// at most. Gives how many went a second, and how long they waited: the
+    /// mean and the most, in ms.
+    fn paced(drawn: u64, sent: u32) -> (f64, f64, f64) {
+        let (began, each) = (Instant::now(), Duration::from_secs(1) / sent);
+        let mut chance = 7u64;
+        let mut late = || {
+            chance = chance.wrapping_mul(1_664_525).wrapping_add(1_013_904_223) % (1 << 32);
+            (chance >> 16) % 6_000
+        };
+        let mut comes: Vec<_> = (0..drawn * 10)
+            .map(|at| at * 1_000_000 / drawn + if at % drawn == 7 { 41_000 } else if at % 3 == 0 { late() } else { 0 })
+            .collect();
+        comes.sort();
+        let mut comes = comes.into_iter().peekable();
+        let (mut pace, mut waiting, mut new, mut waited) = (Pace { due: began }, None, false, Vec::new());
+        for us in (0..10_000_000).step_by(100) {
+            while let Some(came) = comes.next_if(|at| *at <= us) {
+                (waiting, new) = (Some(came), true);
+            }
+            let now = began + Duration::from_micros(us);
+            if waiting.is_some() && now >= pace.from(std::mem::take(&mut new), each) {
+                waited.push((us - waiting.take().unwrap()) as f64 / 1_000.0);
+                pace.went(now, each);
+            }
+        }
+        (waited.len() as f64 / 10.0, waited.iter().sum::<f64>() / waited.len() as f64, waited.iter().copied().fold(0.0, f64::max))
+    }
+
+    #[test]
+    fn a_picture_waits_only_where_the_game_draws_more_than_are_sent() {
+        for (drawn, sent) in [(60, 60), (50, 60), (30, 60), (30, 30)] {
+            let (went, mean, most) = paced(drawn, sent);
+            assert!(went > drawn as f64 * 0.95, "{went} of {drawn}");
+            assert!(mean < 0.1 && most < 6.0, "{drawn} drawn and {sent} sent: they waited {mean} ms, {most} at most");
+        }
+        for (drawn, sent) in [(120, 60), (144, 60), (75, 60), (60, 30)] {
+            let (went, mean, _) = paced(drawn, sent);
+            assert!((f64::from(sent) * 0.95..=f64::from(sent) * 1.01).contains(&went), "{went} of {sent}");
+            assert!(mean < 4.0, "{drawn} drawn and {sent} sent: they waited {mean} ms");
+        }
     }
 
     #[test]
