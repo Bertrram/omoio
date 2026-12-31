@@ -1,8 +1,10 @@
 //! The hats a Skylander can wear, by the number the games keep on its
 //! figure. The numbers and names are facts two independent notes on the
 //! figures agree on: NefariousTechSupport's Runes and the SkylanderEditor
-//! (both read 22 December 2026). A number they name differently, 152 to 154
-//! and 230, and those no game uses are left out, so such a hat isn't shown.
+//! (both read 22 December 2026). They name 152 to 154 and 230 differently, so
+//! those go by SWAP Force's and SuperChargers' own lists (read 31 December
+//! 2026). Trap Team calls 230 Wizard Hat, as it does 39. The numbers no game
+//! uses are left out, so such a hat isn't shown.
 
 pub fn name(hat: u16) -> Option<&'static str> {
     HATS.iter().find(|(number, _)| *number == hat).map(|(_, name)| *name)
@@ -47,7 +49,8 @@ const HATS: &[(u16, &str)] = &[
     (137, "Crown of Flames"), (138, "Runic Headband"), (139, "Clockwork Hat"), (140, "Cactus Hat"),
     (141, "Skullhelm"), (142, "Gloop Hat"), (143, "Puma Hat"), (144, "Elephant Hat"), (145, "Tiger Skin Cap"),
     (146, "Teeth Top Hat"), (147, "Turkey Hat"), (148, "Eyefro"), (149, "Bacon Bandana"),
-    (150, "Awesome Hat"), (151, "Card Shark Hat"), (155, "Beetle Hat"), (156, "Brain Hat"),
+    (150, "Awesome Hat"), (151, "Card Shark Hat"), (152, "Springtime Hat"), (153, "Jolly Hat"),
+    (154, "Kickoff Hat"), (155, "Beetle Hat"), (156, "Brain Hat"),
     (157, "Brainiac Hat"), (158, "Bucket Hat"), (159, "Desert Crown"), (160, "Ceiling Fan Hat"),
     (161, "Imperial Hat"), (162, "Clown Classic Hat"), (163, "Clown Bowler Hat"), (164, "Colander Hat"),
     (165, "Kepi Hat"), (166, "Cornucopia Hat"), (167, "Cubano Hat"), (168, "Cycling Hat"),
@@ -66,6 +69,7 @@ const HATS: &[(u16, &str)] = &[
     (218, "Bat Hat"), (219, "Light Bulb"), (220, "Firefly Jar"), (221, "Shadow Ghost Hat"),
     (222, "Lighthouse Beacon Hat"), (223, "Tin Foil Hat"), (224, "Night Cap"), (225, "Storm Hat"),
     (226, "Gold Arkeyan Helm"), (227, "Toucan Hat"), (228, "Pyramid Hat"), (229, "Miniature Skylands Hat"),
+    (230, "Sorcerer Hat"),
     (232, "Candy Cane Hat"), (233, "Eggshell Hat"), (234, "Candle Hat"), (235, "Dark Helm"),
     (236, "Planet Hat"), (237, "Bellhop Hat"), (238, "Bronze Arkeyan Helm"), (239, "Silver Arkeyan Helm"),
     (240, "Raver Hat"), (241, "Shire Hat"), (242, "Mongol Hat"), (243, "Skipper Hat"),

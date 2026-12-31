@@ -275,6 +275,8 @@ pub struct Progress {
     pub hat: Option<String>,
     /// The hat's number, also for one with no name here.
     pub hat_id: Option<u16>,
+    /// The trinket it wears, by Trap Team's own number, from 0.
+    pub trinket_id: Option<u8>,
     pub hero_points: Option<u16>,
     /// The day it was last put on a portal, as year, month and day.
     pub last_used: Option<[u16; 3]>,
@@ -315,6 +317,9 @@ const PARTS: [u32; 3] = [33000, 63500, 101000];
 
 /// Where the second pair's areas sit in the first's, and their size.
 const LATER: std::ops::Range<usize> = 0x70..0xB0;
+
+/// How many trinkets Trap Team has. No other game has any.
+pub const TRINKETS: u8 = 33;
 
 /// Whether bytes 64 to 111 are as the game wrote them: the checksum over
 /// them goes on over 224 zero bytes. A crystal's covers 256 real ones.
@@ -423,6 +428,8 @@ pub fn progress(figure: &[u8; SIZE]) -> Option<Progress> {
         let mut worn = worn.into_iter().filter(|&hat| hat != 0);
         found.hat_id = worn.next().filter(|_| worn.next().is_none());
         found.hat = found.hat_id.and_then(hats::name).map(str::to_string);
+        // Kept as the number plus one, with 0 for none.
+        found.trinket_id = second[13].checked_sub(1).filter(|&trinket| trinket < TRINKETS);
     }
 
     let bits = kept(&area, 0x10);
@@ -752,6 +759,33 @@ pub(crate) mod tests {
         plain[day] ^= 1;
         let found = progress(&encrypted(&plain)).unwrap();
         assert_eq!((found.gold, found.last_used, found.hero_points), (Some(729), None, None));
+    }
+
+    #[test]
+    fn a_skylander_tells_which_trinket_it_wears() {
+        let read = |trinket: u8, before: Option<u8>| {
+            let (area, mut more) = played();
+            let mut plain = made(16, 0);
+            if let Some(before) = before {
+                more[13] = before;
+                write_skylander(&mut plain, 36, 2, area, Some(more));
+            }
+            more[13] = trinket;
+            write_skylander(&mut plain, 8, 3, area, Some(more));
+            plain
+        };
+        let told = |plain: &[u8; SIZE]| progress(&encrypted(plain)).unwrap().trinket_id;
+        assert_eq!([0, 1, 6, 33, 34, 255].map(|kept| told(&read(kept, None))), [None, Some(0), Some(5), Some(32), None, None]);
+        let whole = progress(&encrypted(&read(6, None))).unwrap();
+        assert_eq!((whole.hat_id, whole.level), (Some(12), Some(11)), "beside the hat and the level");
+
+        // The newest of the two, and the one before when that is cut off.
+        let mut both = read(6, Some(3));
+        assert_eq!(told(&both), Some(5));
+        both[17 * BLOCK + 4] ^= 0xFF;
+        assert_eq!(told(&both), Some(2));
+        both[45 * BLOCK + 4] ^= 0xFF;
+        assert_eq!(told(&both), None);
     }
 
     #[test]
