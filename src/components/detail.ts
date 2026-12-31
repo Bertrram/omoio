@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   findGame,
   figurePictures,
+  type FigurePictures,
   gameCompatibility,
   gameModes,
   communityPacks,
@@ -34,6 +35,7 @@ import {
 import { addListing } from "./addListing";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
 import { copyOffered, figureRead, followRead, gigabytes, readFigures, stopFigures } from "./figureRead";
+import { picturesWords, unreadableWords } from "./pictureChoices";
 import { icon, type IconName } from "./icons";
 import { openHost } from "../coop/screen";
 import { PLAY_WITH } from "../coop/words";
@@ -532,7 +534,10 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     const key = keyRow.querySelector<HTMLElement>(".d-key")!;
     const picturesNote = body.querySelector<HTMLElement>("#detail-pictures-note")!;
     // Only for a game whose figures' pictures Omoio can read.
-    if (!game.figure_pictures) body.querySelector("#detail-pictures")!.classList.add("gone");
+    if (!game.figure_pictures) {
+      body.querySelector("#detail-pictures")!.classList.add("gone");
+      picturesNote.textContent = unreadableWords(game.toy);
+    }
 
     const showKey = async () => {
       const { place, name } = await menuButton();
@@ -586,6 +591,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     // emulator's own tool makes the copy.
     const copier = game.console === "ps3" ? "Omoio" : EMULATOR_OF[game.console];
     let count = 0;
+    let found: FigurePictures | null = null;
     // A disc image can't be read as it is. The first press says what a
     // temporary copy would take; pressing again makes it, and it is gone
     // again once the pictures are read.
@@ -598,7 +604,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       picturesValue.className = read.running || (count > 0 && !offered) ? "d-row-v" : "d-row-v ask";
       picturesValue.textContent = offered ? t("Make a copy") : count > 0 ? t("{count} pictures", { count }) : t("Get pictures");
       pictures.title = count > 0 && !read.running && !offered ? t("Read them again") : "";
-      picturesNote.textContent = read.said;
+      picturesNote.textContent = read.said || (found && count === 0 ? picturesWords(game.title_id, found) : "");
       if (read.running) {
         picturesValue.innerHTML = `<span class="pct">${t("{percent}%", { percent: read.percent })}</span><span class="d-key">${t("Stop")}</span>`;
         picturesNote.textContent =
@@ -612,8 +618,9 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     };
     followRead(pictures, draw);
     void figurePictures(game.title_id)
-      .then((found) => {
-        count = found.names.length;
+      .then((now) => {
+        found = now;
+        count = now.names.length;
         draw();
       })
       .catch(() => {});

@@ -150,13 +150,19 @@ pub fn find(image: &mut (impl Read + Seek), directory: Entry, block: u64, name: 
 
 /// The names in the directory at `path`, empty when it isn't there.
 pub fn names(image: &mut (impl Read + Seek), path: &[&str]) -> Vec<String> {
+    list(image, path).into_iter().map(|(name, _)| name).collect()
+}
+
+/// The same with where each lies, for many files of one directory: `locate`
+/// reads the whole of it for each.
+pub fn list(image: &mut (impl Read + Seek), path: &[&str]) -> Vec<(String, Entry)> {
     let Some((_, block)) = root(image) else {
         return Vec::new();
     };
     let Some(directory) = locate(image, path) else {
         return Vec::new();
     };
-    entries(image, directory, block).into_iter().map(|(name, _)| name).collect()
+    entries(image, directory, block)
 }
 
 /// The entry at `path`, one name for each directory down, from the root.

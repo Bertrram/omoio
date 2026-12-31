@@ -513,6 +513,10 @@ pub fn run() {
                 // seen to the game already, and then this finds none.
                 if let tauri::RunEvent::Exit = event {
                     session::end_with_omoio(app);
+                    // An emulator's copy would go on without Omoio, and a
+                    // half made one lie there until the next start.
+                    figure_pictures::stop();
+                    figure_pictures::still_copying();
                 }
             })
         })

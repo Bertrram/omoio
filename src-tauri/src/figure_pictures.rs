@@ -1,9 +1,12 @@
 //! Pictures of the Skylanders figures for the portal menu, read out of the
 //! user's own copy of the game. The reading is done by a separate program,
 //! omoio-portraits, kept in its own repository so that the game-format
-//! readers it needs don't live in Omoio. Omoio downloads it only when the
-//! user asks for the pictures, and checks it against the fingerprint below
+//! readers it needs don't live in Omoio. Omoio downloads it the first time
+//! there are pictures to read, and checks it against the fingerprint below
 //! every time before it runs, so nothing else can stand in for it.
+//!
+//! The pictures come by themselves where nothing large has to be copied
+//! first (`Pictures::by_itself`; src/components/picturesByItself.ts asks).
 //!
 //! A Wii U or Wii disc image is encrypted, so for one Omoio has the emulator
 //! make a copy it can read (Cemu a .wua, Dolphin's own DolphinTool the
@@ -83,6 +86,19 @@ const TOYS_READ: [(Console, Toy, Option<InfinityGame>); 2] = [
 /// the last byte.
 const SPARE: u64 = 2 << 30;
 
+/// The largest copy made without asking. What the reader needs of a PS3 disc
+/// image is 2.0 GB for Giants and 2.8 for Trap Team, most of it the
+/// characters (image_copy.rs), while LEGO Dimensions' archives are nearly the
+/// whole disc.
+const SMALL: u64 = 4 << 30;
+/// Room left free beside a copy nobody asked for. More than `SPARE`, since
+/// nobody is there to see the drive get tight.
+const SPARE_UNASKED: u64 = 10 << 30;
+
+/// The games whose pictures couldn't be read, each with what was tried
+/// (`tried`), so a start of Omoio doesn't try the same again.
+const NOT_READ: &str = "pictures-not-read.json";
+
 /// The folder a copy is made in: in Omoio's own data, or when that drive has
 /// no room, beside the game.
 const COPY_FOLDER: &str = "picture-copy";
@@ -91,6 +107,7 @@ pub(crate) const COPY_BESIDE: &str = ".omoio-picture-copy";
 /// one that a run left behind.
 const COPY_NOTE: &str = "picture-copy.txt";
 
+const STOPPED: &str = "Stopped. The pictures from before are kept.";
 const NO_COPY: &str = "Omoio can't read the pictures from this copy of the game.";
 const NOT_YET: &str = "Omoio can't read this game's pictures yet.";
 const NONE_FOUND: &str = "Omoio found no figure pictures in this copy of the game. Any from before are kept.";
@@ -129,6 +146,61 @@ pub struct Pictures {
     /// Whether there are none yet and the reader can get them from this game,
     /// so the menu and the page say where to.
     to_get: bool,
+    /// Worth reading without being asked: no large copy is needed, or there
+    /// may be a readable one beside the game, and the last try didn't fail.
+    by_itself: bool,
+    /// The large copy they need, which the user has to agree to.
+    copy: Option<Room>,
+    /// The reader can't read this game's own pictures.
+    unreadable: bool,
+    /// Only because its disc image is encrypted.
+    encrypted: bool,
+    title_id: String,
+}
+
+/// The room a temporary copy takes, and the room there is, in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct Room {
+    need: u64,
+    free: u64,
+}
+
+/// Whether a copy of `size` bytes is made without asking. Never by Cemu,
+/// which copies the whole game with its own window, however small the file.
+fn small(console: Console, size: u64, free: u64) -> bool {
+    console != Console::WiiU && size <= SMALL && free >= size + SPARE_UNASKED
+}
+
+/// What was tried of a game: the reader and the files, so a new reader or
+/// another copy of the game is tried again.
+fn tried(game: &Game) -> String {
+    format!("{} {} {}", &READER_SHA256[..12], game.size_bytes, game.path.display())
+}
+
+fn not_read(data: &Path) -> BTreeMap<String, String> {
+    std::fs::read(data.join(NOT_READ)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+/// Notes that a game's pictures couldn't be read, or that they were.
+fn note_read(data: &Path, game: &Game, read: bool) {
+    let mut noted = not_read(data);
+    let before = noted.clone();
+    if read {
+        noted.remove(&game.title_id);
+    } else {
+        noted.insert(game.title_id.clone(), tried(game));
+    }
+    if noted != before {
+        let _ = crate::core::files::replace(&data.join(NOT_READ), serde_json::to_string(&noted).unwrap_or_default());
+    }
+}
+
+/// Notes a failure in the game's own files. A stop, or a drive pulled out on
+/// the way, says nothing of the game.
+fn note_failed(app: &AppHandle, game: &Game) {
+    if let Some(data) = data_dir(app).ok().filter(|_| !CANCEL.load(Ordering::Relaxed) && game.path.exists()) {
+        note_read(&data, game, false);
+    }
 }
 
 pub(crate) fn png_names(folder: &Path) -> Vec<String> {
@@ -155,9 +227,34 @@ pub fn pictures(app: &AppHandle, title_id: &str, game: Option<&Game>) -> Result<
         .filter(|(name, _)| !names.contains(name))
         .map(|(name, file)| (name, file.to_string_lossy().into_owned()))
         .collect();
+    let encrypted = game.is_some_and(|game| copies_for(game) && locked(game));
+    let unreadable = encrypted || game.is_some_and(|game| !copies_for(game));
+    let to_get = names.is_empty() && game.is_some() && !unreadable;
+    let (mut by_itself, mut copy) = (false, None);
+    if let Some((game, backend)) = game.filter(|_| to_get).and_then(|game| Some((game, crate::backends::for_console(game.console)?))) {
+        // The reader, which says which game an archive beside a disc image
+        // holds, may not be here yet. `get` asks it.
+        let beside = std::cell::Cell::new(false);
+        let as_it_is = backend
+            .readable_copy(app, game, &|_| {
+                beside.set(true);
+                None
+            })
+            .is_some();
+        let free = most_free(app, game);
+        let size = if as_it_is { None } else { backend.copy_size(game) };
+        copy = size.filter(|&size| !small(game.console, size, free)).map(|size| Room { need: size + SPARE, free });
+        by_itself = (as_it_is || beside.get() || (size.is_some() && copy.is_none()))
+            && not_read(&data).get(title_id) != Some(&tried(game));
+    }
     Ok(Pictures {
         folder: folder.to_string_lossy().into_owned(),
-        to_get: names.is_empty() && game.is_some_and(|game| copies_for(game) && !locked(game)),
+        to_get,
+        by_itself,
+        copy,
+        unreadable,
+        encrypted,
+        title_id: title_id.to_string(),
         names,
         elsewhere,
     })
@@ -194,11 +291,13 @@ async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
 fn run(reader: &Path) -> Command {
     let mut command = Command::new(reader);
     // The reader writes to a console, and Windows would open a window for it.
+    // It works beside whatever the player is doing, so that goes first.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
     }
     command
 }
@@ -223,13 +322,13 @@ struct Progress {
 }
 
 /// What asking for a game's pictures came to: how many were read, or, for
-/// a game whose own files can't be read, what a temporary copy of it would
-/// take in bytes, for the user to agree to first.
+/// a game whose own files can't be read, what a large temporary copy of it
+/// would take, for the user to agree to first.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Got {
     Pictures(usize),
-    Copy { need: u64, free: u64 },
+    Copy(Room),
 }
 
 /// Whether the reader knows the pictures of a game played with a toy other
@@ -316,7 +415,9 @@ fn make_copy(
             gigabytes(most_free(app, game))
         ));
     };
-    let copying = Copying::begin(backend.name(), || {
+    // Marked until what was made of one that failed is gone again
+    // (`still_copying`).
+    let _copying = Copying::begin(backend.name(), || {
         app.state::<crate::commands::InstallState>().is_installing(backend)
     })?;
     let _ = std::fs::remove_dir_all(place);
@@ -324,18 +425,19 @@ fn make_copy(
     if let Ok(dir) = data_dir(app) {
         leftovers::add(&dir.join(COPY_NOTE), place);
     }
-    CANCEL.store(false, Ordering::Relaxed);
     let progress = |percent: u32| {
         let progress = Progress { title_id: game.title_id.clone(), step: "copy", done: percent as usize, of: 100 };
         let _ = app.emit("figure-pictures", progress);
     };
-    let made = backend.make_copy(app, game, place, &progress, &CANCEL);
-    drop(copying);
-    match made {
+    match backend.make_copy(app, game, place, &progress, &CANCEL) {
         Ok(copy) => Ok((place.clone(), copy)),
         Err(said) => {
             remove_copy(app, place);
-            Err(said)
+            // Without its emulator there was nothing to make the copy with.
+            if backend.exe(app).is_ok_and(|exe| exe.is_file()) {
+                note_failed(app, game);
+            }
+            Err(if CANCEL.load(Ordering::Relaxed) { STOPPED.to_string() } else { said })
         }
     }
 }
@@ -365,6 +467,17 @@ pub fn tidy(app: &AppHandle) {
 /// The emulator busy making a copy of a game, by name.
 pub fn copying() -> Option<&'static str> {
     *COPYING.lock().unwrap()
+}
+
+/// The same for a game about to start, or Omoio about to close. A copy that
+/// has been told to stop, as one nobody asked for is when Play is pressed,
+/// gets a moment to.
+pub fn still_copying() -> Option<&'static str> {
+    let asked = std::time::Instant::now();
+    while copying().is_some() && CANCEL.load(Ordering::Relaxed) && asked.elapsed().as_secs() < 5 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    copying()
 }
 
 /// An emulator marked as making a copy until this is dropped.
@@ -416,10 +529,11 @@ impl Drop for Reading {
 /// Reads the figures' pictures out of the game and keeps them, in place of
 /// any from before, and says how many there are. Progress goes out as
 /// `figure-pictures` events. A game whose own files can't be read gets a
-/// temporary copy first, once `copy` says the user agreed to it, and the
-/// copy is deleted again whatever happens.
+/// temporary copy first, a large one once `copy` says the user agreed to it,
+/// and the copy is deleted again whatever happens.
 pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Game, copy: bool) -> Result<Got, String> {
     let _reading = Reading::begin()?;
+    CANCEL.store(false, Ordering::Relaxed);
     // The reader takes a PS3 game's folder only. A plain disc image is
     // copied from (backends/rpcs3/image_copy.rs); an encrypted one can't be
     // read without its key, so the reader isn't fetched for nothing.
@@ -435,23 +549,33 @@ pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Ga
     let reader = reader(&app).await?;
     let folder = folder(&app, &game.title_id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        if let Some(found) = backend.readable_copy(&app, &game, &|path| title_of(&reader, path)) {
-            return read(&app, &reader, &game, &found, &folder).map(Got::Pictures);
-        }
-        let need = backend.copy_size(&game).ok_or(NO_COPY)? + SPARE;
-        if !copies_for(&game) {
-            return Err(NOT_YET.to_string());
-        }
-        if !copy {
-            return Ok(Got::Copy { need, free: most_free(&app, &game) });
-        }
-        let (place, copy) = make_copy(&app, backend, &game, need)?;
-        let read = read(&app, &reader, &game, &copy, &folder);
-        remove_copy(&app, &place);
-        read.map(Got::Pictures)
+        get_from(&app, backend, &game, &reader, &folder, copy)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn get_from(app: &AppHandle, backend: &'static dyn EmulatorBackend, game: &Game, reader: &Path, folder: &Path, copy: bool) -> Result<Got, String> {
+    // While the reader came down.
+    if CANCEL.load(Ordering::Relaxed) {
+        return Err(STOPPED.to_string());
+    }
+    if let Some(found) = backend.readable_copy(app, game, &|path| title_of(reader, path)) {
+        return read(app, reader, game, &found, folder).map(Got::Pictures);
+    }
+    let size = backend.copy_size(game).ok_or(NO_COPY)?;
+    if !copies_for(game) {
+        return Err(NOT_YET.to_string());
+    }
+    let free = most_free(app, game);
+    if !copy && !small(game.console, size, free) {
+        return Ok(Got::Copy(Room { need: size + SPARE, free }));
+    }
+    let need = size + if copy { SPARE } else { SPARE_UNASKED };
+    let (place, copy) = make_copy(app, backend, game, need)?;
+    let read = read(app, reader, game, &copy, folder);
+    remove_copy(app, &place);
+    read.map(Got::Pictures)
 }
 
 /// The language to read the upgrades' texts in: the one games start in, or
@@ -496,7 +620,18 @@ fn read_said(title_id: &str, written: usize, skipped: &[String]) -> String {
     said
 }
 
+/// Reads the pictures and notes how it went, for the next start of Omoio.
 fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
+    let read = read_pictures(app, reader, game, copy, folder);
+    if read.is_ok() {
+        note_read(&data_dir(app)?, game, true);
+    } else {
+        note_failed(app, game);
+    }
+    read
+}
+
+fn read_pictures(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
     // Written beside and swapped in at the end, so a run that fails or is
     // stopped leaves the pictures from before as they were.
     let fresh = folder.with_extension("new");
@@ -513,6 +648,10 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         .map_err(|_| "Couldn't start the picture reader.".to_string())?;
     let (out, err) = (child.stdout.take(), child.stderr.take());
     *RUNNING.lock().unwrap() = Some(child);
+    // Stopped as it started, before there was anything to stop.
+    if CANCEL.load(Ordering::Relaxed) {
+        stop();
+    }
 
     let mut written = 0;
     let mut skipped = Vec::new();
@@ -533,7 +672,7 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
     }
     let Some(mut child) = RUNNING.lock().unwrap().take() else {
         let _ = std::fs::remove_dir_all(&fresh);
-        return Err("Stopped. The pictures from before are kept.".to_string());
+        return Err(STOPPED.to_string());
     };
     let ended = child.wait().ok();
     if !ended.is_some_and(|status| status.success()) {
@@ -668,6 +807,32 @@ mod tests {
         assert_eq!(copying(), Some("Dolphin"));
         drop(copy);
         assert_eq!(copying(), None);
+    }
+
+    #[test]
+    fn a_large_copy_is_asked_for_and_a_small_one_leaves_room() {
+        const GB: u64 = 1 << 30;
+        assert!(small(Ps3, 3 * GB, 20 * GB), "Trap Team's image");
+        assert!(small(Wii, 300 << 20, 11 * GB), "Spyro's Adventure's disc");
+        assert!(!small(Ps3, 3 * GB, 12 * GB), "a drive that would be nearly full");
+        assert!(!small(Ps3, 20 * GB, 900 * GB), "LEGO Dimensions' image");
+        assert!(!small(WiiU, 3 * GB, 900 * GB), "Cemu copies the whole game in its own window");
+    }
+
+    #[test]
+    fn a_failed_read_is_not_tried_again_until_something_changes() {
+        let dir = std::env::temp_dir().join(format!("omoio-not-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let giants = game(Ps3, "BLUS30968", "Skylanders Giants");
+        let failed = |game: &Game| not_read(&dir).get(&game.title_id) == Some(&tried(game));
+        assert!(!failed(&giants));
+        note_read(&dir, &giants, false);
+        assert!(failed(&giants), "kept for the next start");
+        assert!(!failed(&Game { path: PathBuf::from("Giants.iso"), ..giants.clone() }), "another copy of it");
+        note_read(&dir, &giants, true);
+        assert!(!failed(&giants));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     use Console::*;

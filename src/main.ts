@@ -44,6 +44,7 @@ import { watchForDroppedGames } from "./components/dropZone";
 import { friendScreen } from "./coop/screen";
 import { watchForOffline } from "./offline";
 import { whileStarting } from "./starts";
+import { getPicturesByThemselves } from "./components/picturesByItself";
 import { store, type AppState, type ViewId } from "./state";
 import { clearSearch, keepFocus } from "./components/place";
 import { renderTitlebar } from "./components/titlebar";
@@ -361,6 +362,7 @@ void openSetupIfNeeded()
   .catch((err) => console.warn("Couldn't ask for support:", err))
   .then(() => updateEmulatorsInBackground());
 
+getPicturesByThemselves();
 watchPadBatteries();
 watchForRealPortal({ say: sayOverBigPicture, ask: askOverBigPicture });
 

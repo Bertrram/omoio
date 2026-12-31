@@ -29,7 +29,7 @@ import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButt
 import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/invite";
 import { notice, notify, problem, type Notice } from "./menu/notices";
 import { placeholderArt } from "./components/art";
-import { drawPiece, getPicturesLine, pictureOf, readPictures } from "./menu/pictures";
+import { drawPiece, getPicturesLine, onPicturesLine, pictureOf, pressPicturesLine, readPictures, toPicturesLine } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { columns, mostColumns } from "./menu/text";
 import { act, acting, inTurn } from "./menu/turns";
@@ -785,7 +785,7 @@ function renderPlaceHead(): HTMLElement {
 
 function renderTile(entry: Entry, index: number): HTMLElement {
   const spot = placeOf(entry);
-  const tile = node("button", `portal-item${index === at ? " sel" : ""}${spot >= 0 ? " on" : ""}`);
+  const tile = node("button", `portal-item${index === at && !onPicturesLine() ? " sel" : ""}${spot >= 0 ? " on" : ""}`);
   const art = node("span", `portal-art ${tint(entry.piece)}`);
   // A minifigure with no picture gets a tile of its own colour and initials,
   // as a game does, since the same silhouette on each tells none apart.
@@ -846,8 +846,9 @@ function renderFoot(): HTMLElement {
     return foot;
   }
   const entry = selected();
-  if (entry) hints.push(["South", t("Put on")]);
-  if (places[place]) hints.push(["North", t("Move")], ["West", t("Take off")]);
+  if (onPicturesLine()) hints.push(["South", t("Get pictures")]);
+  else if (entry) hints.push(["South", t("Put on")]);
+  if (places[place] && !onPicturesLine()) hints.push(["North", t("Move")], ["West", t("Take off")]);
   if (deletable(entry)) hints.push(["Start", t("Rename")], [HOLD, t("Hold to delete")]);
   hints.push(...inviteHint(), [VIEW, VIEW_WORDS, () => press(VIEW)]);
   hints.push(["East", t("Close")]);
@@ -881,7 +882,7 @@ function render() {
   panel.setAttribute("aria-label", "Toy Pad");
   const body = node("div", "toy-body");
   body.append(renderToyPad(), renderList());
-  panel.append(renderHead(), getPicturesLine(), body, renderFoot());
+  panel.append(renderHead(), getPicturesLine(render, "toypad"), body, renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".toy-list")!.scrollTop = scrolled;
   if (!lifted) panel.querySelector(".portal-item.sel")?.scrollIntoView({ block: "nearest" });
@@ -919,6 +920,7 @@ function moveList(move: Move) {
   else if (move === "right" && column < sizes[row] - 1) at += 1;
   else if (move === "down" && row < sizes.length - 1) at = first(row + 1) + Math.min(column, sizes[row + 1] - 1);
   else if (move === "up" && row > 0) at = first(row - 1) + Math.min(column, sizes[row - 1] - 1);
+  else if (move === "up") toPicturesLine();
   render();
 }
 
@@ -1206,6 +1208,7 @@ function press(input: string) {
   if (holding && input !== "North") stopHold();
   if (lifted) return pressMoving(input);
   if (input === VIEW) return void openView([], render);
+  if (pressPicturesLine(input, render)) return;
   const move = MOVES[input];
   if (move) return moveList(move);
   if (input === "LB") return showPlace(step(-1));
@@ -1269,7 +1272,7 @@ const TAP = 300;
 let holding: { path: string; name: string; since: number; by: "pad" | "key" } | null = null;
 
 function deletable(entry: Entry | undefined): entry is Entry & { file: ToyFile } {
-  return Boolean(entry?.file);
+  return Boolean(entry?.file) && !onPicturesLine();
 }
 
 /// Starts the hold, unless the tag is on the Toy Pad: the emulators write to

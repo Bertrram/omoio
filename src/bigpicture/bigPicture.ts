@@ -6,6 +6,7 @@ import {
   coopStartGame,
   onCoopOpenInvite,
   figurePictures,
+  type FigurePictures,
   gameCompatibility,
   gameTrophies,
   getSettings,
@@ -44,6 +45,7 @@ import {
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
 import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures, stopFigures } from "../components/figureRead";
+import { picturesWords, unreadableWords } from "../components/pictureChoices";
 import { firmwareIs, firmwareSays, followFirmware, getFirmware, getFirmwareSays, stopLooking } from "../components/firmware";
 import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";
@@ -1642,29 +1644,29 @@ function gamePage(titleId: string, section: Section): Screen {
         extras.append(button);
         const pictures = h("p", "bp-page-note");
         notes.append(pictures);
-        let toGet = false;
+        let found: FigurePictures | null = null;
         const draw = () => {
           const read = figureRead(titleId);
-          button.classList.toggle("gone", !read.running && (!toGet || read.got !== null));
+          const toGet = found?.to_get && read.got === null;
+          button.classList.toggle("gone", !read.running && !toGet);
           button.textContent = read.running ? t("Stop reading pictures") : t("Get pictures");
           pictures.textContent = read.running
             ? read.step === "copy"
               ? t("Making a temporary copy of the game, {percent}%", { percent: read.percent })
               : t("Reading the pictures from your game, {percent}%", { percent: read.percent })
-            : toGet && read.got === null
-              ? t("The menu shows Omoio's own drawings of the figures. Get pictures reads the game's own.")
-              : "";
+            : (found && !found.names.length && read.got === null && picturesWords(titleId, found)) ||
+              (toGet ? t("The menu shows Omoio's own drawings of the figures. Get pictures reads the game's own.") : "");
           pictures.classList.toggle("gone", !pictures.textContent);
           if (current === button && button.classList.contains("gone")) focus(primary);
         };
         followRead(button, draw);
         void figurePictures(titleId)
-          .then((found) => {
-            toGet = found.to_get;
+          .then((now) => {
+            found = now;
             draw();
           })
           .catch(() => {});
-      }
+      } else if (game.toy_menu && playable(game)) notes.append(h("p", "bp-page-note", unreadableWords(game.toy)));
       const when = playedText(game);
       if (when) notes.append(h("p", "bp-page-quiet", when));
       const runs = h("div", "bp-page-runs");
