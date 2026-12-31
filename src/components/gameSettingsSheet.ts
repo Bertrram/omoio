@@ -127,7 +127,11 @@ export async function putAllBack(titleId: string, settings: GameSettings): Promi
 /// elsewhere is none of the choices, and is left until one is picked.
 export function pictureWords(picture: Picture, value: string): { name: string; hint: string; what: string } {
   const choice = picture.choices.find((each) => each.value === value);
-  if (choice) return { name: PICTURE_NAMES[choice.id], hint: said(choice.hint), what: choice.what };
+  if (choice) {
+    // The screen or the graphics card leaves the game's own size alone.
+    const alone = picture.choices.length === 1 ? ` ${nothingLarger(false)}` : "";
+    return { name: PICTURE_NAMES[choice.id], hint: said(choice.hint) + alone, what: choice.what };
+  }
   const hint = value === picture.now
     ? t("{size}, a size you set yourself. It stays until you pick another.", { size: picture.now_size })
     : t("A size you set yourself. It stays until you pick another.");

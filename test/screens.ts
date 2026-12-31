@@ -472,6 +472,14 @@ test("The picture and the frame rate have a row of their own, and say when there
   check(sheet.textContent!.includes("no larger picture") && sheet.textContent!.includes("no higher frame rate"), sheet.textContent!);
   check(!sheet.textContent!.includes("Community packs") && !sheet.querySelector(".tabs, select"), "nothing else is on it");
   check(buttonSaying("Close", sheet) && !sheet.textContent!.includes("Save"), "nothing to save");
+  buttonSaying("Close", sheet).click();
+
+  answer("game_settings", () => ({ ...plain, picture: { ...picture, choices: picture.choices.slice(0, 1) } }));
+  await openGameSettings(OWNED.title_id, OWNED.title, () => {}, { packs: false });
+  const small = [...document.querySelectorAll(".scrim")].pop()!;
+  check(small.textContent!.includes("no larger picture"), "so does a screen that holds nothing larger");
+  buttonSaying("Cancel", small).click();
+  answer("game_settings", () => plain);
 
   answer("get_settings", () => ({ game_language: "" }));
   answer("list_languages", () => []);
@@ -3518,6 +3526,29 @@ test("A game's volume is kept from its page and from Big Picture, and one that c
   check(line.textContent!.includes("35%") && kept === null, "it follows the hand and waits to save");
   slider.dispatchEvent(new Event("change"));
   await until(() => kept === 35, "keeping it");
+
+  const waiting: (() => void)[] = [];
+  answer("set_game_volume", ({ percent }) => new Promise<void>((resolve) => waiting.push(() => resolve((kept = percent)))));
+  const press = (percent: string) => {
+    slider.value = percent;
+    slider.dispatchEvent(new Event("change"));
+  };
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  press("40");
+  press("45");
+  press("50");
+  check(waiting.length === 1, "one save at a time, or the older could land last");
+  waiting[0]();
+  await until(() => waiting.length === 2, "the one it ended on");
+  waiting[1]();
+  await until(() => kept === 50, "the last one kept");
+  answer("set_game_volume", ({ percent }) => {
+    if (refused) throw "The drive is full.";
+    kept = percent;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  press("35");
+  await until(() => kept === 35, "back to 35");
   refused = true;
   slider.value = "80";
   slider.dispatchEvent(new Event("change"));
@@ -3527,14 +3558,18 @@ test("A game's volume is kept from its page and from Big Picture, and one that c
 
   answer("report_game", () => "Omoio report, A game.txt");
   const report = page.querySelector<HTMLButtonElement>("#detail-report")!;
+  report.focus();
   report.click();
   check(report.disabled, "one report at a time");
   await until(() => report.textContent!.includes("called Omoio report, A game.txt"), "where the report is");
+  check(document.activeElement === report, "and back on the row the wait took the focus from");
   answer("report_game", () => {
     throw "Couldn't put the report on the desktop.";
   });
   report.click();
+  slider.focus();
   await until(() => report.textContent!.includes("Couldn't put the report"), "why there is none");
+  check(document.activeElement === slider, "the focus stays where someone moved it");
   store.setSelected(null);
 
   answer("pads_connected", () => [PAD]);
@@ -3547,7 +3582,7 @@ test("A game's volume is kept from its page and from Big Picture, and one that c
   await until(() => big.querySelector(`[data-game="${game.title_id}"]`) && big.textContent!.includes(PAD.name), "Home");
   big.querySelector<HTMLElement>(`[data-game="${game.title_id}"]`)!.click();
   const button = () => big.querySelector<HTMLElement>('[data-key="game:volume"]');
-await until(() => button()?.textContent!.includes("35%"), "the volume on its button");
+  await until(() => button()?.textContent!.includes("35%"), "the volume on its button");
   button()!.click();
   await until(() => big.querySelector(".bp-pick.on"), "the list");
   check(big.querySelector(".bp-pick.on")!.textContent === "35%", "one between the steps is still the one it has");
