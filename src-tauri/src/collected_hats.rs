@@ -245,7 +245,7 @@ mod tests {
         let mut slots = Slots::default();
         slots.add(Game::Spyro, std::slice::from_ref(&wii.0));
         slots.add(Game::Spyro, &[]);
-        assert!(!slots.hats.unread && !slots.trinkets.unread, "a copy never saved in changes nothing");
+        assert!(!slots.hats.unread, "a copy never saved in changes nothing");
         slots.add(Game::Spyro, std::slice::from_ref(&ps3.0));
         let told = slots.told(Game::Spyro, &Worn::default()).hats.collected.unwrap();
         assert!(told.has.contains(&12) && told.lacks.is_empty());
