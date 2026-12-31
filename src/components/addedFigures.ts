@@ -26,7 +26,7 @@ function answer(one: AddedFigure): string | null {
     return one.toy === "toypad" ? t("{name} is a LEGO Dimensions tag. It is in the Toy Pad menu.", { name }) : null;
   }
   if (!one.other_save) return t("You have this one already, as {name}.", { name });
-  return one.level !== null && one.level_in_file !== null
+  return one.level !== null && one.level_in_file !== null && one.level !== one.level_in_file
     ? t("You have this one already, as {name} at level {level}. This file is at level {other}.", { name, level: one.level, other: one.level_in_file })
     : t("You have this one already, as {name}. This file holds another save of it.", { name });
 }
