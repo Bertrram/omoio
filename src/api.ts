@@ -245,6 +245,9 @@ export interface ImportWarning {
   /// For Imaginators, what works of the Senseis and Creation Crystals an
   /// emulator makes. Empty for any other game.
   figures: string;
+  /// Why this copy most likely won't play: part of it isn't there. Said
+  /// before all else. Empty when nothing is known to be missing.
+  files: string;
 }
 
 export interface ImportCheck {
@@ -269,6 +272,29 @@ export function importConsole(path: string): Promise<Console | null> {
 /// The same warning for a game already in the library.
 export function gameWarning(titleId: string): Promise<ImportWarning | null> {
   return invoke("game_warning", { titleId });
+}
+
+/// Why a game most likely won't play from the files it has. Null when nothing
+/// is known to be missing, which doesn't make the copy a good one.
+export async function filesMissing(titleId: string): Promise<string | null> {
+  const why = await invoke<string | null>("files_missing", { titleId });
+  return why && said(why);
+}
+
+/// Reads every byte of a game once and gives how many there were, or why it
+/// stopped: "cancelled", or in words to show.
+export async function checkFiles(titleId: string): Promise<number> {
+  return invoke<number>("check_files", { titleId }).catch((err) => {
+    throw typeof err === "string" ? said(err) : err;
+  });
+}
+
+export function stopCheckingFiles(): Promise<void> {
+  return invoke("stop_checking_files");
+}
+
+export function onFilesChecked(handler: (progress: { title_id: string; done: number; of: number }) => void): Promise<UnlistenFn> {
+  return listen<{ title_id: string; done: number; of: number }>("files-checked", (event) => handler(event.payload));
 }
 
 export function removeGame(titleId: string): Promise<void> {

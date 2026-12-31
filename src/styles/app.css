@@ -1840,7 +1840,7 @@ body.bp-on .scrim {
   border: 1px solid var(--line2);
   border-radius: var(--r-l);
 }
-.start-says:has(> .note:empty) {
+.start-says:not(:has(> .note:not(:empty, .gone))) {
   display: none;
 }
 .start-says .note {
@@ -1848,6 +1848,18 @@ body.bp-on .scrim {
   color: var(--ink);
   font-size: 13px;
   text-align: left;
+}
+.files-missing {
+  display: flex;
+  gap: var(--s2);
+}
+.files-missing .ico {
+  flex: none;
+  color: var(--warn);
+}
+/* Said once: a press on Play says the same, with a way to start anyway. */
+.start-says:has([data-start-waits]) .files-missing {
+  display: none;
 }
 .start-says .btn {
   margin-top: var(--s3);

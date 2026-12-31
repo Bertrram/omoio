@@ -39,6 +39,7 @@ mod portal_lock;
 mod portal_menu;
 mod process_watch;
 mod raw_input;
+mod read_through;
 mod real_portal;
 mod report;
 mod runs;
@@ -223,6 +224,9 @@ pub fn run() {
             commands::import_check,
             commands::import_console,
             commands::game_warning,
+            read_through::files_missing,
+            read_through::check_files,
+            read_through::stop_checking_files,
             commands::launch_game,
             commands::launch_warning,
             commands::asked_game,

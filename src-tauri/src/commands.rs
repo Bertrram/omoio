@@ -1195,6 +1195,14 @@ pub(crate) fn compat_lists(app: &AppHandle) -> Vec<List> {
         .collect()
 }
 
+/// What to say about a game that is in or about to go in: about the game, and
+/// about this copy of it.
+fn warning_for(game: &Game, lists: &[List]) -> Option<Warning> {
+    let about = Imported::of(game);
+    let files = crate::backends::for_console(game.console).and_then(|backend| backend.missing_file(game));
+    import_warning::with_files(import_warning::warning(&about, lists), &about, files)
+}
+
 #[derive(serde::Serialize)]
 pub struct ImportCheck {
     /// False when the game couldn't be told before importing it, as with an
@@ -1205,15 +1213,16 @@ pub struct ImportCheck {
 }
 
 /// What to warn about before a game is imported: whether its emulator rates
-/// it below playing well, and whether another console has a version that
-/// plays well. Answered before the long part of an import, unpacking an
+/// it below playing well, whether another console has a version that plays
+/// well, and whether part of this copy is missing, which for an archive only
+/// `game_warning` can say, once it is out. Answered before the long part of an import, unpacking an
 /// archive, starts.
 #[tauri::command]
 pub async fn import_check(app: AppHandle, path: String, state: State<'_, InstallState>) -> Result<ImportCheck, String> {
     let cancel = state.cancel_import.clone();
     let checking = tauri::async_runtime::spawn_blocking(move || {
         let path = PathBuf::from(&path);
-        let game = match archive::detect_kind(&path) {
+        let warning = match archive::detect_kind(&path) {
             Some(kind) => {
                 let names = archive::names(&path, kind).unwrap_or_default();
                 // Refused anyway, so there is nothing to warn about.
@@ -1221,23 +1230,20 @@ pub async fn import_check(app: AppHandle, path: String, state: State<'_, Install
                     return ImportCheck { checked: true, warning: None };
                 }
                 match crate::backends::identify_packed(&names, &|name| archive::read_small(&path, kind, name)) {
-                    Some(game) => game,
+                    Some(game) => import_warning::warning(&game, &compat_lists(&app)),
                     None => return ImportCheck { checked: false, warning: None },
                 }
             }
             None => {
                 let refused = crate::backends::refuses(&app, &crate::backends::names_in(&path)).is_some();
                 match crate::backends::identify(&path) {
-                    Ok(game) if !refused => Imported::of(&game),
+                    Ok(game) if !refused => warning_for(&game, &compat_lists(&app)),
                     // The import itself says what is wrong.
                     _ => return ImportCheck { checked: true, warning: None },
                 }
             }
         };
-        ImportCheck {
-            checked: true,
-            warning: import_warning::warning(&game, &compat_lists(&app)),
-        }
+        ImportCheck { checked: true, warning }
     });
     match crate::net::or_cancelled(&cancel, checking).await {
         Some(checked) => checked.map_err(|e| e.to_string()),
@@ -1262,7 +1268,7 @@ pub async fn game_warning(app: AppHandle, title_id: String) -> Result<Option<War
             .games()
             .iter()
             .find(|game| game.title_id == title_id)
-            .and_then(|game| import_warning::warning(&Imported::of(game), &compat_lists(&app))))
+            .and_then(|game| warning_for(game, &compat_lists(&app))))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2447,7 +2453,7 @@ pub async fn scan_folder(
                         if known == Known::Lost {
                             result.found_again += 1;
                         } else {
-                            added.push(Imported::of(&game));
+                            added.push(game.clone());
                             result.added += 1;
                         }
                         found.push(game);
@@ -2477,7 +2483,7 @@ pub async fn scan_folder(
             add_found(&library_file, found, |library, came| drop_notes(&app, library, came))?;
             crate::own_folders::mark(&app);
             let lists = compat_lists(&app);
-            result.warnings = added.iter().filter_map(|game| import_warning::warning(game, &lists)).collect();
+            result.warnings = added.iter().filter_map(|game| warning_for(game, &lists)).collect();
         }
         Ok(result)
     })

@@ -213,7 +213,7 @@ function sheet(dropped?: string[]): void {
     `;
     item.querySelector<HTMLElement>(".warn-item-name")!.textContent = warning.title;
     item.querySelector<HTMLElement>(".warn-item-console")!.textContent = warning.console_name;
-    for (const words of [warning.portal, warning.rating, warning.problem, warning.figures].map(said)) {
+    for (const words of [warning.files, warning.portal, warning.rating, warning.problem, warning.figures].map(said)) {
       if (!words) continue;
       const line = document.createElement("div");
       line.className = "warn-item-p";
@@ -239,18 +239,19 @@ function sheet(dropped?: string[]): void {
     return item;
   }
 
-  /// What a warning, or a list of them, is headed with: a game without the
-  /// portal menu, one that may not run well, or, for Imaginators on the Wii U,
+  /// What a warning, or a list of them, is headed with: a copy that isn't
+  /// whole, a game without the portal menu, one that may not run well, or, for Imaginators on the Wii U,
   /// only what its made figures need.
   function kicker(warnings: ImportWarning[]): string {
+    if (warnings.some((warning) => warning.files)) return t("Part of the game is missing");
     if (warnings.every((warning) => warning.portal)) return t("No portal menu yet");
     if (warnings.some((warning) => warning.rating || warning.problem)) return t("May not run well");
     if (warnings.some((warning) => warning.portal)) return t("No portal menu yet");
     return t("Good to know");
   }
 
-  /// Asks before a game that may not run well, or a Skylanders game the
-  /// portal menu doesn't work in, is imported. True for Import anyway;
+  /// Asks before a game that may not run well, one with part of it missing,
+  /// or a Skylanders game the portal menu doesn't work in, is imported. True for Import anyway;
   /// Cancel, Escape and a click outside the sheet are all false.
   function confirmWarning(warning: ImportWarning): Promise<boolean> {
     busy = false;
@@ -272,7 +273,7 @@ function sheet(dropped?: string[]): void {
     sheet.querySelector<HTMLElement>("#warn-title")!.textContent = warning.title;
     sheet.querySelector<HTMLElement>(".warn-console")!.textContent = warning.console_name;
     const lines = sheet.querySelector<HTMLElement>("#warn-said")!;
-    for (const words of [warning.portal, warning.rating, warning.problem, warning.figures].map(said)) {
+    for (const words of [warning.files, warning.portal, warning.rating, warning.problem, warning.figures].map(said)) {
       if (!words) continue;
       const line = document.createElement("div");
       line.className = "sheet-p warn-rating";
@@ -354,9 +355,10 @@ function sheet(dropped?: string[]): void {
 
     await run(kind === "archive" ? "unpacking" : "identifying", async () => {
       const game = await (kind === "archive" ? importArchive(path) : importGame(path));
-      if (check.checked || game.added) return { added: game.added, warnings: [] };
+      if (game.added || (check.checked && kind === "other")) return { added: game.added, warnings: [] };
+      // Whether an archive's game is whole shows only once it is out.
       const later = await gameWarning(game.title_id).catch(() => null);
-      return { added: null, warnings: later ? [later] : [] };
+      return { added: null, warnings: later && (!check.checked || later.files) ? [later] : [] };
     }, async () => {
       const kind = helpFor(path) ?? (await importConsole(path).catch(() => null)) ?? undefined;
       helping = kind === "gamecube" ? "wii" : kind;

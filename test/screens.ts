@@ -10,7 +10,7 @@ import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
 import { friendScreen } from "../src/bigpicture/friend";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen } from "../src/bigpicture/settings";
-import { renderDetail } from "../src/components/detail";
+import { renderDetail, renderGamePage } from "../src/components/detail";
 import { firmwareActions } from "../src/components/firmware";
 import { openGameSettings } from "../src/components/gameSettingsSheet";
 import { watchForHeldUp } from "../src/components/heldUpSheet";
@@ -797,7 +797,7 @@ test("Done stays on the screen under two long lists", async () => {
   const names = Array.from({ length: 40 }, (_, at) => `game ${at}`);
   const done = severalDropped(Object.fromEntries(names.filter((_, at) => at % 2).map((name) => [name, "This one isn't a game."])), names);
   answer("game_warning", ({ titleId }) => ({
-    title: titleId, console: "ps3", console_name: "PS3", portal: "", rating: "It doesn't start yet.", problem: "", figures: "", better: "",
+    title: titleId, console: "ps3", console_name: "PS3", portal: "", rating: "It doesn't start yet.", problem: "", figures: "", files: "", better: "",
   }));
   await until(() => document.querySelector(done), "what came of it");
   check(document.querySelectorAll(".warn-list").length === 2, "both lists are there");
@@ -1015,6 +1015,102 @@ test("The catalogue's panel follows an import of a game the list has no ids for"
 
 const OWNED = { title_id: "BLES00001", title: "A game", console: "ps3", features: { updates: false } } as Game;
 const UNREAD = "Omoio couldn't read the copies.";
+const CUT = "This game's file is cut short.";
+const CUT_WARNING = { title: "one", console: "wii", console_name: "Wii", portal: "", rating: "", problem: "", figures: "", better: "", files: CUT };
+
+test("A copy that is cut short is told of before it goes in, and can go in all the same", async () => {
+  answer("dropped_kind", () => "other");
+  answer("begin_import", () => null);
+  answer("import_check", () => ({ checked: true, warning: CUT_WARNING }));
+  answer("import_game", () => ({ title_id: "one" }));
+  answer("list_games", () => []);
+  importDropped(["C:\\Games\\one.iso"]);
+  await until(() => document.querySelector(".sheet")?.textContent!.includes(CUT), "what is wrong");
+  check(document.querySelector(".warn-kicker")!.textContent === "Part of the game is missing", "what it is headed with");
+  check(!called.includes("import_game"), "it went in unasked");
+  buttonSaying("Import anyway", document.querySelector(".sheet")!).click();
+  await until(() => called.includes("import_game"), "the import");
+  await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+});
+
+test("A cut copy in an archive is told of once it is out, though the game was warned about before", async () => {
+  const about = { ...CUT_WARNING, files: "", rating: "It doesn't start yet." };
+  answer("dropped_kind", () => "archive");
+  answer("get_games_folder", () => "D:\\Games");
+  answer("import_room", () => null);
+  answer("begin_import", () => null);
+  answer("import_check", () => ({ checked: true, warning: about }));
+  answer("import_archive", () => ({ title_id: "one" }));
+  answer("game_warning", () => ({ ...about, files: CUT }));
+  answer("list_games", () => []);
+  importDropped(["C:\\Games\\one.zip"]);
+  await until(() => document.querySelector(".sheet")?.textContent!.includes(about.rating), "the first warning");
+  buttonSaying("Import anyway", document.querySelector(".sheet")!).click();
+  await until(() => document.querySelector(".sheet")?.textContent!.includes(CUT), "what is wrong with the copy");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+});
+
+test("A game's page says its copy is cut short, and reads its files with progress and Stop", async () => {
+  let end = (_: unknown) => {};
+  answer("files_missing", () => CUT);
+  answer("check_files", () => new Promise((resolve, reject) => (end = (how) => (typeof how === "number" ? resolve(how) : reject(how)))));
+  answer("stop_checking_files", () => end("cancelled"));
+  const page = onScreen(renderGamePage());
+  store.setGames([{ ...OWNED, set_up: true, available: true, size_bytes: 1000, played_seconds: 0 } as Game]);
+  store.setSelected(OWNED.title_id);
+  const missing = () => page.querySelector<HTMLElement>("#detail-files-missing")!;
+  await until(() => missing().textContent === CUT && missing().offsetHeight > 0, "what is wrong with the copy");
+  const row = page.querySelector<HTMLButtonElement>("#detail-files")!;
+  row.click();
+  await until(() => called.includes("check_files") && row.textContent!.includes("Stop"), "the reading");
+  send("files-checked", { title_id: "another", done: 999, of: 1000 });
+  send("files-checked", { title_id: OWNED.title_id, done: 415, of: 1000 });
+  await until(() => row.textContent!.includes("41%"), "how far it is");
+  // A page left and opened again shows the same reading.
+  store.setSelected(null);
+  store.setSelected(OWNED.title_id);
+  check(page.querySelector("#detail-files")!.textContent!.includes("41%"), "the page forgot it");
+  row.click();
+  await until(() => called.includes("stop_checking_files") && !row.textContent!.includes("Stop"), "the stop");
+  row.click();
+  await until(() => row.textContent!.includes("Stop"), "the second reading");
+  end("Windows couldn't read all of a.bin.");
+  await until(() => row.textContent!.includes("Windows couldn't read all of a.bin."), "what went wrong");
+  row.click();
+  await until(() => row.textContent!.includes("Stop"), "the third reading");
+  end(5_000_000_000);
+  await until(() => row.textContent!.includes("the drive gave no errors"), "that it was read");
+  store.setSelected(null);
+  store.setGames([]);
+});
+
+test("Big Picture says a copy is cut short, and reads the files with Stop", async () => {
+  let end = (_: unknown) => {};
+  answer("pads_connected", () => [PAD]);
+  answer("portal_button", () => "Guide");
+  answer("get_settings", () => ({}));
+  answer("game_modes", () => ({ offered: false, on: null, paused: null }));
+  answer("files_missing", () => CUT);
+  answer("check_files", () => new Promise((_, reject) => (end = reject)));
+  answer("stop_checking_files", () => end("cancelled"));
+  const page = onScreen(renderBigPicture());
+  store.setGames([{ ...OWNED, title_id: "BLES00077", set_up: true, available: true, size_bytes: 1000, played_seconds: 0 } as Game]);
+  store.setBigPicture({ on: true, suspended: false });
+  const button = () => page.querySelector<HTMLButtonElement>('[data-key="game:files"]')!;
+  await until(() => page.querySelector('[data-game="BLES00077"]'), "Home");
+  page.querySelector<HTMLElement>('[data-game="BLES00077"]')!.click();
+  await until(button, "the game's page");
+  await until(() => page.querySelector(".bp-page-notes")!.textContent!.startsWith(CUT), "what is wrong with the copy");
+  button().click();
+  await until(() => button().textContent === "Stop checking files", "the reading");
+  send("files-checked", { title_id: "BLES00077", done: 1000, of: 1000 });
+  await until(() => page.querySelector(".bp-page-notes")!.textContent!.includes("99%"), "how far it is");
+  button().click();
+  await until(() => button().textContent === "Check the game's files", "the stop");
+  store.setBigPicture({ on: false, suspended: false });
+  store.setGames([]);
+});
 
 test("Big Picture never says a game has no saves when they couldn't be read", async () => {
   answer("get_settings", () => ({ copy_saves_after_play: true }));
