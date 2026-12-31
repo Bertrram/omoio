@@ -2826,6 +2826,15 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
   font-family: var(--mono);
   font-size: var(--fs-small);
 }
+/* As wide with "5%" as with "100%", or the slider moves under the pointer. */
+#detail-volume .slider {
+  flex: 0 1 140px;
+  min-width: 80px;
+}
+#detail-volume .d-row-v {
+  min-width: 7ch;
+  justify-content: flex-end;
+}
 /* Something the row would do rather than something it reports. */
 .d-row-v.ask {
   color: var(--brand-text);
@@ -3401,18 +3410,18 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
   font-size: var(--fs-small);
   color: var(--mute);
 }
-.key-speed input {
+.slider {
   appearance: none;
   width: 180px;
   height: 20px;
   background: none;
 }
-.key-speed input::-webkit-slider-runnable-track {
+.slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
   background: var(--edge);
 }
-.key-speed input::-webkit-slider-thumb {
+.slider::-webkit-slider-thumb {
   appearance: none;
   width: 16px;
   height: 16px;

@@ -66,11 +66,36 @@ export function rateWords(smooth: Smooth, rate: number | null): string {
   return t("This screen shows at most {most}, so {rate} won't look smoother. It also needs a faster PC.", { most: smooth.screen, rate: rate! });
 }
 
+export const PICTURE_AND_RATE = t("Picture and frame rate");
+
+/// Said where a game has no choice of one or the other. The packs, where its
+/// emulator has them, can hold more than these two choices know of.
+export const nothingLarger = (packs: boolean): string => orAPack(t("Omoio has no larger picture to offer for this game."), packs);
+export const nothingFaster = (packs: boolean): string => orAPack(t("Omoio has no higher frame rate to offer for this game."), packs);
+const orAPack = (text: string, packs: boolean) => (packs ? `${text} ${t("If other players made one, it's under Community packs.")}` : text);
+
 export const PICTURE_NAMES = { original: t("Original"), fits: t("Fits your screen"), best: t("Best") };
 
 /// What the picture stands on with these settings chosen, by its value.
 export function pictureNow(picture: Picture, chosen: ChosenSettings): string {
   return picture.key === null ? picture.now : chosen[picture.key] ?? picture.standard;
+}
+
+/// What both stand on in as few words as there are, "4K, 60".
+export function pictureAndRate({ picture, smooth, chosen }: GameSettings): string {
+  if (!picture && !smooth) return t("Nothing to choose");
+  const now: string[] = [];
+  if (picture) {
+    const value = pictureNow(picture, chosen);
+    const choice = picture.choices.find((each) => each.value === value);
+    const [width, height] = (choice?.size ?? (value === picture.now ? picture.now_size : "")).split(" x ").map(Number);
+    // A console drawn in 4:3 has a size nobody knows a screen by.
+    const known = width * 9 === height * 16;
+    const name = choice ? PICTURE_NAMES[choice.id] : t("Your own");
+    now.push(choice?.id === "original" || !known ? name : height === 2160 ? "4K" : `${height}p`);
+  }
+  if (smooth?.now) now.push(String(smooth.now));
+  return now.join(", ") || PICTURE_NAMES.original;
 }
 
 /// Whether the picture was changed somewhere the settings don't hold it.
@@ -295,10 +320,13 @@ function groupInto(
   return built;
 }
 
+/// `only` leaves the picture and the frame rate alone on the sheet, with
+/// whether the game's emulator has packs.
 export async function openGameSettings(
   titleId: string,
   title: string,
-  onSaved: () => void
+  onSaved: () => void,
+  only?: { packs: boolean }
 ): Promise<void> {
   const settings = await gameSettings(titleId);
   const { emulator, options, chosen: saved, reasons, common_groups, picture, smooth } = settings;
@@ -307,15 +335,17 @@ export async function openGameSettings(
   // Worked on as a copy, so Cancel really does leave things as they were.
   const chosen: ChosenSettings = { ...saved };
 
-  const { sheet, close } = openSheet(t("Game settings"), () => close(), "wide");
+  const name = only ? PICTURE_AND_RATE : t("Game settings");
+  const { sheet, close } = openSheet(name, () => close(), "wide");
 
   const head = document.createElement("div");
   head.innerHTML = `
-    <div class="sheet-h">${t("Game settings")}</div>
+    <div class="sheet-h">${name}</div>
     <div class="sheet-p"></div>
   `;
-  head.querySelector<HTMLElement>(".sheet-p")!.textContent =
-    t("Only for {title}. Anything left on default is left to {emulator}.", { title, emulator });
+  head.querySelector<HTMLElement>(".sheet-p")!.textContent = only
+    ? t("Only for {title}. It counts from the next time the game starts.", { title })
+    : t("Only for {title}. Anything left on default is left to {emulator}.", { title, emulator });
   sheet.appendChild(head);
 
   const countLine = document.createElement("span");
@@ -366,6 +396,7 @@ export async function openGameSettings(
     refreshCount();
   }
   if (picture) sheet.appendChild(sizeRow);
+  else if (only) sheet.appendChild(row(t("Picture"), nothingLarger(only.packs)).row);
 
   /// Null is the game's own rate.
   let smoothPicked: number | null | undefined;
@@ -389,6 +420,8 @@ export async function openGameSettings(
     frames.say(rateWords(smooth, smooth.now));
     frames.row.classList.add("frames");
     sheet.appendChild(frames.row);
+  } else if (only) {
+    sheet.appendChild(row(FRAMES, nothingFaster(only.packs)).row);
   }
 
   const tabs = document.createElement("div");
@@ -400,7 +433,6 @@ export async function openGameSettings(
   advancedTab.className = "tab";
   advancedTab.textContent = t("Advanced ({n})", { n: options.length });
   tabs.append(commonTab, advancedTab);
-  sheet.appendChild(tabs);
 
   const commonPane = document.createElement("div");
   commonPane.className = "settings-scroll";
@@ -415,7 +447,7 @@ export async function openGameSettings(
   const searchWrap = document.createElement("div");
   searchWrap.className = "sheet-search gone";
   searchWrap.appendChild(search);
-  sheet.append(searchWrap, commonPane, advancedPane);
+  if (!only) sheet.append(tabs, searchWrap, commonPane, advancedPane);
 
   // Emulators list the processor first. Picture is what people come here to
   // change, so each emulator names its groups for Common starting with it.
@@ -427,6 +459,7 @@ export async function openGameSettings(
   /// Built again when the picture is picked above, so the resolution in
   /// them says the same.
   function fillPanes() {
+    if (only) return;
     commonPane.replaceChildren();
     advancedPane.replaceChildren();
     if (settingsToCome(settings)) {
@@ -513,8 +546,13 @@ export async function openGameSettings(
 
   const foot = document.createElement("div");
   foot.className = "sheet-foot";
-  foot.append(countLine, actions);
-  actions.append(reset, cancel, save);
+  // They count and reset the settings that aren't on the sheet too.
+  if (only) actions.append(cancel, save);
+  else {
+    foot.append(countLine);
+    actions.append(reset, cancel, save);
+  }
+  foot.append(actions);
   sheet.append(failed, foot);
 
   refreshCount();

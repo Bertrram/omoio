@@ -3,16 +3,16 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
-import type { Console, CollectedFigure, CollectedHats, Figure, Game, Listing, Mode, ModesSetup, Offer, OfferedFigure, OwnFigure, Run, RunMember, SkylanderHats, UsedSkylander } from "../src/api";
+import type { Console, CollectedFigure, CollectedHats, Figure, Game, GameSettings, Listing, Mode, ModesSetup, Offer, OfferedFigure, OwnFigure, Run, RunMember, SkylanderHats, UsedSkylander } from "../src/api";
 import { askOverBigPicture, playAsked, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import "../src/styles/modes.css";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
 import { friendScreen } from "../src/bigpicture/friend";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen } from "../src/bigpicture/settings";
-import { renderDetail } from "../src/components/detail";
+import { renderDetail, renderGamePage } from "../src/components/detail";
 import { firmwareActions } from "../src/components/firmware";
-import { openGameSettings } from "../src/components/gameSettingsSheet";
+import { openGameSettings, pictureAndRate } from "../src/components/gameSettingsSheet";
 import { watchForHeldUp } from "../src/components/heldUpSheet";
 import { importDropped, importing, openImportSheet } from "../src/components/importSheet";
 import { startUpdateChecks, updateControls } from "../src/components/omoioUpdate";
@@ -47,6 +47,7 @@ import { renderEmulators } from "../src/views/emulators";
 import { renderHomebrew } from "../src/views/homebrew";
 import { renderLibrary } from "../src/views/library";
 import { renderLogs } from "../src/views/logs";
+import { settingsCards } from "../src/views/settings";
 import { skylanderFacts } from "../src/skylanders";
 import { skylandersPlace } from "../src/views/skylanders";
 import { renderUpdates } from "../src/views/updates";
@@ -446,6 +447,62 @@ test("The rates a pack has are one choice, and one above the screen's says it wo
   check(set[1] === 120, `the rate picked: ${set}`);
   check(offered.join() === "Original,60,75,120: Won't look smoother on this screen.,144: Won't look smoother on this screen.", offered.join());
   await until(() => page.textContent!.includes("so 120 won't look smoother"), "the row after");
+});
+
+test("The picture and the frame rate have a row of their own, and say when there is nothing higher", async () => {
+  const size = (id: string, value: string, size: string) => ({ id, value, size, hint: "", what: "" });
+  const picture = {
+    key: "Resolution", standard: "100", now: "100", now_size: "1280 x 720",
+    choices: [size("original", "100", "1280 x 720"), size("fits", "200", "2560 x 1440"), size("best", "300", "3840 x 2160")],
+  };
+  const plain = { emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null, smooth: null };
+  const smooth = { now: 60, rates: [60, 120], screen: 60, about: "" };
+  const words = (more: object) => pictureAndRate({ ...plain, picture, smooth, ...more } as unknown as GameSettings);
+  check(words({ chosen: { Resolution: "300" } }) === "4K, 60", words({ chosen: { Resolution: "300" } }));
+  check(words({ chosen: { Resolution: "200" }, smooth: null }) === "1440p", "the size of a screen");
+  check(words({ smooth: { ...smooth, now: null } }) === "Original", "both the game's own");
+  check(words({ chosen: { Resolution: "150" } }) === "Your own, 60", "one set elsewhere");
+  const wii = { ...picture, choices: [size("fits", "3x", "1920 x 1584")], now: "3x" };
+  check(words({ picture: wii, chosen: { Resolution: "3x" } }) === "Fits your screen, 60", "a size no screen has");
+  check(words({ picture: null, smooth: null }) === "Nothing to choose", "neither");
+
+  answer("game_settings", () => plain);
+  await openGameSettings(OWNED.title_id, OWNED.title, () => {}, { packs: false });
+  const sheet = document.querySelector(".scrim")!;
+  check(sheet.textContent!.includes("no larger picture") && sheet.textContent!.includes("no higher frame rate"), sheet.textContent!);
+  check(!sheet.textContent!.includes("Community packs") && !sheet.querySelector(".tabs, select"), "nothing else is on it");
+
+  answer("get_settings", () => ({ game_language: "" }));
+  answer("list_languages", () => []);
+  const { kit, show } = bigPictureKit();
+  const page = show(gameOptionsScreen(kit, { ...OWNED, features: { ...OWNED.features, packs: true } }, "home", "picture"));
+  await until(() => page.textContent!.includes("no higher frame rate"), "the same in Big Picture");
+  check(page.textContent!.includes("Community packs") && page.querySelectorAll(".nav").length === 2, "the two rows alone");
+});
+
+test("The name friends see is changed in Settings", async () => {
+  answer("get_places", () => ({ games_folder: null }));
+  answer("get_settings", () => ({ friends_see: "Mia" }));
+  answer("get_account", () => ({ username: "", region: "" }));
+  answer("list_regions", () => []);
+  answer("list_languages", () => []);
+  answer("coop_set_name", ({ name }) => {
+    if (!name) throw "Type a name first.";
+    return name.slice(0, 5);
+  });
+  const page = document.createElement("div");
+  page.append(...(await settingsCards("general")));
+  onScreen(page);
+  const line = [...page.querySelectorAll<HTMLElement>(".setting")].find((each) => each.textContent!.includes("Name friends see"))!;
+  const field = line.querySelector("input")!;
+  check(field.value === "Mia" && field.getAttribute("aria-label") === "Name friends see", "the one they see now");
+  field.value = " ";
+  field.dispatchEvent(new Event("change"));
+  await until(() => line.textContent!.includes("Type a name first."), "that it needs one");
+  field.value = "Miriam";
+  field.dispatchEvent(new Event("change"));
+  await until(() => field.value === "Miria", "the name as it was kept");
+  check(friend.ownName() === "Miria", "a friend invited now sees it too");
 });
 
 test("A game that takes textures of the player's own has a button for their folder", async () => {
@@ -3432,6 +3489,73 @@ test("A game whose drive comes back is no longer Offline, without a restart", as
     store.setBigPicture({ on: false, suspended: false });
     store.setGames([]);
   }
+});
+
+/// The last one, since the game's page goes on listening and wants more of a game
+/// than the others here have.
+test("A game's volume is kept from its page and from Big Picture, and one that can't be goes back", async () => {
+  let kept: number | null = null;
+  let refused = false;
+  answer("game_volume", () => kept);
+  answer("set_game_volume", ({ percent }) => {
+    if (refused) throw "The drive is full.";
+    kept = percent;
+  });
+  answer("game_modes", () => ({ offered: false, on: null, paused: null }));
+  answer("get_settings", () => ({}));
+  const game = { ...OWNED, set_up: true, available: true, features: {}, played_seconds: 0 } as unknown as Game;
+  const page = onScreen(renderGamePage());
+  store.setPlaying(null);
+  store.setView("library");
+  store.setGames([game]);
+  store.setSelected(game.title_id);
+  const line = page.querySelector<HTMLElement>("#detail-volume")!;
+  const slider = line.querySelector("input")!;
+  await until(() => line.textContent!.includes("Not set"), "that none is chosen");
+  slider.value = "35";
+  slider.dispatchEvent(new Event("input"));
+  check(line.textContent!.includes("35%") && kept === null, "it follows the hand and waits to save");
+  slider.dispatchEvent(new Event("change"));
+  await until(() => kept === 35, "keeping it");
+  refused = true;
+  slider.value = "80";
+  slider.dispatchEvent(new Event("change"));
+  await until(() => slider.value === "35", "the slider going back");
+  check(page.querySelector("#detail-list-note")!.textContent === "The drive is full.", "and why");
+  refused = false;
+
+  answer("report_game", () => "Omoio report, A game.txt");
+  const report = page.querySelector<HTMLButtonElement>("#detail-report")!;
+  report.click();
+  check(report.disabled, "one report at a time");
+  await until(() => report.textContent!.includes("called Omoio report, A game.txt"), "where the report is");
+  answer("report_game", () => {
+    throw "Couldn't put the report on the desktop.";
+  });
+  report.click();
+  await until(() => report.textContent!.includes("Couldn't put the report"), "why there is none");
+  store.setSelected(null);
+
+  answer("pads_connected", () => [PAD]);
+  answer("portal_button", () => "Guide");
+  answer("first_start", () => null);
+  const big = onScreen(renderBigPicture());
+  document.body.classList.add("bp-on");
+  store.setBigPicture({ on: true, suspended: false });
+  // Home is drawn once more as Big Picture has come up.
+  await until(() => big.querySelector(`[data-game="${game.title_id}"]`) && big.textContent!.includes(PAD.name), "Home");
+  big.querySelector<HTMLElement>(`[data-game="${game.title_id}"]`)!.click();
+  const button = () => big.querySelector<HTMLElement>('[data-key="game:volume"]');
+await until(() => button()?.textContent!.includes("35%"), "the volume on its button");
+  button()!.click();
+  await until(() => big.querySelector(".bp-pick.on"), "the list");
+  check(big.querySelector(".bp-pick.on")!.textContent === "35%", "one between the steps is still the one it has");
+  [...big.querySelectorAll<HTMLElement>(".bp-pick")].find((each) => each.textContent === "20%")!.click();
+  await until(() => button()!.textContent!.includes("20%"), "the new one");
+  check((kept as number | null) === 20, `kept ${kept}`);
+  store.setBigPicture({ on: false, suspended: false });
+  document.body.classList.remove("bp-on");
+  store.setGames([]);
 });
 
 const results: { name: string; failed?: string }[] = [];

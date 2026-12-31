@@ -528,7 +528,7 @@ export interface Picture {
   now: string;
   /// How large that is, "1920 x 1080".
   now_size: string;
-  choices: { id: "original" | "fits" | "best"; value: string; hint: string; what: string }[];
+  choices: { id: "original" | "fits" | "best"; value: string; size: string; hint: string; what: string }[];
 }
 
 /// The one setting that is Omoio's own rather than the emulator's.
@@ -676,6 +676,16 @@ export async function soundChange(titleId: string, id: string): Promise<Slow> {
   return slowSaid(await invoke("sound_change", { titleId, id }));
 }
 
+/// How loud Windows plays this game, in percent, or null while nobody chose
+/// for it (src-tauri/src/no_sound.rs).
+export function gameVolume(titleId: string): Promise<number | null> {
+  return invoke("game_volume", { titleId });
+}
+
+export function setGameVolume(titleId: string, percent: number): Promise<void> {
+  return invoke("set_game_volume", { titleId, percent });
+}
+
 /// How many bytes of the graphics made ready for a game can be cleared.
 export function preparedGraphics(titleId: string): Promise<number> {
   return invoke("prepared_graphics", { titleId });
@@ -711,6 +721,8 @@ export interface Settings {
   own_figures_only: boolean;
   /// Leave the special editions out of the portal menu, but for saved ones.
   hide_special_editions: boolean;
+  /// What a friend sees this player called, once they have said.
+  friends_see?: string;
   /// The toys whose first-time guide has been shown.
   toy_guides_seen: Toy[];
   /// Whether Omoio asks to get a real portal ready when it finds one.
@@ -868,6 +880,12 @@ export function forgetAllGames(): Promise<void> {
 /// about Omoio alone.
 export function saveReport(logFile: string | null, to: string): Promise<void> {
   return invoke("save_report", { logFile, to });
+}
+
+/// Puts a report about this game on the desktop and shows it there. Resolves
+/// to the file's name.
+export function reportGame(titleId: string): Promise<string> {
+  return invoke("report_game", { titleId });
 }
 
 /// Omoio's own log, omoio.log in the logs folder.
