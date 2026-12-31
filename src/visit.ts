@@ -11,7 +11,8 @@ import { figureMenu, HOME_FIRST, hostPuts, joinWords, MENU, NONE, Offers, type F
 import { Hand } from "./coop/hand";
 import { link } from "./coop/link";
 import { Still } from "./coop/still";
-import type { Duel, FromHost, ToPage } from "./coop/types";
+import { Takes } from "./coop/takes";
+import type { Duel, FromFriend, FromHost, ToPage } from "./coop/types";
 import { after, barWords, cardLines, delayWords, leaveWords, over, SLOW, start, turnNote, turnWords, type Pick, type Visit } from "./coop/visitWords";
 import { node } from "./menu/dom";
 import { t } from "./language";
@@ -573,6 +574,7 @@ window.setInterval(async () => {
 }, 1000);
 
 const still = new Still();
+const takes = new Takes();
 
 /// Pings that are answered keep the line for good, however still the picture
 /// stands. Only a connection whose pictures come and aren't decoded is made
@@ -580,7 +582,13 @@ const still = new Still();
 /// a new one would bring none either.
 window.setInterval(async () => {
   const comes = visit.picture && !visit.ended && visit.back === null && (visit.phase === "playing" || visit.phase === "menu");
-  const stands = still.look(comes ? await line.pictures().catch(() => null) : null, performance.now());
+  const pictures = comes ? await line.pictures().catch(() => null) : null;
+  const fps = takes.look(pictures, performance.now());
+  if (fps) {
+    const word: FromFriend = { t: "takes", fps };
+    line.say(JSON.stringify(word));
+  }
+  const stands = still.look(pictures, performance.now());
   if (!stands) return;
   visitStands(stands).catch(() => {});
   if (stands.how === "undecoded" && !visit.ended) line.close();

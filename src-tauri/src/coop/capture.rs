@@ -31,7 +31,10 @@ use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetCurrentThread, ProcessPowerThrottling, SetProcessInformation, SetThreadPriority, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+    PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE, THREAD_PRIORITY_HIGHEST,
+};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
@@ -40,9 +43,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_APPWINDOW,
 };
 
-/// Pictures a second. Windows' own encoder works on the processor, which the
-/// game needs more.
-const FPS: u32 = 60;
+/// The most pictures a second from Windows' own encoder. It works on the
+/// processor, which the game needs more.
 const FPS_WITHOUT_CARD: u32 = 30;
 
 /// How long the window may stand still before its last picture goes again. A
@@ -96,8 +98,8 @@ pub enum View {
 enum Change {
     Failed,
     Hung,
-    /// The picture is to have another size.
-    Size,
+    /// The picture is to have another size, or to come more or less often.
+    Shape,
 }
 
 /// Whether the same encoder is started anew, after it worked this long and
@@ -106,7 +108,7 @@ enum Change {
 fn same_again(why: Change, worked: Duration, finished: bool) -> bool {
     match why {
         Change::Hung => false,
-        Change::Size => finished,
+        Change::Shape => finished,
         Change::Failed => finished && worked >= WORKED,
     }
 }
@@ -188,6 +190,7 @@ pub fn picture_by(
         // Windows otherwise wakes a waiting thread only every 16 ms, which is
         // as long as a picture lasts.
         unsafe { timeBeginPeriod(1) };
+        stay_quick(true);
         // Windows captures no hidden window, and a friend can be let in from
         // Big Picture while the game is behind it.
         if away(window) {
@@ -212,6 +215,7 @@ pub fn picture_by(
                 }
             }
         }
+        stay_quick(false);
         unsafe { timeEndPeriod(1) };
     });
     started.recv().unwrap_or(Err(Trouble::NoCapture)).map(|()| running)
@@ -222,6 +226,27 @@ pub fn picture_by(
 /// milliseconds of each picture.
 pub(super) fn go_first() {
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
+}
+
+/// Keeps Windows from slowing Omoio down behind the game, or with `false`
+/// leaves that to Windows again once nobody else wants it. A capture that is
+/// replaced may end after the next has begun.
+///
+/// A program whose windows are all covered may be woken only every 16 ms on
+/// Windows 11, whatever it asked for, and be given the slow cores
+/// (`SetProcessInformation` and "Quality of Service" on learn.microsoft.com).
+/// Behind a game that is what Omoio is: a wait of 1 ms took 13 on one PC. A
+/// Windows that doesn't know one of the two turns the call down.
+fn stay_quick(on: bool) {
+    static WANTED: Mutex<u32> = Mutex::new(0);
+    let mut wanted = WANTED.lock().unwrap_or_else(PoisonError::into_inner);
+    *wanted = if on { *wanted + 1 } else { wanted.saturating_sub(1) };
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: if *wanted > 0 { PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION } else { 0 },
+        StateMask: 0,
+    };
+    let _ = unsafe { SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, (&raw const state).cast(), size_of_val(&state) as u32) };
 }
 
 /// Whether `window` is one of process `pid`'s. A window that has closed is
@@ -280,7 +305,7 @@ impl Links {
             });
         };
         let setting = self.setting();
-        maker.start(shape(setting.height, maker.card), setting.video_kbps, Arc::new(tell)).ok()
+        maker.start(shape(setting, maker.card), setting.video_kbps, Arc::new(tell)).ok()
     }
 }
 
@@ -315,13 +340,43 @@ struct Work {
     last: Option<Last>,
     /// The time the last picture went out with. The next has a later one.
     sent_us: u64,
-    /// When the next picture is due. It may go half a picture sooner: a
-    /// screen that isn't at 60 shows a game's pictures unevenly, and waiting
-    /// would only make them older.
-    due: Instant,
+    /// When the waiting picture came.
+    came: Instant,
+    pace: Pace,
     whole_at: Option<Instant>,
     whole_wanted: bool,
     view: Option<View>,
+}
+
+/// Keeps a game that draws more pictures than are sent to those that are.
+struct Pace {
+    /// When the next picture is due.
+    due: Instant,
+}
+
+impl Pace {
+    /// From when on a picture that came at `came` may go. It may go a whole
+    /// picture early, since a game's don't come quite evenly and waiting makes
+    /// them older. One that came too early even for that waits for longer: the
+    /// next is then likely to come first and go in its place, with no wait at
+    /// all. But one that was too early by a hair waits only for that, or of a
+    /// game that draws twice as many as are sent now this and now the next
+    /// would go, and the picture would stutter.
+    fn from(&self, came: Instant, each: Duration) -> Instant {
+        let early = self.due.checked_sub(each).unwrap_or(self.due);
+        if came + each / 8 >= early { early } else { early + each / 2 }
+    }
+
+    /// Counted on from when this one was due, so that one that is late doesn't
+    /// have those after it wait.
+    fn went(&mut self, now: Instant, each: Duration) {
+        self.due = (self.due + each).max(now);
+    }
+}
+
+/// How long one picture lasts.
+fn each(shape: Shape) -> Duration {
+    Duration::from_secs(1) / shape.fps.max(1)
 }
 
 /// The picture that went last.
@@ -370,7 +425,8 @@ impl Work {
             waiting: None,
             last: None,
             sent_us: 0,
-            due: now,
+            came: now,
+            pace: Pace { due: now },
             whole_at: None,
             whole_wanted: false,
             view: None,
@@ -396,7 +452,8 @@ impl Work {
         // picture, the window being minimised, and the thread being stopped.
         let mut wait = Duration::from_millis(20);
         if self.ready > 0 && self.waiting.is_some() {
-            wait = wait.min(self.soonest().saturating_duration_since(Instant::now()));
+            let each = each(shape(self.links.setting(), self.maker.card));
+            wait = wait.min(self.pace.from(self.came, each).saturating_duration_since(Instant::now()));
         }
         let wake = self.woken.recv_timeout(wait).ok();
         self.hear(wake)?;
@@ -419,7 +476,7 @@ impl Work {
         match wake {
             Some(Wake::Frame) => match self.grab.newest() {
                 Ok(Some(newest)) => {
-                    self.waiting = Some(newest);
+                    (self.waiting, self.came) = (Some(newest), Instant::now());
                     if let Some(long) = self.fresh.came(Instant::now()) {
                         crate::omoio_log::line(&format!("a friend's picture: Windows gives new pictures again, after {} s without", long.as_secs()));
                     }
@@ -484,11 +541,6 @@ impl Work {
         }
     }
 
-    fn soonest(&self) -> Instant {
-        let fps = if self.maker.card { FPS } else { FPS_WITHOUT_CARD };
-        self.due.checked_sub(Duration::from_secs(1) / fps / 2).unwrap_or(self.due)
-    }
-
     /// Gives the encoder the next picture, if it is time, it takes one and
     /// there is one to give.
     fn feed(&mut self) -> Result<(), Trouble> {
@@ -496,13 +548,16 @@ impl Work {
         let now = Instant::now();
         let whole = self.whole_wanted && self.whole_at.is_none_or(|at| now - at >= WHOLE);
         let again = self.last.as_ref().is_some_and(|last| whole || now - last.given >= STILL);
-        if self.ready == 0 || now < self.soonest() || self.waiting.is_none() && !again {
+        if self.ready == 0 || self.waiting.is_none() && !again {
             return Ok(());
         }
         let setting = self.links.setting();
-        let shape = shape(setting.height, self.maker.card);
+        let shape = shape(setting, self.maker.card);
+        if now < self.pace.from(self.came, each(shape)) {
+            return Ok(());
+        }
         let Some(encoder) = self.encoder.as_mut().filter(|encoder| encoder.shape() == shape) else {
-            return self.start_encoder(Change::Size);
+            return self.start_encoder(Change::Shape);
         };
         encoder.rate(setting.video_kbps);
 
@@ -533,10 +588,7 @@ impl Work {
         self.given += 1;
         (self.ready, self.silent) = (self.ready - 1, now);
         self.owing.get_or_insert(now);
-        // Counted on from when this one was due, since a game's pictures don't
-        // come quite evenly and each small delay would otherwise cost one.
-        let each = Duration::from_secs(1) / shape.fps;
-        self.due = (self.due + each).max(now + each / 2);
+        self.pace.went(now, each(shape));
         if whole {
             self.whole_at = Some(now);
             self.whole_wanted = false;
@@ -672,9 +724,9 @@ fn encoder_name(maker: &Maker) -> String {
     format!("{} encoder ({})", if maker.card { "a graphics card's" } else { "Windows' own" }, maker.name)
 }
 
-fn shape(height: u16, card: bool) -> Shape {
-    let (width, height) = if height >= 720 { (1280, 720) } else { (960, 540) };
-    Shape { width, height, fps: if card { FPS } else { FPS_WITHOUT_CARD } }
+fn shape(setting: Setting, card: bool) -> Shape {
+    let (width, height) = if setting.height >= 720 { (1280, 720) } else { (960, 540) };
+    Shape { width, height, fps: if card { setting.fps } else { setting.fps.min(FPS_WITHOUT_CARD) } }
 }
 
 /// A picture of the window, still on the graphics card.
@@ -1107,13 +1159,13 @@ mod tests {
     #[test]
     fn an_encoder_that_hung_is_never_started_again() {
         let long = WORKED * 10;
-        for why in [Change::Failed, Change::Hung, Change::Size] {
+        for why in [Change::Failed, Change::Hung, Change::Shape] {
             assert!(!same_again(why, long, false), "{why:?}, and left with a picture in it");
         }
         assert!(!same_again(Change::Hung, long, true));
         assert!(same_again(Change::Failed, long, true), "one that worked for long gets another try");
         assert!(!same_again(Change::Failed, WORKED / 2, true));
-        assert!(same_again(Change::Size, Duration::ZERO, true));
+        assert!(same_again(Change::Shape, Duration::ZERO, true));
     }
 
     #[test]
@@ -1128,6 +1180,66 @@ mod tests {
         assert!(!has_hung(at(60_000), None, false, began), "there was nothing to give it");
         let new = began + (STARTS - HUNG);
         assert!(!has_hung(at(5_000), None, true, new) && has_hung(at(5_001), None, true, new), "a new one may take longer");
+    }
+
+    /// Ten seconds of a game that draws `drawn` pictures a second, with `sent`
+    /// going out at most. `late` says how many us late a picture is, by which
+    /// it is and by chance. Gives how many went a second, how long they waited,
+    /// the mean and the most in ms, and the share that was drawn more than a
+    /// quarter sooner or later after the one before than it should.
+    fn paced(drawn: u64, sent: u32, late: impl Fn(u64, u64) -> u64) -> (f64, f64, f64, f64) {
+        let (began, each) = (Instant::now(), Duration::from_secs(1) / sent);
+        let mut chance = 7u64;
+        let mut comes: Vec<_> = (0..drawn * 10)
+            .map(|at| {
+                chance = chance.wrapping_mul(1_664_525).wrapping_add(1_013_904_223) % (1 << 32);
+                at * 1_000_000 / drawn + late(at, chance >> 16)
+            })
+            .collect();
+        comes.sort();
+        let mut comes = comes.into_iter().peekable();
+        let (mut pace, mut waiting, mut waited, mut went) = (Pace { due: began }, None, Vec::new(), Vec::new());
+        for us in (0..10_000_000).step_by(100) {
+            while let Some(came) = comes.next_if(|at| *at <= us) {
+                waiting = Some(came);
+            }
+            let now = began + Duration::from_micros(us);
+            if let Some(came) = waiting.take_if(|came| now >= pace.from(began + Duration::from_micros(*came), each)) {
+                waited.push((us - came) as f64 / 1_000.0);
+                went.push(began + Duration::from_micros(came));
+                pace.went(now, each);
+            }
+        }
+        let uneven = went.windows(2).filter(|two| (two[1] - two[0]).abs_diff(each) > each / 4).count() as f64 / went.len() as f64;
+        (waited.len() as f64 / 10.0, waited.iter().sum::<f64>() / waited.len() as f64, waited.iter().copied().fold(0.0, f64::max), uneven)
+    }
+
+    #[test]
+    fn a_picture_waits_only_where_the_game_draws_more_than_are_sent() {
+        // A third of them up to 6 ms late, and one a second very late.
+        let late = |drawn: u64| move |at: u64, chance: u64| if at % drawn == 7 { 41_000 } else if at % 3 == 0 { chance % 6_000 } else { 0 };
+        for (drawn, sent) in [(60, 60), (50, 60), (30, 60), (30, 30)] {
+            let (went, mean, most, _) = paced(drawn, sent, late(drawn));
+            assert!(went > drawn as f64 * 0.95, "{went} of {drawn}");
+            assert!(mean < 0.1 && most < 6.0, "{drawn} drawn and {sent} sent: they waited {mean} ms, {most} at most");
+        }
+        for (drawn, sent) in [(120, 60), (144, 60), (75, 60), (60, 30)] {
+            let (went, mean, ..) = paced(drawn, sent, late(drawn));
+            assert!((f64::from(sent) * 0.95..=f64::from(sent) * 1.01).contains(&went), "{went} of {sent}");
+            assert!(mean < 4.0, "{drawn} drawn and {sent} sent: they waited {mean} ms");
+        }
+    }
+
+    #[test]
+    fn every_other_picture_goes_evenly() {
+        for (drawn, sent) in [(60, 30), (120, 60)] {
+            // It stands still at first, so the next is due from when one of its
+            // own came, and each that follows comes right about when it may go.
+            let late = |at: u64, chance: u64| if at < 10 { (10 - at) * 1_000_000 / drawn + 1_000 } else { chance % 2_000 };
+            let (went, mean, _, uneven) = paced(drawn, sent, late);
+            assert!(went > f64::from(sent) * 0.95 && mean < 1.0, "{drawn} drawn and {sent} sent: {went} went and waited {mean} ms");
+            assert!(uneven < 0.02, "{drawn} drawn and {sent} sent: {uneven} of them uneven");
+        }
     }
 
     #[test]
@@ -1212,7 +1324,7 @@ mod tests {
     }
 
     fn setting(height: u16) -> Arc<Mutex<Setting>> {
-        Arc::new(Mutex::new(Setting { video_kbps: 6_000, k: 10, height }))
+        Arc::new(Mutex::new(Setting { video_kbps: 6_000, k: 10, height, fps: 60 }))
     }
 
     fn started(scene: &Scene, setting: &Arc<Mutex<Setting>>) -> (Running, Arc<Kept>) {
@@ -1413,6 +1525,21 @@ mod tests {
         let whole = kept.whole();
         until("a whole picture in the new size", || kept.whole() > whole);
         more("smaller");
+
+        setting.lock().unwrap().fps = 30;
+        let whole = kept.whole();
+        until("a whole picture before the fewer ones", || kept.whole() > whole);
+        let before = kept.count();
+        sleep(2_000);
+        let came = kept.count() - before;
+        assert!((50..=64).contains(&came), "{came} in two seconds");
+        setting.lock().unwrap().fps = 60;
+        let whole = kept.whole();
+        until("a whole picture before all of them", || kept.whole() > whole);
+        let before = kept.count();
+        sleep(2_000);
+        let came = kept.count() - before;
+        assert!(came >= 100, "{came} in two seconds");
         let times: Vec<_> = kept.pictures.lock().unwrap().iter().map(|picture| picture.0).collect();
         assert!(times.windows(2).all(|two| two[0] < two[1]), "each later than the one before");
 

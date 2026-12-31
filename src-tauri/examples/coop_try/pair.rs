@@ -464,7 +464,7 @@ impl Out for Nowhere {
 
 fn cost(seconds: u64, soft: bool) {
     let game = Game::start(0.01, 1_000_000, false);
-    let setting = Arc::new(Mutex::new(Setting { video_kbps: 10_000, k: 10, height: 720 }));
+    let setting = Arc::new(Mutex::new(Setting { video_kbps: 10_000, k: 10, height: 720, fps: 60 }));
     let out = Arc::new(Nowhere::default());
     let picture = picture_by(encoders(soft), game.window, game.child.id(), setting, out.clone());
     let sound = sound(game.child.id(), out.clone(), || ());

@@ -97,6 +97,9 @@ pub enum FromFriend {
     /// theirs can. One that doesn't know the word leaves it, and the session
     /// ends with the line as it always did.
     Keeps {},
+    /// How many pictures a second this PC can show, said when that changes. 60
+    /// until then. One that doesn't know the word leaves it, and sends them all.
+    Takes { fps: u32 },
     /// No picture has come for some seconds though the line is there, for the
     /// host's log. One that doesn't know the word leaves it.
     NoPicture {},
@@ -244,6 +247,7 @@ mod tests {
             (FromFriend::Duel { b: duel() }, format!(r#"{{"t":"duel","b":"{step}"}}"#)),
             (FromFriend::Swap { code: "omoio1-A".into() }, r#"{"t":"swap","code":"omoio1-A"}"#.to_string()),
             (FromFriend::Keeps {}, r#"{"t":"keeps"}"#.to_string()),
+            (FromFriend::Takes { fps: 30 }, r#"{"t":"takes","fps":30}"#.to_string()),
             (FromFriend::NoPicture {}, r#"{"t":"no-picture"}"#.to_string()),
             (FromFriend::Bye {}, r#"{"t":"bye"}"#.to_string()),
         ] {

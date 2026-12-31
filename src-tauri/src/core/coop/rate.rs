@@ -5,7 +5,24 @@ use super::code::Place;
 use std::collections::VecDeque;
 
 /// The least that is sent, in kbit/s with everything in it.
-const LOWEST: f32 = 2_000.0;
+const LOWEST: f32 = 1_000.0;
+
+/// The least when packets get lost and none wait in a queue. Wi-Fi loses some
+/// however little is sent, and less would only make the picture worse. When
+/// more than `NARROW` is lost for a second or so, the line is taken to be
+/// narrower than this.
+const LEAST_AT_A_LOSS: f32 = 2_000.0;
+const NARROW: f32 = 0.15;
+
+/// The least while a queue empties, which on a line that carries little takes
+/// seconds otherwise.
+const LEAST_TO_EMPTY: f32 = 500.0;
+
+/// Pictures a second, and how many go when the line or the friend's PC can't
+/// follow. Each then has twice the room, so a line that carries less than
+/// 540p takes at 60 has a picture that can still be read.
+const PICTURES: u32 = 60;
+const FEWER: u32 = 30;
 
 /// The game's sound and what each of its packets travels in.
 const SOUND: f32 = 170.0;
@@ -70,6 +87,8 @@ pub struct Setting {
     pub k: usize,
     /// 720, or 540 on a slow line.
     pub height: u16,
+    /// `PICTURES`, or `FEWER`.
+    pub fps: u32,
 }
 
 /// How much is sent, by what the line does with it. Less at once when it is
@@ -97,6 +116,9 @@ pub struct Rate {
     /// What was sent before a cut that one report alone brought on.
     before: Option<f32>,
     small: bool,
+    /// The line takes only `FEWER` pictures, or the friend's PC does.
+    few: bool,
+    friend_few: bool,
 }
 
 impl Rate {
@@ -118,6 +140,8 @@ impl Rate {
             after: None,
             before: None,
             small: false,
+            few: false,
+            friend_few: false,
         }
     }
 
@@ -127,8 +151,14 @@ impl Rate {
         self.total.round() as u32
     }
 
+    /// Hears how many pictures a second the friend's PC can show.
+    pub fn friend_takes(&mut self, fps: u32) {
+        self.friend_few = fps < PICTURES;
+    }
+
     /// What to send now.
     pub fn setting(&self) -> Setting {
+        let fps = if self.few || self.friend_few { FEWER } else { PICTURES };
         let k = if self.loss > 0.02 {
             3
         } else if self.loss >= 0.005 {
@@ -139,11 +169,11 @@ impl Rate {
         // A frame of few packets has a repair packet all the same, so the
         // share repair takes grows as the frames get smaller.
         let rest = self.total - SOUND;
-        let packets = (rest * 1000.0 / 8.0 / 60.0 / 1200.0).ceil().max(1.0);
+        let packets = (rest * 1000.0 / 8.0 / fps as f32 / 1200.0).ceil().max(1.0);
         let repair = (packets / k as f32).ceil();
         // The headers take about a twentieth of each packet.
         let video_kbps = (rest * packets / (packets + repair) * 0.95) as u32;
-        Setting { video_kbps, k, height: if self.small { 540 } else { 720 } }
+        Setting { video_kbps, k, height: if self.small { 540 } else { 720 }, fps }
     }
 
     /// What to send after hearing `line` at `at_ms`, by any clock that only
@@ -194,7 +224,9 @@ impl Rate {
         } else if up >= QUEUED / 2 || lately > 0.02 {
             self.clean_since = Some(at_ms);
         } else if at_ms.saturating_sub(*self.clean_since.get_or_insert(at_ms)) >= CLEAN {
-            self.total = (self.total * 1.05).min(self.most);
+            // A few seconds of loss take it all the way down on a line that
+            // carries far more, so the first part of the way up is quicker.
+            self.total = (self.total * if self.few { 1.1 } else { 1.05 }).min(self.most);
             self.clean_since = Some(at_ms);
         }
         // By what the line carries. Less than that is sent while a queue
@@ -203,6 +235,7 @@ impl Rate {
         // numbers, so the size doesn't go back and forth around one.
         let carries = self.after.map_or(self.total, |(carries, _)| carries);
         self.small = carries < if self.small { 3_600.0 } else { 3_000.0 };
+        self.few = carries < if self.few { 2_400.0 } else { 2_000.0 };
         self.setting()
     }
 
@@ -223,10 +256,10 @@ impl Rate {
             let carries = carries.max((line.kbps as f32 * ROOM).min(sent));
             let since = self.after.map_or(at_ms, |(_, since)| since);
             self.after = Some((carries, since));
-            self.total = (carries * 0.5).max(LOWEST);
+            self.total = (carries * 0.5).max(LEAST_TO_EMPTY);
         } else {
             self.after = None;
-            self.total = carries;
+            self.total = if self.loss > NARROW { carries } else { carries.max(LEAST_AT_A_LOSS.min(sent)) };
         }
         self.losses.clear();
         self.cut_at = Some(at_ms);
@@ -260,8 +293,8 @@ mod tests {
             for turn in 6_000..6_600 {
                 rate.hear(Line { lost: 1.0, ..FINE }, turn * 100);
             }
-            assert_eq!(rate.total_kbps(), 2_000);
-            assert_eq!(rate.setting().height, 540);
+            assert_eq!(rate.total_kbps(), 1_000);
+            assert_eq!((rate.setting().height, rate.setting().fps), (540, 30));
         }
     }
 
@@ -293,7 +326,7 @@ mod tests {
         rate.hear(FINE, 0);
         rate.hear(Line { delay_up_us: 80_000, ..FINE }, 100);
         let lowest = (2..100).map(|turn| (rate.hear(FINE, turn * 100), rate.total_kbps()).1).min().unwrap();
-        assert!(lowest >= 2_000);
+        assert!(lowest >= 1_000);
         assert!(rate.total_kbps() >= 2_500, "{}", rate.total_kbps());
         for turn in 100..700 {
             rate.hear(FINE, turn * 100);
@@ -344,9 +377,10 @@ mod tests {
     /// Two minutes of play on a line that carries `carries` kbit/s and loses
     /// nothing, packet by packet. A whole picture comes at first, with each
     /// change of size and every `whole_every` seconds. Gives the share of the
-    /// time in 540p after the first ten seconds, how often the size changed
-    /// and the mean rate.
-    fn played(carries: f64, whole_every: f64, seed: u64) -> (f64, u32, f64) {
+    /// time in 540p after the first ten seconds, how often the size or the
+    /// number of pictures changed, the mean rate and the share of the time with
+    /// a trip more than 100 ms longer than the line's own.
+    fn played(carries: f64, whole_every: f64, seed: u64) -> (f64, u32, f64, f64) {
         let mut chance = super::super::Chance(seed * 7_919 + 1);
         let mut roll = move || (chance.next() % 1_000) as f64 / 1_000.0;
         let mut rate = Rate::new(Place::Elsewhere);
@@ -356,8 +390,8 @@ mod tests {
         let mut paced = std::collections::VecDeque::new();
         let (mut free_at, mut frame_at, mut sound_at, mut ask_at, mut report_at) = (0.0f64, 0.0, 0.0, 0.0, 100.0);
         let (mut came, mut trip, mut before) = (0.0, None::<f64>, None::<f64>);
-        let (mut whole, mut whole_at, mut height, mut on_the_way) = (true, 0.0, set.height, None);
-        let (mut small, mut changes, mut total, mut turns) = (0u32, 0, 0.0, 0u32);
+        let (mut whole, mut whole_at, mut height, mut on_the_way) = (true, 0.0, (set.height, set.fps), None);
+        let (mut small, mut changes, mut total, mut turns, mut late) = (0u32, 0, 0.0, 0u32, 0u32);
         for turn in 0..240_000u32 {
             let now = f64::from(turn) / 2.0;
             let mut send = |bytes: f64, asks: bool| {
@@ -378,17 +412,17 @@ mod tests {
                 send(bytes, false);
             }
             if now >= frame_at {
-                frame_at += 1_000.0 / 60.0;
-                if set.height != height {
-                    (height, whole, changes) = (set.height, true, changes + 1);
+                frame_at += 1_000.0 / f64::from(set.fps);
+                if (set.height, set.fps) != height {
+                    (height, whole, changes) = ((set.height, set.fps), true, changes + 1);
                 }
                 if whole || now - whole_at > whole_every * 1_000.0 {
                     (whole, whole_at) = (true, now);
                 }
-                let bytes = match (whole, height) {
+                let bytes = match (whole, height.0) {
                     (true, 720) => 40_000.0 + 10_000.0 * roll(),
                     (true, _) => 25_000.0 + 8_000.0 * roll(),
-                    _ => f64::from(set.video_kbps) * 1_000.0 / 8.0 / 60.0 * (0.6 + 0.8 * roll()),
+                    _ => f64::from(set.video_kbps) * 1_000.0 / 8.0 / f64::from(set.fps) * (0.6 + 0.8 * roll()),
                 };
                 whole = false;
                 let packets = (bytes / 1_150.0).ceil() as usize;
@@ -415,10 +449,11 @@ mod tests {
             if now > 10_000.0 {
                 small += u32::from(set.height == 540);
                 total += f64::from(rate.total_kbps());
+                late += u32::from(through > now + 100.0);
                 turns += 1;
             }
         }
-        (f64::from(small) / f64::from(turns), changes, total / f64::from(turns))
+        (f64::from(small) / f64::from(turns), changes, total / f64::from(turns), f64::from(late) / f64::from(turns))
     }
 
     /// A whole picture makes a queue on any line, and that isn't a line that
@@ -427,15 +462,70 @@ mod tests {
     fn a_steady_line_keeps_its_rate_and_its_picture_size() {
         for carries in [4_000.0, 5_000.0, 6_000.0, 7_000.0, 8_000.0, 10_000.0, 14_000.0] {
             for (whole_every, seed) in [(1e9, 1), (1e9, 2), (5.0, 3)] {
-                let (small, changes, mean) = played(carries, whole_every, seed);
+                let (small, changes, mean, _) = played(carries, whole_every, seed);
                 assert!(small < 0.02 && changes <= 2, "{carries}: {small} of it in 540p, {changes} changes");
                 assert!(mean > carries.min(12_000.0) * 0.8, "{carries}: {mean} kbit/s");
                 assert!(mean < carries, "{carries}: {mean} kbit/s");
             }
         }
         // One that can't carry 720p has the smaller picture and stays there.
-        let (small, changes, mean) = played(2_800.0, 1e9, 1);
+        let (small, changes, mean, _) = played(2_800.0, 1e9, 1);
         assert!(small > 0.98 && changes <= 2 && mean > 2_100.0, "{small} of it in 540p, {changes} changes, {mean} kbit/s");
+    }
+
+    #[test]
+    fn a_line_that_carries_little_isnt_sent_more_than_it_takes() {
+        for carries in [1_300.0, 1_500.0, 1_800.0, 2_300.0] {
+            let (_, changes, mean, late) = played(carries, 1e9, 1);
+            assert!(late < 0.1, "{carries}: 100 ms late {late} of the time");
+            assert!(changes <= 2 && mean > carries * 0.8 && mean < carries, "{carries}: {changes} changes, {mean} kbit/s");
+        }
+    }
+
+    /// Below what 540p takes at 60, fewer pictures go, and all of them again
+    /// once the line carries them.
+    #[test]
+    fn a_line_too_slow_for_every_picture_has_half_of_them() {
+        let mut rate = Rate::new(Place::Elsewhere);
+        let mut at = 0;
+        let mut hear = |rate: &mut Rate, line| {
+            at += 100;
+            rate.hear(line, at)
+        };
+        while hear(&mut rate, Line { lost: 0.3, ..FINE }).fps == 60 {
+            assert!(rate.total_kbps() >= 2_000);
+        }
+        assert!(rate.total_kbps() < 2_000);
+        let (mut changes, mut fps) = (0, 30);
+        for _ in 0..3_000 {
+            let now = hear(&mut rate, FINE).fps;
+            changes += u32::from(now != fps);
+            assert!(now == 30 || rate.total_kbps() >= 2_400);
+            fps = now;
+        }
+        assert_eq!((fps, changes), (60, 1));
+    }
+
+    #[test]
+    fn a_line_that_always_loses_some_keeps_all_its_pictures() {
+        let mut rate = Rate::new(Place::Elsewhere);
+        for turn in 0..1_200 {
+            let setting = rate.hear(Line { lost: 0.02, mended: 0.06, ..FINE }, turn * 100);
+            assert!(rate.total_kbps() >= 2_000 && setting.fps == 60, "{} kbit/s at {turn}", rate.total_kbps());
+        }
+    }
+
+    #[test]
+    fn a_friend_whose_pc_cant_follow_has_half_the_pictures_at_the_same_rate() {
+        let mut rate = Rate::new(Place::Elsewhere);
+        let all = rate.setting();
+        rate.friend_takes(30);
+        let half = rate.setting();
+        assert_eq!((all.fps, half.fps, half.height), (60, 30, 720));
+        assert!(half.video_kbps >= all.video_kbps);
+        assert_eq!(rate.hear(FINE, 0).fps, 30, "and it stays so");
+        rate.friend_takes(60);
+        assert_eq!(rate.setting(), all);
     }
 
     #[test]
@@ -447,8 +537,8 @@ mod tests {
             let delay = [i32::MAX, i32::MIN, 0, 50_000, -50_000][(random.next() % 5) as usize];
             let kbps = [0, 3_000, u32::MAX][(random.next() % 3) as usize];
             let setting = rate.hear(Line { lost: odd, mended: odd, delay_up_us: delay, kbps }, turn * (random.next() % 200));
-            assert!((2_000..=12_000).contains(&rate.total_kbps()), "{}", rate.total_kbps());
-            assert!((1_000..12_000).contains(&setting.video_kbps) && [3, 5, 10].contains(&setting.k));
+            assert!((500..=12_000).contains(&rate.total_kbps()), "{}", rate.total_kbps());
+            assert!((200..12_000).contains(&setting.video_kbps) && [3, 5, 10].contains(&setting.k));
         }
     }
 }
