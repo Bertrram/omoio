@@ -1,6 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { figurePictures, type FigurePictures, type Toy } from "../api";
-import { agreeToCopy, copyAgreed, gigabytes, unreadableWords, wasStopped } from "../components/pictureChoices";
+import { agreeToCopy, copyAgreed, ENCRYPTED, gigabytes, unreadableWords, wasStopped } from "../components/pictureChoices";
 import { image, node } from "./dom";
 import { MOVES } from "./input";
 import { t } from "../language";
@@ -50,17 +50,20 @@ function lineWords({ title_id: id, copy, by_itself, to_get }: FigurePictures): s
   return "";
 }
 
-/// Where a Skylanders game whose own pictures can't be read has them from,
-/// said only while no other game has given any.
-function whereFrom({ unreadable, elsewhere }: FigurePictures): string {
-  return unreadable && !Object.keys(elsewhere).some((name) => /^\d/.test(name)) ? unreadableWords("skylanders") : "";
+/// Why a game's own pictures can't be read, and where a Skylanders game has
+/// them from then, said only while there are none.
+function whereFrom({ unreadable, encrypted, names, elsewhere }: FigurePictures, toy: Toy): string {
+  const skylanders = toy === "skylanders";
+  if (names.length || (skylanders && Object.keys(elsewhere).some((name) => /^\d/.test(name)))) return "";
+  if (encrypted) return ENCRYPTED();
+  return unreadable && skylanders ? unreadableWords(toy) : "";
 }
 
 /// The line under a menu's title while the game has no pictures yet, saying
 /// how they come, with a button where they wait for the player's yes. Pressed
 /// with the mouse here, and with the pad or keys through `pressPicturesLine`.
 export function getPicturesLine(render: () => void, toy: Toy): HTMLElement | "" {
-  const words = known && (lineWords(known) || (toy === "skylanders" ? whereFrom(known) : ""));
+  const words = known && (lineWords(known) || whereFrom(known, toy));
   if (!words) return "";
   const line = node("div", "portal-get-pictures");
   line.append(node("p", "", words));
@@ -99,7 +102,7 @@ export function pressPicturesLine(input: string, render: () => void, up?: () => 
   const move = MOVES[input];
   if (move === "left" || move === "right" || (move === "up" && !up)) return true;
   // They would do something to a figure that isn't picked now.
-  if (["West", "North", "Start"].includes(input)) return true;
+  if (["West", "North", "Start", "Favourite"].includes(input)) return true;
   onLine = false;
   if (move === "up") up?.();
   if (move) render();

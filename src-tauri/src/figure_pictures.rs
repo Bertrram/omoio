@@ -146,13 +146,15 @@ pub struct Pictures {
     /// Whether there are none yet and the reader can get them from this game,
     /// so the menu and the page say where to.
     to_get: bool,
-    /// They come without the user doing anything: no large copy is needed,
-    /// and the last try didn't fail.
+    /// Worth reading without being asked: no large copy is needed, or there
+    /// may be a readable one beside the game, and the last try didn't fail.
     by_itself: bool,
     /// The large copy they need, which the user has to agree to.
     copy: Option<Room>,
-    /// The reader can't read this game's own pictures, whatever is done.
+    /// The reader can't read this game's own pictures.
     unreadable: bool,
+    /// Only because its disc image is encrypted.
+    encrypted: bool,
     title_id: String,
 }
 
@@ -193,6 +195,14 @@ fn note_read(data: &Path, game: &Game, read: bool) {
     }
 }
 
+/// Notes a failure in the game's own files. A stop, or a drive pulled out on
+/// the way, says nothing of the game.
+fn note_failed(app: &AppHandle, game: &Game) {
+    if let Some(data) = data_dir(app).ok().filter(|_| !CANCEL.load(Ordering::Relaxed) && game.path.exists()) {
+        note_read(&data, game, false);
+    }
+}
+
 pub(crate) fn png_names(folder: &Path) -> Vec<String> {
     std::fs::read_dir(folder)
         .map(|entries| {
@@ -217,18 +227,24 @@ pub fn pictures(app: &AppHandle, title_id: &str, game: Option<&Game>) -> Result<
         .filter(|(name, _)| !names.contains(name))
         .map(|(name, file)| (name, file.to_string_lossy().into_owned()))
         .collect();
-    let readable = game.map(|game| copies_for(game) && !locked(game));
-    let to_get = names.is_empty() && readable == Some(true);
+    let encrypted = game.is_some_and(|game| copies_for(game) && locked(game));
+    let unreadable = encrypted || game.is_some_and(|game| !copies_for(game));
+    let to_get = names.is_empty() && game.is_some() && !unreadable;
     let (mut by_itself, mut copy) = (false, None);
     if let Some((game, backend)) = game.filter(|_| to_get).and_then(|game| Some((game, crate::backends::for_console(game.console)?))) {
-        // Without the reader's word on which game an archive holds, since it
-        // may not be here yet. Only an archive beside a disc image needs it.
-        let as_it_is = backend.readable_copy(app, game, &|_| None).is_some();
+        // The reader, which says which game an archive beside a disc image
+        // holds, may not be here yet. `get` asks it.
+        let beside = std::cell::Cell::new(false);
+        let as_it_is = backend
+            .readable_copy(app, game, &|_| {
+                beside.set(true);
+                None
+            })
+            .is_some();
         let free = most_free(app, game);
         let size = if as_it_is { None } else { backend.copy_size(game) };
         copy = size.filter(|&size| !small(game.console, size, free)).map(|size| Room { need: size + SPARE, free });
-        by_itself = (as_it_is || size.is_some())
-            && copy.is_none()
+        by_itself = (as_it_is || beside.get() || (size.is_some() && copy.is_none()))
             && not_read(&data).get(title_id) != Some(&tried(game));
     }
     Ok(Pictures {
@@ -236,7 +252,8 @@ pub fn pictures(app: &AppHandle, title_id: &str, game: Option<&Game>) -> Result<
         to_get,
         by_itself,
         copy,
-        unreadable: readable == Some(false),
+        unreadable,
+        encrypted,
         title_id: title_id.to_string(),
         names,
         elsewhere,
@@ -398,7 +415,9 @@ fn make_copy(
             gigabytes(most_free(app, game))
         ));
     };
-    let copying = Copying::begin(backend.name(), || {
+    // Marked until what was made of one that failed is gone again
+    // (`still_copying`).
+    let _copying = Copying::begin(backend.name(), || {
         app.state::<crate::commands::InstallState>().is_installing(backend)
     })?;
     let _ = std::fs::remove_dir_all(place);
@@ -410,12 +429,14 @@ fn make_copy(
         let progress = Progress { title_id: game.title_id.clone(), step: "copy", done: percent as usize, of: 100 };
         let _ = app.emit("figure-pictures", progress);
     };
-    let made = backend.make_copy(app, game, place, &progress, &CANCEL);
-    drop(copying);
-    match made {
+    match backend.make_copy(app, game, place, &progress, &CANCEL) {
         Ok(copy) => Ok((place.clone(), copy)),
         Err(said) => {
             remove_copy(app, place);
+            // Without its emulator there was nothing to make the copy with.
+            if backend.exe(app).is_ok_and(|exe| exe.is_file()) {
+                note_failed(app, game);
+            }
             Err(if CANCEL.load(Ordering::Relaxed) { STOPPED.to_string() } else { said })
         }
     }
@@ -448,8 +469,9 @@ pub fn copying() -> Option<&'static str> {
     *COPYING.lock().unwrap()
 }
 
-/// The same for a game about to start. A copy that has been told to stop,
-/// as one nobody asked for is when Play is pressed, gets a moment to.
+/// The same for a game about to start, or Omoio about to close. A copy that
+/// has been told to stop, as one nobody asked for is when Play is pressed,
+/// gets a moment to.
 pub fn still_copying() -> Option<&'static str> {
     let asked = std::time::Instant::now();
     while copying().is_some() && CANCEL.load(Ordering::Relaxed) && asked.elapsed().as_secs() < 5 {
@@ -527,13 +549,7 @@ pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Ga
     let reader = reader(&app).await?;
     let folder = folder(&app, &game.title_id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let got = get_from(&app, backend, &game, &reader, &folder, copy);
-        // A stop, or a drive pulled out on the way, says nothing of the game.
-        let failed = got.is_err() && !CANCEL.load(Ordering::Relaxed) && game.path.exists();
-        if failed || matches!(got, Ok(Got::Pictures(_))) {
-            note_read(&data_dir(&app)?, &game, !failed);
-        }
-        got
+        get_from(&app, backend, &game, &reader, &folder, copy)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -604,7 +620,18 @@ fn read_said(title_id: &str, written: usize, skipped: &[String]) -> String {
     said
 }
 
+/// Reads the pictures and notes how it went, for the next start of Omoio.
 fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
+    let read = read_pictures(app, reader, game, copy, folder);
+    if read.is_ok() {
+        note_read(&data_dir(app)?, game, true);
+    } else {
+        note_failed(app, game);
+    }
+    read
+}
+
+fn read_pictures(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path) -> Result<usize, String> {
     // Written beside and swapped in at the end, so a run that fails or is
     // stopped leaves the pictures from before as they were.
     let fresh = folder.with_extension("new");
@@ -621,6 +648,10 @@ fn read(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folder: &Path)
         .map_err(|_| "Couldn't start the picture reader.".to_string())?;
     let (out, err) = (child.stdout.take(), child.stderr.take());
     *RUNNING.lock().unwrap() = Some(child);
+    // Stopped as it started, before there was anything to stop.
+    if CANCEL.load(Ordering::Relaxed) {
+        stop();
+    }
 
     let mut written = 0;
     let mut skipped = Vec::new();

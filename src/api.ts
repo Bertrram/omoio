@@ -2270,14 +2270,16 @@ export interface FigurePictures {
   elsewhere: Record<string, string>;
   /// None yet, and they can be read from this game.
   to_get: boolean;
-  /// They come without being asked for: no large copy is needed first, and
-  /// the last try didn't fail.
+  /// Worth reading without being asked: no large copy is needed first, or a
+  /// readable one may lie beside the game, and the last try didn't fail.
   by_itself: boolean;
   /// The large temporary copy they need, which the player has to agree to,
   /// and the room free, in bytes.
   copy: { need: number; free: number } | null;
-  /// Omoio can't read this game's own pictures, whatever is done.
+  /// Omoio can't read this game's own pictures.
   unreadable: boolean;
+  /// Only because its disc image is encrypted.
+  encrypted: boolean;
   title_id: string;
 }
 

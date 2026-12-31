@@ -1,8 +1,8 @@
 import { figurePictures } from "../api";
 import { store } from "../state";
-import { figureRead, wasTried } from "./figureRead";
+import { figureRead, readAlone, wasTried } from "./figureRead";
 import { copyAgreed, wasStopped } from "./pictureChoices";
-import { mayReadNow, readAlone } from "./readAlone";
+import { mayReadNow } from "./readAlone";
 
 /// Gets the figures' pictures of every game in the library that has none yet,
 /// one game at a time, where that takes no large copy, or the player has said
@@ -30,7 +30,11 @@ function lookIn(ms: number): void {
 /// The next game to read, and whether with the copy agreed to.
 async function next(): Promise<{ id: string; copy: boolean } | null> {
   for (const { title_id: id, figure_pictures: known, available, set_up: ready } of store.get().games ?? []) {
-    if (!known || !available || !ready) continue;
+    if (!known || !available || !ready) {
+      // Its drive may come back, or its files.
+      settled.delete(id);
+      continue;
+    }
     if (copyAgreed(id)) return { id, copy: true };
     if (halted || settled.has(id) || wasTried(id) || wasStopped(id)) continue;
     const found = await figurePictures(id).catch(() => null);
@@ -41,18 +45,24 @@ async function next(): Promise<{ id: string; copy: boolean } | null> {
 }
 
 async function look(): Promise<void> {
-  if (busy) return;
+  // Once the game ends it looks again.
+  if (busy || store.get().playing) return;
   busy = true;
   try {
-    for (let one = await next(); one; one = await next()) {
-      if (!(await mayReadNow())) return lookIn(LOOK_AGAIN_MS);
+    // Asked before a game's files are looked at, and again after it, since a
+    // slow drive takes its time.
+    while (await mayReadNow()) {
+      const one = await next();
+      if (!one) return;
+      if (!(await mayReadNow())) break;
       const { id, copy } = one;
       await readAlone(id, copy);
       // Made way for a game, so it is still to do.
-      if (!wasTried(id)) return lookIn(LOOK_AGAIN_MS);
+      if (!wasTried(id)) break;
       if (wasStopped(id)) halted = true;
       if (figureRead(id).got === null) settled.add(id);
     }
+    lookIn(LOOK_AGAIN_MS);
   } finally {
     busy = false;
   }

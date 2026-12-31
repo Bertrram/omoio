@@ -18,7 +18,7 @@ import { importDropped, importing, openImportSheet } from "../src/components/imp
 import { startUpdateChecks, updateControls } from "../src/components/omoioUpdate";
 import { watchForRealPortal } from "../src/components/realPortal";
 import { aboutStartingOver, openSaves } from "../src/components/savesSheet";
-import { readFigures } from "../src/components/figureRead";
+import { figureRead, readFigures, wasTried } from "../src/components/figureRead";
 import { getPicturesByThemselves } from "../src/components/picturesByItself";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPacks } from "../src/components/packsSheet";
@@ -3449,6 +3449,20 @@ test("The portal menu offers the copy its pictures need, by keyboard, and it wai
   check(menu.querySelector(".portal-get-pictures .sel") !== null && !menu.querySelector(".portal-item.sel"), "up goes to the button, and only there");
   key("ArrowDown");
   check(menu.querySelector(".portal-item.sel") !== null, "and down comes back");
+
+  // Nothing done from the button may reach the figure under it.
+  const saves = () => [...menu.querySelectorAll<HTMLElement>(".portal-tab")].find((tab) => tab.textContent!.startsWith("Saved"))!;
+  saves().click();
+  await until(() => menu.querySelector(".portal-foot")!.textContent!.includes("Hold to delete"), "a saved figure");
+  key("ArrowUp");
+  check(menu.querySelector(".portal-get-pictures .sel") !== null, "on the button again");
+  check(!menu.querySelector(".portal-foot")!.textContent!.includes("Hold to delete"), "nothing to delete from there");
+  key("F3");
+  check(!menu.querySelector(".portal-get-pictures .sel"), "the search takes the selection along");
+  menu.querySelector("input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  check(localStorage.getItem("pictures-copy-PICT1") === null, "Enter there says yes to no copy");
+  key("Escape");
+
   key("ArrowUp");
   key("Enter");
   check(localStorage.getItem("pictures-copy-PICT1") === "yes" && !line(menu)!.querySelector("button"), "said yes to");
@@ -3466,6 +3480,9 @@ test("The portal menu offers the copy its pictures need, by keyboard, and it wai
   answer("figure_pictures", () => ({ ...found, copy: null, to_get: false, unreadable: true, elsewhere: { "16-0000": "s.png" } }));
   await portalMenu("giants", "wii", "none", [spyro], MADE);
   await until(() => !line(menu), "nothing to say once another game gives them");
+  answer("figure_pictures", () => ({ ...found, copy: null, to_get: false, unreadable: true, encrypted: true }));
+  await portalMenu("giants", "ps3", "none", [spyro], MADE);
+  await until(() => line(menu)?.textContent!.includes("encrypted PS3 disc image"), "why not");
   answer("figure_pictures", () => ({ ...found, copy: null, to_get: false }));
 });
 
@@ -3476,8 +3493,14 @@ test("Figure pictures come by themselves, give way to a game, and take no large 
     AUTO2: { to_get: true, by_itself: false, copy: { need: 2 ** 34, free: 2 ** 36 } },
     AUTO3: { to_get: false, by_itself: false, copy: null },
     AUTO4: { to_get: true, by_itself: false, copy: null },
+    // A copy that may be of this game lies beside it.
+    AUTO5: { to_get: true, by_itself: true, copy: { need: 2 ** 34, free: 2 ** 36 } },
   };
-  answer("figure_pictures", ({ titleId }) => ({ folder: "", names: [], elsewhere: {}, unreadable: false, title_id: titleId, ...ways[titleId] }));
+  let looked = 0;
+  answer("figure_pictures", ({ titleId }) => {
+    looked += 1;
+    return { folder: "", names: [], elsewhere: {}, unreadable: false, title_id: titleId, ...ways[titleId] };
+  });
   answer("list_games", () => store.get().games);
   const read = reading();
   const asked: { titleId: string; copy: boolean }[] = [];
@@ -3500,7 +3523,10 @@ test("Figure pictures come by themselves, give way to a game, and take no large 
     started();
     await start;
     await settle();
-    check(asked.length === 1, "not beside the game");
+    const before = looked;
+    store.setGames(["AUTO4", "AUTO2", "AUTO3", "AUTO1"].map(game));
+    await settle();
+    check(asked.length === 1 && looked === before, "nor is a disc looked at beside the game");
     // Said yes to in the menu over it.
     localStorage.setItem("pictures-copy-AUTO2", "yes");
     store.setPlaying(null);
@@ -3514,6 +3540,17 @@ test("Figure pictures come by themselves, give way to a game, and take no large 
     store.setGames(["AUTO4", "AUTO2", "AUTO3", "AUTO1"].map(game));
     await settle();
     check(asked.length === 3, "no game again");
+
+    // One the player asks for goes first.
+    store.setGames([game("AUTO5")]);
+    await until(() => asked.length === 4, "one that may have a copy beside it");
+    check(asked[3].titleId === "AUTO5" && !asked[3].copy, JSON.stringify(asked));
+    const wanted = readFigures("ASKED1");
+    await until(() => asked.length === 5, "the player's own");
+    check(asked[4].titleId === "ASKED1", JSON.stringify(asked));
+    read.end({ pictures: 3 });
+    await wanted;
+    check(figureRead("ASKED1").got === 3 && !wasTried("AUTO5"), "and the other is still to do");
   } finally {
     store.setPlaying(null);
     store.setGames([]);

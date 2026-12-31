@@ -2,8 +2,8 @@ import { EMULATOR_OF, type Game, type SkylanderHats } from "../api";
 import { node } from "../menu/dom";
 import { store } from "../state";
 import { said, t } from "../language";
-import { copyOffered, figureRead, followRead, gigabytes, readFigures, stopFigures, tellReads, wasStopped, wasTried, type FigureRead } from "./figureRead";
-import { mayReadNow, readAlone } from "./readAlone";
+import { copyOffered, figureRead, followRead, gigabytes, readAlone, readFigures, stopFigures, tellReads, wasStopped, wasTried, type FigureRead } from "./figureRead";
+import { mayReadNow } from "./readAlone";
 
 /// Gets the hats' pictures by itself while the Skylanders page is open, one
 /// game at a time, and says on the page how that goes. The same read brings

@@ -32,6 +32,9 @@ export function figureRead(titleId: string): FigureRead {
   return reads.get(titleId) ?? IDLE;
 }
 
+/// The read nobody waits for (`readAlone`), until it has ended.
+let alone: { titleId: string; ended: Promise<void> } | null = null;
+
 /// Whether this game has been read, or tried, since Omoio started.
 export function wasTried(titleId: string): boolean {
   return reads.has(titleId);
@@ -57,11 +60,12 @@ export function stopFigures(titleId: string): void {
   if (figureRead(titleId).running) void stopFigurePictures();
 }
 
-/// Stops a read for now, as if it hadn't begun.
-export function pauseFigures(titleId: string): void {
-  if (!figureRead(titleId).running) return;
-  paused.add(titleId);
+/// Stops the read nobody waits for, as if it hadn't begun.
+export async function giveWay(): Promise<void> {
+  if (!alone) return;
+  paused.add(alone.titleId);
   void stopFigurePictures();
+  await alone.ended;
 }
 
 /// Whether a button offers to make the copy.
@@ -125,14 +129,29 @@ export function readOnPage(titleId: string): void {
 
 /// `copy` makes the temporary copy a game may need, which can be large and
 /// keeps the emulator busy. Only for a press on a button that says so.
-export async function readFigures(titleId: string, copy = false): Promise<void> {
-  if (figureRead(titleId).running) return;
+export function readFigures(titleId: string, copy = false): Promise<void> {
+  return figureRead(titleId).running ? Promise.resolve() : read(titleId, copy, true);
+}
+
+/// The same with nobody waiting for it: it gives way to a game that starts
+/// (readAlone.ts), and to a read the player asks for. `copy` is for a game
+/// whose large copy the player has said yes to.
+export async function readAlone(titleId: string, copy = false): Promise<void> {
+  // Two that asked at once: the later one asks again.
+  if (anyReading()) return;
+  alone = { titleId, ended: read(titleId, copy, false) };
+  await alone.ended;
+  alone = null;
+}
+
+async function read(titleId: string, copy: boolean, asked: boolean): Promise<void> {
   localStorage.removeItem(stopKey(titleId));
   const change = (next: Partial<FigureRead>) => {
     reads.set(titleId, { ...IDLE, ...next });
     tellReads();
   };
   change({ running: true, step: copy ? "copy" : "read" });
+  if (asked && alone) await giveWay();
   const unlisten = onFigurePictures(({ title_id, step, done, of }) => {
     if (title_id !== titleId || of <= 0 || !figureRead(titleId).running) return;
     change({ running: true, step, percent: Math.round((done / of) * 100) });

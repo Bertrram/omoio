@@ -39,13 +39,14 @@ export function unreadableWords(toy: Toy | null): string {
     : t("Omoio can't read the figures' pictures from this game yet. The menu shows Omoio's own drawings.");
 }
 
+export const ENCRYPTED = () => t("Pictures can't be read from an encrypted PS3 disc image. A decrypted image or the game's folder gives them.");
+
 /// What a game's page says of its pictures while none are there and nothing
 /// has been asked for.
-export function picturesWords(titleId: string, { by_itself, unreadable }: FigurePictures): string {
-  // The reader knows the game, or its page would have no button.
-  if (unreadable) return t("Pictures can't be read from an encrypted PS3 disc image. A decrypted image or the game's folder gives them.");
+export function picturesWords(titleId: string, { by_itself, copy, encrypted }: FigurePictures): string {
+  if (encrypted) return ENCRYPTED();
   if (copyAgreed(titleId)) return t("Omoio makes the copy and gets the figures' pictures once no game or emulator is open.");
-  return by_itself && !wasStopped(titleId) ? t("Omoio gets the figures' pictures by itself while no game or emulator is open.") : "";
+  return by_itself && !copy && !wasStopped(titleId) ? t("Omoio gets the figures' pictures by itself while no game or emulator is open.") : "";
 }
 
 export function gigabytes(bytes: number): string {
