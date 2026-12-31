@@ -1532,7 +1532,7 @@ pub fn add(
     std::fs::create_dir_all(&data).map_err(not_written)?;
     // Noted while it is there, so one Omoio is closed in the middle of goes
     // at the next start (`tidy_unpacking`).
-    let note = crate::commands::unpacking_note(app)?;
+    let note = crate::commands::importing::unpacking_note(app)?;
     let part = part_in(&data);
     crate::leftovers::add(&note, &part);
     let stage = if from.is_dir() { "copying" } else { "extracting" };
@@ -1603,7 +1603,7 @@ pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
     if !added_packs::is_ours(&pack, &added_packs::added(&data)) {
         return Err(HELD.to_string());
     }
-    let note = crate::commands::unpacking_note(app)?;
+    let note = crate::commands::importing::unpacking_note(app)?;
     let gone = part_in(&data);
     // Out of Cemu's sight whole, and only then deleted.
     crate::leftovers::add(&note, &gone);

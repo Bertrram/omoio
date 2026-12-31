@@ -336,8 +336,8 @@ fn room(place: &Path, needed: u64) -> Result<(), String> {
     match crate::core::files::free_space(place).filter(|free| *free < needed) {
         Some(free) => Err(format!(
             "This needs {}, and the drive the emulators are on has {} free. Free some room, then try again.",
-            crate::commands::size_text(needed, true),
-            crate::commands::size_text(free, false)
+            crate::commands::importing::size_text(needed, true),
+            crate::commands::importing::size_text(free, false)
         )),
         None => Ok(()),
     }

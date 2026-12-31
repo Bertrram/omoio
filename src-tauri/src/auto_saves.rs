@@ -125,7 +125,7 @@ pub fn owe(app: &AppHandle, title_id: &str) {
             let _ = before.join();
         }
         wait_until_gone(&app);
-        crate::commands::take_owed_saves(&app);
+        crate::commands::saves::take_owed_saves(&app);
     });
     *locked(&TAKING) = Some(taking);
 }

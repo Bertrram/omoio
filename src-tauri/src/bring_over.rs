@@ -11,7 +11,7 @@
 use crate::backends::cemu::NEEDS_KEYS;
 use crate::backends::old_places::{counted, drive};
 use crate::backends::{all, for_console, processes, EmulatorBackend, Holds, OldCopy, OldKeys, OldPack, OldSaves, OldSet, SaveFolder, Stamp};
-use crate::commands::{self, is_inside, Known};
+use crate::commands::{self, settings::is_inside, scanning::Known};
 use crate::core::console::Console;
 use crate::core::files::{change_list, free_space, read_list};
 use crate::core::library::{Game, Library};
@@ -94,7 +94,7 @@ impl Omoio for App {
     }
 
     fn drop_notes(&self, library: &mut Library, came: &[Game]) {
-        commands::drop_notes(&self.0, library, came);
+        commands::importing::drop_notes(&self.0, library, came);
     }
 }
 
@@ -452,7 +452,7 @@ fn look(
             continue;
         }
         let found = items.iter().filter_map(|item| if let Thing::Game(game, _) = &item.thing { Some(game) } else { None });
-        match commands::known(found.chain(library.games()), &game) {
+        match commands::scanning::known(found.chain(library.games()), &game) {
             Known::Here => {}
             Known::Another => refuse("Another game's file has the same name. Rename this one after its game, then look again."),
             Known::New | Known::Lost => {
@@ -896,7 +896,7 @@ fn bring(
     let games: Vec<Game> = games.into_iter().map(|(game, _)| game).collect();
     if !games.is_empty() {
         say("games", 0, 0);
-        brought.games = commands::add_found(&library_file, games, |library, came| omoio.drop_notes(library, came))?;
+        brought.games = commands::scanning::add_found(&library_file, games, |library, came| omoio.drop_notes(library, came))?;
     }
 
     // One game's saves from several old copies go one after the other, the one
@@ -1179,7 +1179,7 @@ pub async fn look_over(app: AppHandle, choices: Vec<Choice>) -> Result<Look, Str
                 // A folder can hold another console's games, which nobody
                 // asked about here. Updates and add-ons are no games.
                 let others = || all().iter().find(|one| one.recognises(path)).is_some_and(|one| one.name() != backend.name());
-                let reason = |why: String| Some(why).filter(|why| !commands::is_an_extra(why) && !others());
+                let reason = |why: String| Some(why).filter(|why| !commands::scanning::is_an_extra(why) && !others());
                 let refused = crate::backends::refuses(&app, &[path.to_string_lossy().into_owned()]);
                 let needs_keys = refused.as_deref() == Some(NEEDS_KEYS);
                 if let Some(why) = refused.filter(|_| !(new_keys && needs_keys)) {
@@ -1210,7 +1210,7 @@ pub async fn look_over(app: AppHandle, choices: Vec<Choice>) -> Result<Look, Str
 pub async fn bring_over(app: AppHandle, picked: HashSet<usize>, use_theirs: HashSet<usize>) -> Result<Brought, String> {
     let cancel = app.state::<commands::InstallState>().cancel_import.clone();
     cancel.store(false, Ordering::Relaxed);
-    commands::move_saves(app.clone(), move || {
+    commands::saves::move_saves(app.clone(), move || {
         let own = local(&app)?;
         let (copies, items) = {
             let mut old = old();

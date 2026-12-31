@@ -3,7 +3,7 @@
 //! Which slot is free and whose figure is where is asked and answered with
 //! nobody in between, so two figures never go in one slot.
 
-use crate::commands::{came_off, let_the_portal_settle};
+use crate::commands::portal::{came_off, let_the_portal_settle};
 use crate::core::coop::words::Why;
 use crate::core::figures::{self, Kind};
 use crate::core::portal_slots::{Owner, Placed, Slots};
