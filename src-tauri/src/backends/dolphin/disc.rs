@@ -43,6 +43,7 @@ const GAMECUBE_MAGIC_AT: usize = 0x1C;
 const GAMECUBE_MAGIC: u32 = 0xC233_9F3D;
 /// Where a GameCube disc's header says its file table is and how long it is.
 /// Dolphin 2609a, DiscIO/DiscUtils.cpp, GetFSTOffset and GetFSTSize.
+const DOL_OFFSET_AT: usize = 0x420;
 const FST_OFFSET_AT: usize = 0x424;
 const FST_SIZE_AT: usize = 0x428;
 /// Dolphin refuses a larger file table, so a damaged one can't have it set
@@ -1158,8 +1159,13 @@ fn cut_short(path: &Path) -> Option<&'static str> {
 /// image's end, which is how Dolphin tells one that lacks some of its data
 /// (`GetBiggestReferencedOffset`, DiscIO/DiscUtils.cpp, and
 /// `VolumeVerifier::CheckVolumeSize`, Dolphin 2609a). A file with nothing in
-/// it is left out, wherever it says it is.
+/// it is left out, wherever it says it is. Datel's discs, such as Action
+/// Replay, are left out as Dolphin leaves them out: their table need not be a
+/// real one (`VolumeGC::IsDatelDisc`, DiscIO/VolumeGC.cpp).
 fn files_run_past(image: &mut Image, header: &[u8]) -> bool {
+    if header.starts_with(b"DTLX01") || be32(header, DOL_OFFSET_AT) == 0 {
+        return false;
+    }
     let (at, size) = (u64::from(be32(header, FST_OFFSET_AT)), u64::from(be32(header, FST_SIZE_AT)));
     if at == 0 || size < FST_ENTRY as u64 || size > MOST_FST {
         return false;
@@ -1788,6 +1794,9 @@ mod tests {
         let mut nkit = disc[..end - 1].to_vec();
         nkit[0x200..0x204].copy_from_slice(b"NKIT");
         assert_eq!(says(&dir, "small.nkit.iso", &nkit), None);
+        let mut datel = disc[..end - 1].to_vec();
+        datel[DOL_OFFSET_AT..DOL_OFFSET_AT + 4].fill(0);
+        assert_eq!(says(&dir, "datel.iso", &datel), None);
         // Still taken, since it may be odd and whole all the same.
         assert!(read(&dir.join("cut.iso")).is_ok());
         std::fs::remove_dir_all(dir).unwrap();
