@@ -150,10 +150,10 @@ pub(crate) mod tests {
         bytes
     }
 
-    type Check = fn(&mut Cursor<&[u8]>, u64) -> bool;
+    type Check = fn(&mut Cursor<Vec<u8>>, u64) -> bool;
 
     fn says(check: Check, bytes: &[u8]) -> bool {
-        check(&mut Cursor::new(bytes), bytes.len() as u64)
+        check(&mut Cursor::new(bytes.to_vec()), bytes.len() as u64)
     }
 
     #[test]
