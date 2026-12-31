@@ -3994,10 +3994,10 @@ function press(input: string) {
   // Anything else pressed lets go of a figure being held to delete it.
   if (holding && input !== "North") stopHold();
   if (input !== "South" && input !== "North") modes.forgetGuest();
+  if (pressPicturesLine(input, render, () => upToRow(0))) return;
   if (input === "RT") return openSearch();
   // A pad moves through what was found while the box still has the keyboard.
   if (typing) stopTyping();
-  if (pressPicturesLine(input, render, () => upToRow(0))) return;
   const move = MOVES[input];
   if (move) {
     if (zone === "portal") return movePortal(move);
@@ -4048,7 +4048,7 @@ let holding: { path: string; name: string; since: number; by: "pad" | "key" } | 
 /// those from earlier games, where the button has nothing else to do.
 function deletable(entry: Entry | undefined): entry is Entry & { figure: Figure } {
   const current = tabs[tab];
-  return zone === "grid" && Boolean(entry?.figure && !entry.offer && (current?.mine || current?.crystals || current?.groups));
+  return onTiles() && Boolean(entry?.figure && !entry.offer && (current?.mine || current?.crystals || current?.groups));
 }
 
 /// Starts the hold, unless the figure is on the portal: the emulator writes

@@ -483,7 +483,7 @@ function renderFoot(): HTMLElement {
   const hints: Hint[] = [];
   if (onPicturesLine()) hints.push(["South", t("Get pictures")]);
   else if (entry) hints.push(["South", t("Put on")]);
-  if (places[place]) hints.push(["West", t("Take off")]);
+  if (places[place] && !onPicturesLine()) hints.push(["West", t("Take off")]);
   if (deletable(entry)) hints.push(["Start", t("Rename")], [HOLD, t("Hold to delete")]);
   hints.push(...inviteHint(), [VIEW, VIEW_WORDS, () => press(VIEW)]);
   hints.push(["East", t("Close")]);
@@ -776,7 +776,7 @@ const HOLD_TO_DELETE = 5000;
 let holding: { path: string; name: string; since: number; by: "pad" | "key" } | null = null;
 
 function deletable(entry: Entry | undefined): entry is Entry & { file: ToyFile } {
-  return Boolean(entry?.file);
+  return Boolean(entry?.file) && !onPicturesLine();
 }
 
 /// Starts the hold, unless the figure is on the base: the emulators write
