@@ -161,6 +161,14 @@ pub struct Settings {
     /// game settings sheet shows. Only games someone chose for.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub gamepads: std::collections::BTreeMap<String, String>,
+    /// How loud Windows plays a game, in percent, by title id. Only games
+    /// someone chose for (no_sound.rs).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub volumes: std::collections::BTreeMap<String, u8>,
+    /// How loud each emulator was on each sound device before a game's own
+    /// volume, put back for the next game that has none.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub volumes_before: std::collections::BTreeMap<String, u8>,
     /// Cemu's own VSync from before Omoio changed it for a game, put back
     /// for the next game that has none chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -283,6 +291,8 @@ impl Default for Settings {
             portals: Default::default(),
             portals_before: Default::default(),
             gamepads: Default::default(),
+            volumes: Default::default(),
+            volumes_before: Default::default(),
             vsync_kept: None,
             vsync_put: None,
             game_language: None,
@@ -440,6 +450,8 @@ mod tests {
             portals: [("SSPP52".to_string(), "My own portal".to_string())].into(),
             portals_before: [("SSPP52".to_string(), "Omoio's portal".to_string())].into(),
             gamepads: [("0005000010181f00".to_string(), "Player 2".to_string())].into(),
+            volumes: [("SSPP52".to_string(), 40)].into(),
+            volumes_before: [("Dolphin {0.0.0.00000000}.{1}".to_string(), 100)].into(),
             vsync_kept: Some("0".to_string()),
             vsync_put: Some("1".to_string()),
             game_language: Some("de".to_string()),
@@ -485,6 +497,8 @@ mod tests {
         assert_eq!(loaded.portals_before["SSPP52"], "Omoio's portal");
         assert_eq!(loaded.vsync_put.as_deref(), Some("1"));
         assert_eq!(loaded.gamepads["0005000010181f00"], "Player 2");
+        assert_eq!(loaded.volumes["SSPP52"], 40);
+        assert_eq!(loaded.volumes_before["Dolphin {0.0.0.00000000}.{1}"], 100);
         assert_eq!(loaded.recent_figures, ["Whirlwind.sky"]);
         assert_eq!(loaded.recent_infinity, ["Mr. Incredible.bin"], "each menu's own");
         assert_eq!(loaded.game_language.as_deref(), Some("de"));
