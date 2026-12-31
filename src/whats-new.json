@@ -2,7 +2,7 @@
   "version": "0.6.1",
   "lines": [
     "See every hat with its picture under Hats on the Skylanders page: which ones you've collected, what each one adds and who wears it. Omoio takes the pictures from your own copy of Imaginators or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii. It does so by itself when you open the page. Some copies need a temporary copy first, and then it asks. Which hats you have is read from your saves in Trap Team, and in Spyro's Adventure on Wii.",
-    "A friend can now pick their own Skylanders on the PS3 and the Wii too, also new ones, and what they earn is saved on their PC. You both need 0.6.1. We haven't tried it on the PS3 and the Wii yet.",
+    "A friend can now pick their own Skylanders on the PS3 and the Wii too, also new ones, and what they earn is saved on their PC. You both need 0.6.1.",
     "Two swappers can be on the portal at once: both halves of a saved one now go on together.",
     "Tilt the GamePad in Wii U games with a PlayStation or Switch Pro controller. In Giants the right stick does it too.",
     "Play Wii games with your own Wii Remote. Switch it on in Settings, under Controllers. We haven't tried it with a real one yet.",
@@ -11,7 +11,8 @@
     "When you play with a friend, the controller you press under Try both controllers is the one you play on. If a press doesn't reach the game, Omoio says why.",
     "Your friend is told which button gets them into the game, and can change between controller and keyboard while you play.",
     "When a friend's picture stops in the middle of a game, Omoio now tries to start it again.",
-    "The American disc of Giants on PS3 gets the same two patches as the European one. We haven't tested it on that disc.",
+    "Giants on PS3 could get stuck when you changed figures. Omoio turns on a new patch of its own against one cause. In our test, without a wait between figures, it got stuck in 10 of 34 changes without the patch, and in 0 of 82 with it. It can still get stuck in other ways.",
+    "The American disc of Giants on PS3 gets the same patches as the European one. We haven't tested them on that disc.",
     "\"No sound?\" on a game's page shows whether Windows has the sound turned down, and can turn the emulator up again.",
     "Omoio keeps older copies of your saves: the last one from each of the latest four days you played, besides the newest ten.",
     "Games on a drive that comes back no longer stay Offline."

@@ -226,8 +226,8 @@ your portal, and what they earn goes home with them. They can also pick a new on
 which is saved on their PC. For a new one you both need 0.6.1 or newer, and on PS3
 and Wii you need it for any of this. Put yours on first. On PS3 and Wii the game
 may not hear your controller for a second as a figure goes on. This has been tried
-in SWAP Force, Imaginators and Trap Team on Wii U. We haven't tried it on PS3 and
-Wii yet.
+in SWAP Force, Imaginators and Trap Team on Wii U, Trap Team and Giants on PS3, and
+Spyro's Adventure on Wii.
 
 You can also duel: best of three, with fully upgraded Skylanders that Omoio
 lends you both. You fight in Spyro's Adventure on Wii, Giants on PS3 and SWAP
@@ -260,7 +260,7 @@ better than the others.
 | Game | Play this one | The others |
 |---|---|---|
 | Spyro's Adventure | **Wii.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Perfect in Dolphin. | PS3: has the menu, but a fault in RPCS3 can freeze the picture at random. Wii U: sold in Japan only, has the menu, not tested. |
-| Giants | **PS3.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. Omoio turns on two patches of its own against one cause, on the European disc and, from 0.6.1, on the American one too. We haven't tested the American one. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
+| Giants | **PS3.** Played with the portal menu, and as both host and friend, and in duels, on one PC. Rated Playable in RPCS3. Some players get stuck after a level or after changing figures. Omoio turns on patches of its own against the causes we found: two on the European disc, and from 0.6.1 a third, for changing figures, and all three on the American disc too. We haven't tested the American one. [What to do](https://omoio.app/skylanders#giants). | Wii and Wii U: have the menu, not tested. On the Wii U, only player 1 can play for now. |
 | SWAP Force | **Wii U.** Played with the portal menu, and as both host and friend, and in duels, on one PC. | PS3: played with the portal menu too. Wii: has the menu, not tested. |
 | Trap Team | **Wii U.** Played with the portal menu and its villains. Player 2 has to join with a button. [How](https://omoio.app/skylanders#trap-team). | PS3: has the menu, but the game runs poorly in RPCS3, with drops and lag. Wii: has the menu, not tested. |
 | SuperChargers | **Wii U.** Played with the portal menu. Rated Perfect in Cemu. | PS3: has the menu, not tested. Wii: a different game, SuperChargers Racing, which has the menu, not tested. |
@@ -890,9 +890,10 @@ date.
 
 - Playing with a friend, which is in beta
 - A Linux version
-- Giants on PS3, where some players get stuck. Omoio turns on two patches
-  against one cause, on the European disc and, from 0.6.1, on the American one too. We
-  haven't tested the American one, and some players may still get stuck
+- Giants on PS3, where some players get stuck. Omoio turns on patches of its own
+  against the causes we found, and from 0.6.1 one of them is for changing figures and
+  the American disc gets them too. We haven't tested the American one, and some players
+  may still get stuck
 
 **Next**
 

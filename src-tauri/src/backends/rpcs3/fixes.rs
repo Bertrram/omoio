@@ -107,14 +107,22 @@ const UPDATE_ON_THE_DISC: &str = "That update is on the game's disc, and RPCS3 i
 /// RPCS3 gave a player's American disc this name too, and its code at the
 /// places the patches change is what they were written for (28 December 2026).
 ///
-/// Omoio's own patches for it are for two races in the game's code that a
+/// Two of Omoio's own patches for it are for races in the game's code that a
 /// PS3's strict order of threads hides (read in the program under RPCS3
 /// 0.0.44-20783, 26 December 2026). For the load, the mark was still on in a
 /// stuck game whose load was over, and the game went on once it was taken off
 /// by hand, on both discs. On the American one the load was the 1 ms that lets
 /// go of the objectives screen, as a level ended. The other is read in the
-/// code only. An update of the game would be another program, and RPCS3 leaves
-/// a patch out where the program isn't the one it names.
+/// code only.
+///
+/// The third is for a change of figures (31 December 2026). In all 10 stuck
+/// games looked at, the game's figure reader was at its last step with the last
+/// figure's marks, and putting it back to its first step was enough in 6 of 6.
+/// With no wait between the figures it came to that in 10 of 34 changes on the
+/// European disc, and in none of 82 with the patch.
+///
+/// An update of the game would be another program, and RPCS3 leaves a patch
+/// out where the program isn't the one it names.
 const GIANTS: &str = "PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639";
 
 pub const FIXES: &[Fix] = &[
@@ -137,6 +145,15 @@ pub const FIXES: &[Fix] = &[
         reason: "Omoio made this patch and turns it on for this game. It is meant to stop the picture standing still \
                  for good. The notice of a new job can get lost in the game, which then waits for a job that never \
                  starts.",
+    },
+    Fix {
+        id: "giants-read-new-figure",
+        serials: &["BLES01689", "BLUS30968"],
+        change: Change::Patch { hash: GIANTS, name: "Read every new figure from the start", waits: "" },
+        scaled_up: false,
+        reason: "Omoio made this patch and turns it on for this game. It stops one way the game can get stuck when \
+                 you change figures. If a figure leaves the portal while the game is still reading it, the game can \
+                 take the next one for read, and then never load it.",
     },
     Fix {
         id: "swap-force-mesh-trimming",
@@ -379,13 +396,13 @@ mod tests {
     }
 
     #[test]
-    fn giants_gets_omoios_two_patches_without_the_list_on_the_european_and_the_american_disc() {
+    fn giants_gets_omoios_own_patches_without_the_list_on_the_european_and_the_american_disc() {
         for disc in ["BLES01689", "BLUS30968"] {
-            let two = due(disc, &[], 100);
-            assert_eq!(ids(&two), ["giants-load-mark-eu", "giants-wake-spus-eu"], "{disc}");
-            assert!(two.iter().all(|fix| !needs_the_list(disc, fix)), "{disc}");
-            let one = due(disc, &["giants-load-mark-eu".to_string()], 100);
-            assert_eq!(ids(&one), ["giants-wake-spus-eu"], "each stays off by itself");
+            let all = due(disc, &[], 100);
+            assert_eq!(ids(&all), ["giants-load-mark-eu", "giants-wake-spus-eu", "giants-read-new-figure"], "{disc}");
+            assert!(all.iter().all(|fix| !needs_the_list(disc, fix)), "{disc}");
+            let rest = due(disc, &["giants-load-mark-eu".to_string()], 100);
+            assert_eq!(ids(&rest), ["giants-wake-spus-eu", "giants-read-new-figure"], "each stays off by itself");
             assert_eq!(id_of(disc, GIANTS, "Wake the SPUs again while waiting"), Some("giants-wake-spus-eu"));
         }
         assert!(needs_the_list("BLUS31076", for_game("BLUS31076")[0]), "RPCS3's own");

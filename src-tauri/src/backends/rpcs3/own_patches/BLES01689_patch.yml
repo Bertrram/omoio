@@ -44,3 +44,23 @@ PPU-0ba976e132c1f2625dbe2202a4bcabbf5d6d3639:
     Patch Version: 1.1
     Patch:
       - [ be32, 0x001d31dc, 0x408201ec ] # bne 0x1d33c8
+  # A figure that was just put on is at "just arrived" for one frame. Only the
+  # first step of the game's figure reader forgets the last figure and reads the
+  # new one. This sends every arriving figure there. Before, a read that broke
+  # off as the last figure left could pass for the new figure's.
+  "Read every new figure from the start":
+    Games:
+      "Skylanders Giants":
+        BLES01689: [ 01.00 ]
+        BLUS30968: [ 01.00 ]
+    Author: Omoio
+    Patch Version: 1.0
+    Patch:
+      - [ be32, 0x000cd314, 0x80830000 ] # lwz r4,0(r3)
+      - [ be32, 0x000cd318, 0x807f0088 ] # lwz r3,136(r31)
+      - [ be32, 0x000cd31c, 0x2c840003 ] # cmpwi cr1,r4,3
+      - [ be32, 0x000cd320, 0x2c030004 ] # cmpwi cr0,r3,4
+      - [ be32, 0x000cd324, 0x41860020 ] # beq cr1,0xcd344
+      - [ be32, 0x000cd32c, 0x2c830001 ] # cmpwi cr1,r3,1
+      - [ be32, 0x000cd330, 0x4185014c ] # bgt cr1,0xcd47c
+      - [ be32, 0x000cd334, 0x41860010 ] # beq cr1,0xcd344
