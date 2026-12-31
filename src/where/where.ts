@@ -89,3 +89,16 @@ export function whereFound(kind: Kind, game: SkylandersGame, id: number, says: G
   });
   return found.length === 0 && own ? [{ level: null, lines: [own] }] : found;
 }
+
+/// The place in a word or two, for a tile: the shop, the level or the rank.
+export function placeName(kind: Kind, game: SkylandersGame, id: number, says: GameSays = {}): string | null {
+  const [place] = placesOf(kind, game, id);
+  return place?.shop ?? says.level ?? place?.level ?? (place?.rank ? t("Rank {n} ## the Portal Master rank that gives it", { n: place.rank }) : (place?.figure ?? null));
+}
+
+/// The names of the places a player may search by. The player's copy can have
+/// a level by another name than ours, so both are there.
+export function placeWords(kind: Kind, game: SkylandersGame, id: number, says: GameSays = {}): string[] {
+  const places = placesOf(kind, game, id).flatMap(({ level, area, shop, arena, zoneName, figure }) => [level, area, shop, arena, zoneName, figure]);
+  return [...places, says.level, says.where].filter((name): name is string => !!name);
+}

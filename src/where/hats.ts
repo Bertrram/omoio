@@ -344,6 +344,12 @@ const trapteam = listed([
   ...NEVER_GIVEN.flatMap(([first, last]) => Array.from({ length: last - first + 1 }, (_, at): Hats[number] => [first + at, NOT_HERE])),
 ]);
 
+/// Whether the game gives the hat at all. Trap Team knows the hats of the
+/// games before it, but only a figure that wears one brings it along.
+export function isGivenIn(game: SkylandersGame, hat: number): boolean {
+  return !HATS[game].each.get(hat)?.includes(NOT_HERE);
+}
+
 export const HATS: Record<SkylandersGame, Listed> = {
   spyro,
   giants,
