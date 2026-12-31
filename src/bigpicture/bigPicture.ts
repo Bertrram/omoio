@@ -345,10 +345,22 @@ function act(action: Action, from: Source): void {
   }
 }
 
+/// Does what takes the screen away, once the player has said that what they
+/// chose on it can go.
+function leaving(go: () => void): void {
+  if (!top()?.asks?.(go)) go();
+}
+
+function close(screen: Screen): void {
+  if (top() !== screen || stack.length < 2) return;
+  stack.pop();
+  if (showing) render(true);
+}
+
 function back(): void {
   if (stack.length > 1) {
-    stack.pop();
-    render(true);
+    const screen = top();
+    leaving(() => close(screen));
   } else if (top().section !== "home") {
     go("home");
   } else {
@@ -769,8 +781,9 @@ function drawMenu(): void {
   head.append(h("span", "", "Omoio"));
   const goTo = (section: Section) => () => {
     closeMenu();
-    go(section);
+    leaving(() => go(section));
   };
+  const leaves = (run: () => void) => () => leaving(run);
   const update = store.get().playing ? null : readyUpdate();
   panel.append(
     head,
@@ -789,9 +802,9 @@ function drawMenu(): void {
       },
       startInBigPicture ? t("On") : t("Off")
     ),
-    menuItem("menu:exit", t("Exit Big Picture"), () => void setBigPicture(false)),
-    ...(update ? [menuItem("menu:update", t("Restart to update"), () => void updateOmoio(), update.version)] : []),
-    menuItem("menu:quit", t("Quit Omoio"), quitOmoio)
+    menuItem("menu:exit", t("Exit Big Picture"), leaves(() => void setBigPicture(false))),
+    ...(update ? [menuItem("menu:update", t("Restart to update"), leaves(() => void updateOmoio()), update.version)] : []),
+    menuItem("menu:quit", t("Quit Omoio"), leaves(quitOmoio))
   );
   const scrim = h("div", "bp-menu-scrim");
   scrim.onclick = closeMenu;
@@ -996,6 +1009,7 @@ function record(title: string, text: string, device?: string): Promise<string | 
 
 const kit: Kit = {
   open,
+  close,
   redraw(screen) {
     if (showing && top() === screen) render(false);
   },
@@ -1117,7 +1131,7 @@ function drawTop(): void {
     ["library", t("Library")],
     ["settings", t("Settings")],
   ] as const) {
-    const tab = navButton(`bp-section${top().section === section ? " on" : ""}`, `top:${section}`, () => go(section));
+    const tab = navButton(`bp-section${top().section === section ? " on" : ""}`, `top:${section}`, () => leaving(() => go(section)));
     tab.textContent = label;
     sections.append(tab);
   }
