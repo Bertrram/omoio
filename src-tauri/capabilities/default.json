@@ -24,7 +24,11 @@
         { "url": "https://wiki.dolphin-emu.org/*" },
         { "url": "https://github.com/Bertrram/omoio/releases" },
         { "url": "https://omoio.app/" },
-        { "url": "https://ko-fi.com/omoio" }
+        { "url": "https://ko-fi.com/omoio" },
+        { "url": "https://www.darkspyro.net/" },
+        { "url": "https://skylanders.fandom.com/" },
+        { "url": "https://creativecommons.org/licenses/by-sa/3.0/" },
+        { "url": "https://www.gamesradar.com/skylanders-swap-force-hats-location-guide/" }
       ]
     }
   ]

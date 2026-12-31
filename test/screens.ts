@@ -1,4 +1,5 @@
 import { answer, begin, called, send } from "./backend";
+import { wordsOnWhere } from "./where";
 import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
@@ -3435,6 +3436,8 @@ test("A game whose drive comes back is no longer Offline, without a restart", as
     store.setGames([]);
   }
 });
+
+test("Where a hat, trinket or treasure is found is said in whole sentences", wordsOnWhere);
 
 const results: { name: string; failed?: string }[] = [];
 for (const { name, run } of tests) {
