@@ -143,6 +143,9 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
     players?.options[1].pick(draft);
   }
   if (code) Object.assign(draft, { team: code.team, falls: code.falls, minutes: code.minutes, players: code.players, element: code.element, group: code.group });
+  /// What the player chose of these, which comes back when another word has
+  /// left no room for it for a while.
+  const wanted = { group: draft.group, own: draft.own };
   /// The word picked, by what it settles: changing one can take another out
   /// of the sentence, which would move the rest along.
   let picked: Choice["key"] | null = null;
@@ -163,8 +166,10 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
     each.options[(now + by + each.options.length) % each.options.length].pick(draft);
     // A larger team can need more than a group has, or more saved ones than
     // there are.
-    if (!groupsFor(mode, draft, facts).some((each) => each.group === draft.group)) draft.group = null;
-    if ((needsSaved(mode, draft) ?? 0) > savedOf(draft, facts)) draft.own = false;
+    if (each.key === "group") wanted.group = draft.group;
+    if (each.key === "own") wanted.own = draft.own;
+    draft.group = groupsFor(mode, draft, facts).some((one) => one.group === wanted.group) ? wanted.group : null;
+    draft.own = wanted.own && (needsSaved(mode, draft) ?? 0) <= savedOf(draft, facts);
     page.refresh();
   };
 

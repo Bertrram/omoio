@@ -2755,8 +2755,7 @@ test("Who can be drawn is chosen where the game has the groups, and a small one 
   press("Two players, one team");
   check(says().includes("Anyone can be drawn") && says().includes("There are 8 Giants, too few for two teams of six."), says());
   press("six Skylanders");
-  press("Anyone can be drawn");
-  check(says().includes("Only Giants are drawn"), "two teams of three Giants");
+  check(says().includes("Only Giants are drawn"), "the Giants chosen come back with room for them");
 
   setUp("surprise", facts);
   check(says().includes("and only then"), "the timer can be set");
@@ -2766,6 +2765,11 @@ test("Who can be drawn is chosen where the game has the groups, and a small one 
   press("Only Giants");
   check(says().includes("new at level 1") && says().includes("Of those you have 2 saved. Playing with your saved ones needs 6."), says());
   check(!says().includes("and only then"), "the timer brings no swapper");
+  press("Only swappers");
+  check(says().includes("your saved ones"), "the saved ones chosen come back where there are enough");
+  press("your saved ones");
+  press("Anyone can be drawn");
+  press("Only Giants");
 
   let started: any;
   answer("run_start", ({ setup }) => {
