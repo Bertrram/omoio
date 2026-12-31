@@ -485,7 +485,10 @@ async function more() {
   if (run.can_redraw && one && slotsOf(one.id).length === 0) all.push([t("Draw another for {name}, once", { name: one.name }), () => again(one)]);
   if (run.code) {
     const code = run.code;
-    all.push([t("Show the code"), async () => void (await ask(code, t("Anyone with Omoio 0.5.0 or later can play the same draw with it, in this game or a later one."), [t("Close")], t("Close")))]);
+    const says = run.setup.group
+      ? t("Anyone with Omoio 0.6.2 or later can play the same draw with it, in this game or a later one.")
+      : t("Anyone with Omoio 0.5.0 or later can play the same draw with it, in this game or a later one.");
+    all.push([t("Show the code"), async () => void (await ask(code, says, [t("Close")], t("Close")))]);
   }
   const picked = await ask(said(run.title), null, all.map(([words]) => words), t("Choose"));
   if (picked !== null) await all[picked][1]();

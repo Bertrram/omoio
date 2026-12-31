@@ -1,4 +1,4 @@
-import { modesSetup, runStart, type Falls, type FigureElement, type Mode, type ModesSetup, type Picks, type Players, type Setup } from "../api";
+import { modesSetup, runStart, type Falls, type FigureElement, type Group, type Mode, type ModesSetup, type Picks, type Players, type Setup } from "../api";
 import { node } from "../menu/dom";
 import { MOVES } from "../menu/input";
 import { notify, problem } from "../menu/notices";
@@ -6,7 +6,7 @@ import { act } from "../menu/turns";
 import { enterCode } from "./code";
 import { startDraw } from "./draw";
 import { elementName, frame, here, host, take, turnTo, type Page } from "./host";
-import { GAME_NAMES, MODES, RULES } from "./names";
+import { GAME_NAMES, MODES, ONLY, RULES } from "./names";
 import { getAhead, playNow, playsAlone, starters } from "./run";
 import { locale, parts, plural, t } from "../language";
 
@@ -19,6 +19,7 @@ interface Draft {
   minutes: number | null;
   players: Players;
   element: FigureElement | null;
+  group: Group | null;
   picks: Picks;
   own: boolean;
   guests: boolean;
@@ -31,7 +32,7 @@ interface Choice {
   options: { words: string; pick: (draft: Draft) => void }[];
 }
 
-const DEFAULTS: Draft = { team: 6, falls: "out", minutes: null, players: "one", element: null, picks: "you", own: false, guests: true };
+const DEFAULTS: Draft = { team: 6, falls: "out", minutes: null, players: "one", element: null, group: null, picks: "you", own: false, guests: true };
 
 const SEEDS = 2 ** 19;
 
@@ -42,6 +43,14 @@ function needsSaved(mode: Mode, draft: Draft): number | null {
   return mode === "surprise" ? 6 : null;
 }
 
+const groupOf = (draft: Draft, facts: ModesSetup) => facts.groups.find((each) => each.group === draft.group);
+
+/// How many of those who can be drawn are saved.
+const savedOf = (draft: Draft, facts: ModesSetup) => (groupOf(draft, facts) ?? facts).saved;
+
+/// The groups with enough in them for the draft.
+const groupsFor = (mode: Mode, draft: Draft, facts: ModesSetup) => facts.groups.filter((each) => each.all >= (needsSaved(mode, draft) ?? 0));
+
 function choice<K extends keyof Draft>(draft: Draft, key: K, options: [Draft[K], string][]): Choice {
   return {
     key,
@@ -50,10 +59,18 @@ function choice<K extends keyof Draft>(draft: Draft, key: K, options: [Draft[K],
   };
 }
 
-/// The sentence of a mode, in plain words and choices.
+/// The sentence of a mode, in plain words and choices. Who can be drawn comes
+/// last, by the line under it that says what a small group does.
 function sentence(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice)[] {
+  const said = clauses(mode, draft, facts);
+  if (mode === "one_element" || mode === "daily" || facts.groups.length === 0) return said;
+  const groups = groupsFor(mode, draft, facts).map(({ group }): [Group, string] => [group, ONLY[group]]);
+  return [...said, " ", choice(draft, "group", [[null, t("Anyone can be drawn")], ...groups]), "."];
+}
+
+function clauses(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice)[] {
   const pick = (options: [Players, string][]) => choice(draft, "players", [["one", t("One player")], ...options]);
-  const short = (needsSaved(mode, draft) ?? 0) > facts.saved;
+  const short = (needsSaved(mode, draft) ?? 0) > savedOf(draft, facts);
   const fresh: [boolean, string] = [false, t("new at level 1 ## after They are")];
   const own = choice(draft, "own", short ? [fresh] : [fresh, [true, t("your saved ones ## after They are")]]);
   const guests = choice(draft, "guests", [[true, t("Guests are allowed")], [false, t("No guests")]]);
@@ -71,7 +88,8 @@ function sentence(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice
     }
     case "surprise": {
       const players = pick([["team_each", t("Two players, one each")]]);
-      if (!facts.timed || draft.own) {
+      // Nor does the timer bring a swapper (`Setup::tidy` in core/runs.rs).
+      if (!facts.timed || draft.own || draft.group === "swappers") {
         return parts("One Skylander at a time. Someone new comes after a chapter or a fall. {players}. They are {own}. {guests}.", { players, own, guests });
       }
       const minutes = choice(draft, "minutes", [[null, t("and only then")], [3, t("and every 3 minutes")], [5, t("and every 5 minutes")], [10, t("and every 10 minutes")]]);
@@ -90,6 +108,26 @@ function sentence(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice
   }
 }
 
+/// What a group chosen does to the run: how soon everyone in it has been.
+function groupNotes(mode: Mode, draft: Draft, facts: ModesSetup): string[] {
+  const group = groupOf(draft, facts);
+  if (!group) {
+    const giants = facts.groups.find((each) => each.group === "giants");
+    if (mode !== "last_standing" || !giants || giants.all >= needsSaved(mode, draft)!) return [];
+    return [t("There are {n} Giants, too few for two teams of six.", { n: giants.all })];
+  }
+  if (mode === "surprise") {
+    return [t("There are {n} to draw. Once you have met them all, they come again.", { n: draft.own ? group.saved : group.all })];
+  }
+  if (mode !== "unboxing") return [];
+  // Three to start with, and each pack gives one to each player.
+  const n = Math.ceil((group.all - 3) / (draft.players === "one" ? 1 : 2));
+  return [
+    t("There are {all} to draw, so the packs can run out after {n} chapters.", { all: group.all, n }),
+    ...(draft.falls === "out" ? [t("It is over when they have all fallen, so this can be a short run.")] : []),
+  ];
+}
+
 /// The page that sets `mode` up. With `code`, what a friend's code settles
 /// is said and can't be changed.
 export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) {
@@ -104,7 +142,7 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
     const players = sentence(mode, draft, facts).find((each): each is Choice => typeof each !== "string" && each.key === "players");
     players?.options[1].pick(draft);
   }
-  if (code) Object.assign(draft, { team: code.team, falls: code.falls, minutes: code.minutes, players: code.players, element: code.element });
+  if (code) Object.assign(draft, { team: code.team, falls: code.falls, minutes: code.minutes, players: code.players, element: code.element, group: code.group });
   /// The word picked, by what it settles: changing one can take another out
   /// of the sentence, which would move the rest along.
   let picked: Choice["key"] | null = null;
@@ -123,8 +161,10 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
     picked = each.key;
     const now = each.options.findIndex((option) => option.words === each.now);
     each.options[(now + by + each.options.length) % each.options.length].pick(draft);
-    // A larger team can need more saved ones than there are.
-    if ((needsSaved(mode, draft) ?? 0) > facts.saved) draft.own = false;
+    // A larger team can need more than a group has, or more saved ones than
+    // there are.
+    if (!groupsFor(mode, draft, facts).some((each) => each.group === draft.group)) draft.group = null;
+    if ((needsSaved(mode, draft) ?? 0) > savedOf(draft, facts)) draft.own = false;
     page.refresh();
   };
 
@@ -196,9 +236,19 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
         if (facts.daily.tried) notes.append(node("p", "", t("You have played today's. This one is practice.")));
         notes.append(node("p", "", t("The next three come at {time}.", { time })));
       } else {
+        notes.append(...groupNotes(mode, draft, facts).map((each) => node("p", "", each)));
         const needs = needsSaved(mode, draft);
-        if (needs !== null && needs > facts.saved) {
-          notes.append(node("p", "", plural(facts.saved, "You have 1 saved. Playing with your saved ones needs {needed}.", "You have {n} saved. Playing with your saved ones needs {needed}.", { needed: needs })));
+        const saved = savedOf(draft, facts);
+        if (needs !== null && needs > saved) {
+          notes.append(
+            node(
+              "p",
+              "",
+              draft.group
+                ? t("Of those you have {n} saved. Playing with your saved ones needs {needed}.", { n: saved, needed: needs })
+                : plural(saved, "You have 1 saved. Playing with your saved ones needs {needed}.", "You have {n} saved. Playing with your saved ones needs {needed}.", { needed: needs }),
+            ),
+          );
         }
         if (code) notes.append(node("p", "", t("From a code, with the Skylanders of {game}.", { game: GAME_NAMES[code.game] })));
         else if (facts.never_senseis) notes.append(node("p", "", t("Senseis made in an emulator don't work in the PS3 version.")));

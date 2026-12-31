@@ -1,4 +1,4 @@
-import type { DailyRule, Mode, RunEnd, SkylandersGame } from "../api";
+import type { DailyRule, Group, Mode, RunEnd, SkylandersGame } from "../api";
 import type { IconName } from "../components/icons";
 import { locale, t } from "../language";
 
@@ -46,6 +46,15 @@ export const RULES: Record<DailyRule, string> = {
   take_turns: t("Take turns. Whoever finished a chapter sits out the next."),
   second_chance: t("Second chance. The first fall doesn't count."),
   half_hour: t("Half an hour. Most chapters in 30 minutes."),
+};
+
+/// Who can be drawn, as a clause of its own in the sentence that sets a mode up.
+export const ONLY: Record<Group, string> = {
+  giants: t("Only Giants are drawn"),
+  swappers: t("Only swappers are drawn"),
+  trap_masters: t("Only Trap Masters are drawn"),
+  superchargers: t("Only SuperChargers are drawn"),
+  senseis: t("Only Senseis are drawn"),
 };
 
 export const ENDS: Record<RunEnd, string> = {
