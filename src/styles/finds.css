@@ -30,6 +30,12 @@
   line-height: 1.7;
   text-wrap: pretty;
 }
+.setting-hint > .where-credit {
+  margin: 0;
+  padding: 0;
+  border: none;
+  color: inherit;
+}
 .where-licence {
   white-space: nowrap;
 }

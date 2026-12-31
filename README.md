@@ -949,6 +949,14 @@ it is under Cemu's licence, the MPL 2.0, with its source on
 in Settings shows each emulator's own icon, unchanged, under its project's
 licence; [the notice beside them](src/icons/emulators/NOTICE.md) lists which.
 
+Where hats, trinkets and Legendary Treasures are found is based on
+[darkSpyro](https://www.darkspyro.net/) and the
+[Skylanders Wiki on Fandom](https://skylanders.fandom.com/), by its contributors
+([CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)), shortened and
+reworded. Some spots in SWAP Force are from
+[GamesRadar](https://www.gamesradar.com/skylanders-swap-force-hats-location-guide/).
+[The notice](src/where/NOTICE.md) says what is from where.
+
 ## Licence
 
 [MIT](LICENSE). RPCS3, Cemu, Dolphin, Azahar, the ViGEmBus driver, the community packs and the emulators'
