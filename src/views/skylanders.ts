@@ -815,6 +815,18 @@ function drawKept(): void {
   );
 }
 
+/// The figures are as they were, but a game may have started or ended since,
+/// so whether the one in the drawer can be changed is asked again. Its button
+/// stays until the answer is there.
+function askAgain(): void {
+  asking = "";
+  const still = entries.find(({ key }) => key === open);
+  const of = still && shownFile(still)?.file;
+  if (still && of && change?.file === of) return void askChange(of, still);
+  change = null;
+  if (still) fillDrawer(still);
+}
+
 let asked = 0;
 /// What the figures and the hats on the page were drawn from.
 let figuresFrom = "";
@@ -831,7 +843,7 @@ async function arrived(): Promise<void> {
   const [found, used, villains] = await Promise.all([skylandersCollection().catch(() => null), reading, listVillains().catch((): Villain[] => [])]);
   if (ask !== asked) return;
   const from = JSON.stringify([found, used, villains, new Date().toDateString()]);
-  if (from === figuresFrom) return;
+  if (from === figuresFrom) return askAgain();
   figuresFrom = from;
   unread = found === null;
   collection = found ?? { games: [], used: [], figures: [], pictures: {} };
