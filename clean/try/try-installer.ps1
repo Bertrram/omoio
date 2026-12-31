@@ -162,7 +162,7 @@ function Step-Through($title, $name, $tick) {
   foreach ($turn in 1..180) {
     Start-Sleep 1
     # The installer runs the old uninstaller in front of itself.
-    $window = @('Omoio Uninstall', $title) | ForEach-Object { Get-Window $_ } | Select-Object -First 1
+    $window = @('Installer Language', 'Omoio Uninstall', $title) | ForEach-Object { Get-Window $_ } | Select-Object -First 1
     if (-not $window) {
       if ($last -and ++$missed -ge 3) { "$title is done"; return }
       continue
@@ -186,7 +186,7 @@ function Step-Through($title, $name, $tick) {
       "--- $title, page $page"; $words
     }
     # The Close in the title bar has no window of its own, and would cancel.
-    $go = $all | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Current.IsEnabled -and $_.Current.Name -match '^(Next >|Install|Uninstall|Finish|Close)$' -and $_.Current.NativeWindowHandle -ne 0 } | Select-Object -First 1
+    $go = $all | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Current.IsEnabled -and $_.Current.Name -match '^(Next >|Install|Uninstall|Finish|Close|OK)$' -and $_.Current.NativeWindowHandle -ne 0 } | Select-Object -First 1
     # With the mouse, as a player does. Finish takes neither UI Automation's
     # Invoke nor a posted click while the installer isn't in front.
     if ($go) {
