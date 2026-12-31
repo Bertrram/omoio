@@ -34,6 +34,7 @@ import {
   showsSkylanders,
 } from "../api";
 import { menuButtonName, pickMenuButton } from "../components/menuButton";
+import { rename } from "../coop/session";
 import { updateControls } from "../components/omoioUpdate";
 import { openReleases, openWhatsNew } from "../components/whatsNew";
 import { button, confirming, factRow, row, savesTo, section, select, toggle, value, type SettingRow } from "../components/settingRow";
@@ -151,6 +152,16 @@ async function generalPage(): Promise<HTMLElement[]> {
     nameField.value = await setUsername(nameField.value);
   }, t("Couldn't save that name."));
 
+  const forFriends = row(t("Name friends see"), t("What a friend sees you called when you play together online."));
+  const friendsField = document.createElement("input");
+  friendsField.className = "text-in";
+  friendsField.maxLength = 24;
+  friendsField.spellcheck = false;
+  friendsField.value = settings.friends_see ?? "";
+  savesTo(forFriends, friendsField, async () => {
+    friendsField.value = await rename(friendsField.value);
+  }, t("Couldn't keep that name. Try another."));
+
   const region = row(t("Region"), t("For PS3 games. Also their language, unless you pick one below."));
   const regionField = select(
     regions.map((choice) => ({ value: choice.id, label: `${said(choice.name)} · ${said(choice.language)}` })),
@@ -186,7 +197,7 @@ async function generalPage(): Promise<HTMLElement[]> {
 
   return [
     section(t("Playing"), fullscreen.row, bigPicture.row, copies.row, frames.row, games.row),
-    section(t("Name, region and language"), name.row, region.row, ours.row, language.row),
+    section(t("Name, region and language"), name.row, forFriends.row, region.row, ours.row, language.row),
   ];
 }
 
