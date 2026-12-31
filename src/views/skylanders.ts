@@ -890,20 +890,18 @@ function drawKept(): void {
   const hat = section === "hats";
   const find = isFind(section) ? FIND_WORDS[section] : null;
   if (isFind(section) && !canFilter(section)) return keptSpot.replaceChildren();
-  const made = (
-    segmented<Kept>(
-      t("Show"),
-      [
-        ["all", t("All")],
-        ["saved", find ? find.have : hat ? t("Have ## the hats you have") : villains ? t("Caught") : t("Saved ## the figures you have")],
-        ["not", find ? find.havent : hat ? t("Missing ## the hats you don't have") : villains ? t("Not caught") : t("Not saved")],
-      ],
-      kept,
-      (next) => {
-        kept = next;
-        drawStage(true);
-      }
-    )
+  const made = segmented<Kept>(
+    t("Show"),
+    [
+      ["all", t("All")],
+      ["saved", find ? find.have : hat ? t("Have ## the hats you have") : villains ? t("Caught") : t("Saved ## the figures you have")],
+      ["not", find ? find.havent : hat ? t("Missing ## the hats you don't have") : villains ? t("Not caught") : t("Not saved")],
+    ],
+    kept,
+    (next) => {
+      kept = next;
+      drawStage(true);
+    }
   );
   keepFocus(keptSpot, () => keptSpot.replaceChildren(made));
 }
@@ -945,7 +943,7 @@ async function readHats(ask: number): Promise<void> {
   drawRail();
   if (things) drawStage(false);
   else drawFar();
-  if (open !== null) {
+  if (isThing(open)) {
     const still = opened();
     if (still) fillDrawer(still);
     else show(null);

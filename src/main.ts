@@ -2,6 +2,8 @@ import "./styles/tokens.css";
 import "./styles/elements.css";
 import "./styles/app.css";
 import "./styles/collection.css";
+import "./styles/finds.css";
+import "./styles/howFar.css";
 
 import {
   askedGame,
