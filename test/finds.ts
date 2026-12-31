@@ -30,6 +30,7 @@ const SAVES: CollectedHats[] = [
 interface Given {
   finds?: Partial<SkylanderFinds>;
   saves?: CollectedHats[];
+  mine?: SkylandersGame[];
   hats?: SkylanderHats["hats"];
 }
 
@@ -58,11 +59,12 @@ function choose(game: SkylandersGame | ""): void {
   select.dispatchEvent(new Event("change"));
 }
 
-async function open({ finds = {}, saves = SAVES, hats = [] }: Given): Promise<void> {
+async function open({ finds = {}, saves = SAVES, hats = [], mine = ["trapteam", "swapforce"] }: Given): Promise<void> {
   begin();
   const bash = { name: "Bash", file: "Bash", id: 4, variant: 0, element: "earth", kind: "character", class: null, half: null, picture: null, symbol: null, seconds: 60, level: 3, experience: 1, gold: 1, path: null, upgrades: null, nickname: null, hat: null, hat_id: null, trinket_id: 5, hat_does: null, hat_picture: null, hero_points: null, last_used: null } as unknown as UsedSkylander;
   const figure = { id: 4, variant: 0, name: "Bash", kind: "character", element: "earth", class: null, half: null, games: ["trapteam"], nintendo_only: false, picture: null, saved: [{ name: "Bash", at: 1 }] } as unknown as CollectedFigure;
-  answer("skylanders_collection", () => ({ games: ["trapteam", "swapforce"], used: [], figures: [figure], pictures: {} }));
+  const elsewhere = { ...figure, id: 5, name: "Saved elsewhere", games: ["superchargers"], saved: [{ name: "Other", at: 1 }] };
+  answer("skylanders_collection", () => ({ games: mine, used: [], figures: [figure, elsewhere], pictures: {} }));
   answer("used_skylanders", () => [bash]);
   answer("villains", () => []);
   answer("skylander_hats", (): SkylanderHats => ({ hats, names: {}, read_from: [], locked: null }));
@@ -78,7 +80,7 @@ async function open({ finds = {}, saves = SAVES, hats = [] }: Given): Promise<vo
   await settle();
   line("Every element")!.click();
   search("");
-  choose("");
+  if (mine.length > 1) choose("");
   pressed("All");
 }
 
@@ -199,6 +201,34 @@ export const FINDS: [string, () => Promise<void>][] = [
     },
   ],
   [
+    "With one game, the hats it never gives stand apart and the way back from a count is open",
+    async () => {
+      const [trapTeam] = SAVES;
+      const hats = [hat(170, "Made-up Hat", ["trapteam"]), hat(11, "Another Hat", ["trapteam"])];
+      await open({ mine: ["trapteam"], hats, saves: [{ ...trapTeam, ...told([], [170, 11]) }] });
+      say(line("Hats")!.textContent!.endsWith("0/1") && within(".far").textContent!.includes("Hats0 of 1"), `${line("Hats")!.textContent} and ${within(".far").textContent}`);
+      every(".far-count")[0].click();
+      say(names() === "Made-up Hat,Another Hat" && within(".finds-h").textContent === "Not found in Trap Team", stage());
+      pressed("All");
+      line("Every element")!.click();
+      say(names() === "Bash,Saved elsewhere", `the game wasn't chosen for good: ${names()}`);
+    },
+  ],
+  [
+    "What only another version of Spyro's Adventure has doesn't count, and what no game here gives neither",
+    async () => {
+      const spyro: CollectedHats = { game: "spyro", ...told([12], [1, 9]), trinkets: null, treasures: null };
+      const hats = [hat(1, "Given Hat", ["spyro"]), hat(9, "PS3 Hat", ["spyro"]), hat(12, "Had Hat", ["spyro"])];
+      await open({ mine: ["spyro"], hats, saves: [spyro] });
+      line("Hats")!.click();
+      say(within(".stage-h").textContent!.includes("1 of 2 collected") && within(".finds-h").textContent === "In one version only" && names().endsWith(",PS3 Hat"), stage());
+      // Trap Team knows both and gives neither: one is Spyro's Adventure's.
+      await open({ mine: ["spyro", "trapteam"], hats: [hat(1, "Given Hat", ["trapteam"]), hat(100, "Volcano", ["trapteam"])], saves: [spyro, { ...SAVES[0], ...told([], [1, 100]) }] });
+      line("Hats")!.click();
+      say(within(".finds-h").textContent === "Not found in your games" && names().endsWith(",Volcano"), stage());
+    },
+  ],
+  [
     "A save that couldn't be read leaves the count out",
     async () => {
       const [trapTeam] = SAVES;
@@ -277,6 +307,12 @@ export const FINDS: [string, () => Promise<void>][] = [
       say(order.every((each, i) => each > (order[i - 1] ?? -1)), screen());
       await press("hat-170");
       say(screen().includes("Where to find itMonster Marsh") && screen().includes("Trap Team"), screen());
+      // SWAP Force has 97 and doesn't tell, so none is not known.
+      const [trapTeam, swapForce] = SAVES;
+      const tv = await onTv({ hats: [hat(170, "Made-up Hat", ["trapteam"]), hat(97, "Woods Hat", ["swapforce"])], saves: [{ ...trapTeam, ...told([], [170]) }, swapForce] });
+      await tv.press("things:hat");
+      tv.tab(1);
+      say(tv.screen().includes("Omoio can't tell which hats you've collected"), tv.screen());
     },
   ],
   [

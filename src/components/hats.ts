@@ -2,7 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import type { CollectedHats, HatBonuses, SkylanderHats, SkylandersGame, UsedSkylander } from "../api";
 import { image, node } from "../menu/dom";
 import { bonusText, HAT_STATS, SKYLANDER_GAMES, skylanderPicture, type HatStat } from "../skylanders";
-import { isGivenIn } from "../where/hats";
+import { inOneVersion, isGivenIn } from "../where/hats";
 import { whereFound } from "../where/where";
 import { icon } from "./icons";
 import { whereParts } from "./whereParts";
@@ -45,6 +45,9 @@ const LAST: Partial<Record<SkylandersGame, number>> = { spyro: 45, giants: 96, s
 /// Whether a hat of that number can be in the game.
 export const isHatOf = (game: SkylandersGame, hat: number) => hat <= (LAST[game] ?? Infinity);
 
+/// Whether the game gives that hat. Imaginators gives none.
+const givesHat = (game: SkylandersGame, hat: number) => game !== "imaginators" && isHatOf(game, hat) && isGivenIn(game, hat);
+
 export interface HatsFound {
   hats: SkylanderHats;
   collected: CollectedHats[];
@@ -85,12 +88,16 @@ export function hatRows(found: HatsFound, used: UsedSkylander[], game: Skylander
       return (says && whole) || !isHatOf(of, id) ? [] : [{ game: of, has: null }];
     });
     const adds = read.get(id)?.read ?? [];
+    // The save of a game that never gives it says nothing while one that does
+    // give it can't tell.
+    const untold = told.some(({ game: of, has }) => has === null && givesHat(of, id));
+    const lacks = told.some(({ game: of, has }) => has === false && (!untold || givesHat(of, id)));
     return [
       {
         id,
         name,
         picture: read.get(id)?.picture ?? null,
-        have: worn.length > 0 || told.some(({ has }) => has) ? "yes" : told.some(({ has }) => has === false) ? "no" : "unknown",
+        have: worn.length > 0 || told.some(({ has }) => has) ? "yes" : lacks ? "no" : "unknown",
         saves: told,
         adds: [...adds.filter((each) => each.game === only), ...adds.filter((each) => each.game !== only)],
         worn,
@@ -114,12 +121,26 @@ export function hatsCount(rows: HatRow[]): string {
   return [plural(rows.length, "1 hat", "{n} hats"), worn > 0 && t("{n} worn", { n: worn })].filter(Boolean).join(" · ");
 }
 
-/// The hats of `game` that count towards having them all, and those it knows
-/// and never gives, which no one could finish.
-export function hatsIn(found: HatsFound, used: UsedSkylander[], game: SkylandersGame | ""): { rows: HatRow[]; never: HatRow[] } {
+/// The hats of `game`, or of all of `mine`, that count towards having them
+/// all, and those that are known there and never given, which no one could
+/// finish.
+export function hatsIn(found: HatsFound, used: UsedSkylander[], mine: SkylandersGame[], game: SkylandersGame | ""): { rows: HatRow[]; never: HatRow[] } {
   const all = hatRows(found, used, game);
-  if (!game || !knowsHatsOf(found, game)) return { rows: all, never: [] };
-  return { rows: all.filter(({ id }) => isGivenIn(game, id)), never: all.filter(({ id }) => !isGivenIn(game, id)) };
+  // With Imaginators alone they are all worn from an earlier game.
+  const giving = (game ? [game] : mine).filter((each) => each !== "imaginators");
+  if (giving.length === 0 || (game && !knowsHatsOf(found, game))) return { rows: all, never: [] };
+  const given = ({ id }: HatRow) => giving.some((each) => givesHat(each, id));
+  return { rows: all.filter(given), never: all.filter((row) => !given(row)) };
+}
+
+/// The title over those never given, and what to know about them.
+export function neverWords(mine: SkylandersGame[], game: SkylandersGame | ""): [string, string] {
+  const only = game || (mine.length === 1 ? mine[0] : null);
+  if (only && inOneVersion(only)) return [t("In one version only"), t("Each of these was in only one console's version of the game. They don't count towards having every hat.")];
+  return [
+    only ? t("Not found in {game}", { game: SKYLANDER_GAMES[only] }) : t("Not found in your games"),
+    t("You get one of these with a figure that already wears it. They don't count towards having every hat."),
+  ];
 }
 
 /// The ones of `mine` to say where a hat is found in: the chosen one, then

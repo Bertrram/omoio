@@ -38,7 +38,7 @@ import {
   type FindRow,
   type FindSort,
 } from "../components/finds";
-import { gamesWith, HAT_ICON, HAT_SORTS, hatDetails, hatRows, hatsCount, hatsHad, hatsIn, hatsNote, hatThing, isHatOf, NO_HATS, sortHats, thingTile, type HatRow, type HatsFound, type HatSort } from "../components/hats";
+import { gamesWith, HAT_ICON, HAT_SORTS, hatDetails, hatRows, hatsCount, hatsHad, hatsIn, hatsNote, hatThing, isHatOf, neverWords, NO_HATS, sortHats, thingTile, type HatRow, type HatsFound, type HatSort } from "../components/hats";
 import { howFar, type Far } from "../components/howFar";
 import { onceRead } from "../components/figureRead";
 import { hatsRead, noHatPictures, readHatsByItself } from "../components/hatsRead";
@@ -178,7 +178,7 @@ function readEntries(found: SkylandersCollection, used: UsedSkylander[], villain
 /// Whether the chosen game takes it, or any of the player's games when none
 /// is chosen. What is saved shows whichever games are in the library.
 function inGame(entry: Entry): boolean {
-  const mine = collection?.games ?? [];
+  const mine = mineNow();
   if (entry.villain) return game ? game === "trapteam" : mine.includes("trapteam") || entry.saved;
   const { games, saved } = entry.figure!;
   return game ? games.includes(game) : saved.length > 0 || games.some((each) => mine.includes(each));
@@ -436,7 +436,7 @@ type Shown = Entry | HatRow | FindRow;
 function fillDrawer(shown: Shown): void {
   const at = drawer.scrollTop;
   const wearer = (figure: UsedSkylander) => show(ownerOf(figure), figure.name);
-  const [top, body] = "key" in shown ? details(shown) : "find" in shown ? findDetails(shown, facts, wearer) : hatDetails(shown, gamesWith(shown, collection?.games ?? [], game), facts, wearer);
+  const [top, body] = "key" in shown ? details(shown) : "find" in shown ? findDetails(shown, facts, wearer) : hatDetails(shown, gamesWith(shown, mineNow(), game), facts, wearer);
   const close = node("button", "d-close");
   close.innerHTML = icon("x");
   close.setAttribute("aria-label", t("Close"));
@@ -506,6 +506,7 @@ function show(shown: Shown | null, of: string | null = null): void {
 }
 
 const usedNow = () => entries.flatMap((entry) => entry.used);
+const mineNow = () => collection?.games ?? [];
 
 function rowsOf(of: SkylandersGame | ""): HatRow[] {
   return hatRows(hats, usedNow(), of);
@@ -522,7 +523,7 @@ const isIn = (says: string[], words: string) => says.some((text) => plain(text).
 
 /// The game a hat is found in at a place of that name.
 function placedIn({ id, where }: HatRow, words: string): SkylandersGame | undefined {
-  const games = game ? [game] : (collection?.games ?? []);
+  const games = game ? [game] : mineNow();
   return games.find((each) => isHatOf(each, id) && isIn(placeWords("hat", each, id, { where: where[each] }), words));
 }
 
@@ -579,7 +580,7 @@ function gridOf(tiles: HTMLElement[], pictured: boolean): HTMLElement {
 
 function drawHats(top: boolean): void {
   const at = stage.scrollTop;
-  const { rows: all, never } = hatsIn(hats, usedNow(), game);
+  const { rows: all, never } = hatsIn(hats, usedNow(), mineNow(), game);
   const words = plain(query);
   const pictured = [...all, ...never].some(({ picture }) => picture);
   const [shown, apart] = [hatTiles(all, words, pictured), hatTiles(never, words, pictured)];
@@ -604,12 +605,8 @@ function drawHats(top: boolean): void {
   if (note && all.length > 0) parts.push(node("p", "hats-note", note));
   if (shown.length > 0) parts.push(gridOf(shown, pictured));
   if (apart.length > 0) {
-    const name = GAMES[game as SkylandersGame];
-    parts.push(
-      node("h2", "finds-h", t("Not found in {game}", { game: name })),
-      node("p", "hats-note", t("You get one of these with a figure that already wears it. They don't count towards having every hat.")),
-      gridOf(apart, pictured)
-    );
+    const [title, note] = neverWords(mineNow(), game);
+    parts.push(node("h2", "finds-h", title), node("p", "hats-note", note), gridOf(apart, pictured));
   }
   if (shown.length + apart.length > 0) parts.push(whereCredit());
   else if (words) parts.push(emptyState(t("No hats match \"{query}\"", { query }), t("Try a hat's name, a Skylander's, a level or a shop.")));
@@ -699,7 +696,7 @@ function countsOf(of: SkylandersGame): Far[] {
   const add = (at: Section, name: string, had: number | null, all: number) => {
     if (had !== null && all > 0) counts.push({ name, had, all, open: to(at, had, all) });
   };
-  const { rows } = hatsIn(hats, usedNow(), of);
+  const { rows } = hatsIn(hats, usedNow(), mineNow(), of);
   // With a save unread there may be more of them.
   if (hats.collected.some((each) => each.game === of && each.collected && each.whole)) add("hats", t("Hats"), hatsHad(rows), rows.length);
   for (const kind of FIND_KINDS) for (const { had, rows } of groupsOf(kind, of)) add(kind, FIND_WORDS[kind].name, had, rows.length);
@@ -720,7 +717,7 @@ function drawFar(): void {
 
 function drawRail(): void {
   const here = entries.filter(inGame);
-  const { rows: listed, never } = hatsIn(hats, usedNow(), game);
+  const { rows: listed, never } = hatsIn(hats, usedNow(), mineNow(), game);
   const had = hatsHad(listed);
   const anyHats = listed.length + never.length > 0 || hats.hats.read_from.length > 0 || hats.hats.locked !== null;
   // A villain in two traps is one villain caught.
@@ -841,7 +838,8 @@ function drawStage(top: boolean): void {
 /// The games to choose between, once it is known which are in the library.
 function drawGames(): void {
   const mine = collection!.games;
-  if (game && !mine.includes(game)) game = "";
+  // With one game there is nothing to choose, and no way back from it.
+  if (mine.length < 2 || (game && !mine.includes(game))) game = "";
   gameSpot.replaceChildren();
   if (mine.length < 2) return;
   gameSpot.append(

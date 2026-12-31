@@ -31,6 +31,7 @@ import {
   hatState,
   hatThing,
   inWords,
+  neverWords,
   NO_HATS,
   sortHats,
   type HatRow,
@@ -98,18 +99,15 @@ const NAMES: Record<Kind, string> = { hat: t("Hats"), trinket: FIND_WORDS.trinke
 const MARKS: Record<Kind, string> = { hat: HAT_ICON, ...FIND_ICONS };
 
 function hatsOf(from: Things, game: SkylandersGame | "", around: Around): List {
-  const { rows, never } = hatsIn(from.hats, from.used, game);
+  const { rows, never } = hatsIn(from.hats, from.used, from.games, game);
   const every = new Map(hatRows(from.hats, from.used, "").map((each) => [each.id, each]));
   // Its page tells of every game, whichever is chosen.
   const tiles = (some: HatRow[]) =>
     sortHats(some, "have").map((each): Tile => ({ thing: hatThing(each, "have", null), state: hatState(each), page: () => hatPage(every.get(each.id) ?? each, from, game, around) }));
   const parts: Part[] = [{ tiles: tiles(rows) }];
   if (never.length > 0) {
-    parts.push({
-      title: t("Not found in {game}", { game: SKYLANDER_GAMES[game as SkylandersGame] }),
-      note: t("You get one of these with a figure that already wears it. They don't count towards having every hat."),
-      tiles: tiles(never),
-    });
+    const [title, note] = neverWords(from.games, game);
+    parts.push({ title, note, tiles: tiles(never) });
   }
   return { count: hatsCount(rows), note: rows.length > 0 ? hatsNote(from.hats, game) : "", parts, games: from.games };
 }
@@ -197,6 +195,7 @@ function thingsScreen(kind: Kind, from: Things, around: Around): Screen {
   const nothing = (unknown: boolean): [string, string] => {
     if (kept === "no" && unknown) return [say?.cantTell ?? t("Omoio can't tell which hats you're missing"), say ? t("Omoio reads it from your saves in Trap Team.") : t("Omoio reads it from your saves in Trap Team, and in Spyro's Adventure on Wii.")];
     if (kept === "no") return [say?.noneMissing ?? t("No hat is missing"), t("There is nothing here you don't have.")];
+    if (!say && unknown) return [t("Omoio can't tell which hats you've collected"), t("Omoio reads it from your saves in Trap Team, and in Spyro's Adventure on Wii.")];
     return [say?.noneYet ?? t("No hats collected yet"), t("Get one in the game. It shows here once the game has saved.")];
   };
 

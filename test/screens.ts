@@ -2977,7 +2977,7 @@ const NO_FINDS = { trinkets: null, treasures: null };
 const inTrapTeam = (has: number[], lacks: number[], whole = true): CollectedHats => ({ game: "trapteam", collected: { has, lacks }, whole, ...NO_FINDS });
 
 test("Every hat has its picture, and those collected stand apart from those missing", async () => {
-  const page = await atHats([rocky(), wearing("Eruptor", 10, {})], { hats: threeHats() }, [inTrapTeam([15], [1]), { game: "giants", collected: null, whole: true, ...NO_FINDS }]);
+  const page = await atHats([rocky(), wearing("Eruptor", 10, {})], { hats: threeHats() }, [inTrapTeam([15], [1]), { game: "imaginators", collected: null, whole: true, ...NO_FINDS }]);
   check(hatNames(page) === "Beret,Viking Helmet,Combat Hat", `collected first: ${hatNames(page)}`);
   const [beret, viking, combat] = hatTiles(page);
   const picture = (tile: HTMLElement) => tile.querySelector<HTMLImageElement>(".hat-art > img");
@@ -2988,7 +2988,7 @@ test("Every hat has its picture, and those collected stand apart from those miss
   check(viking.getAttribute("aria-label")!.includes("Collected. +2 armor. Worn by Rocky") && viking.querySelectorAll(".hat-on .sky-art").length === 1, viking.getAttribute("aria-label")!);
   check(page.querySelector(".stage-h")!.textContent!.includes("2 of 3 collected"), page.querySelector(".stage-h")!.textContent!);
   check(railItem(page, "Hats").textContent!.endsWith("2/3"), railItem(page, "Hats").textContent!);
-  check(page.querySelector(".hats-note")!.textContent === "Omoio can't see which hats you've collected in Giants, only the ones your Skylanders wear.", page.querySelector(".hats-note")!.textContent!);
+  check(page.querySelector(".hats-note")!.textContent === "Omoio can't see which hats you've collected in Imaginators, only the ones your Skylanders wear.", page.querySelector(".hats-note")!.textContent!);
 
   buttonSaying("Missing", page).click();
   check(hatNames(page) === "Combat Hat", `missing: ${hatNames(page)}`);
@@ -3088,12 +3088,15 @@ test("A hat isn't called missing, nor none missing, on the word of saves that we
   check(part.querySelector(".stage")!.textContent!.includes("Omoio can't tell which hats you're missing"), part.querySelector(".stage")!.textContent!);
   buttonSaying("All", part).click();
 
-  // SWAP Force's saves can't be read, and Trap Team's lack a hat it has too.
+  // SWAP Force gives one hat and its saves can't be read. That Trap Team's
+  // lack it says nothing, as it never gives it. The other is Trap Team's own.
   const zombeanie = hatOf(106, "Zombeanie Hat", [{ game: "trapteam", bonuses: NO_BONUS }], "z.png");
-  const page = await atHats([], { hats: [zombeanie, ...threeHats()] }, [inTrapTeam([1], [12, 106]), { game: "swapforce", collected: null, whole: true, ...NO_FINDS }]);
+  const beetle = hatOf(155, "Beetle Hat", [{ game: "trapteam", bonuses: NO_BONUS }], "b.png");
+  const page = await atHats([], { hats: [zombeanie, beetle, ...threeHats()] }, [inTrapTeam([1], [12, 106, 155]), { game: "swapforce", collected: null, whole: true, ...NO_FINDS }]);
+  check([...page.querySelectorAll(".hats .fig.not .fig-name")].map((name) => name.textContent).join() === "Beetle Hat", "only what Trap Team gives is missing");
   hatTiles(page).find((tile) => tile.textContent!.includes("Zombeanie"))!.click();
   const drawer = page.querySelector<HTMLElement>(".fig-drawer")!;
-  check(drawer.textContent!.includes("Not in the saves Omoio can read") && drawer.textContent!.includes("SWAP ForceOmoio can't tell"), drawer.textContent!);
+  check(drawer.textContent!.includes("Omoio can't tell if you have it") && drawer.textContent!.includes("SWAP ForceOmoio can't tell"), drawer.textContent!);
   drawer.querySelector<HTMLButtonElement>(".d-close")!.click();
 
   answer("skylanders_collection", () => ({ games: ["swapforce", "trapteam"], used: [], figures: [], pictures: {} }));
