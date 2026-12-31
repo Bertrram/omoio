@@ -94,33 +94,31 @@ pub(crate) fn pictures(
     data: &Path,
     library: &[library::Game],
 ) -> (BTreeMap<String, PathBuf>, BTreeMap<String, PathBuf>) {
-    let mut folders: Vec<(Option<Game>, PathBuf)> = std::fs::read_dir(data.join("figure-pictures"))
+    let mut folders: Vec<(Option<Game>, PathBuf, Vec<String>)> = std::fs::read_dir(data.join("figure-pictures"))
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| {
             let id = entry.file_name();
             let game = library.iter().find(|game| *game.title_id == *id);
-            (game.and_then(|game| figures::game_from_title(&game.title)), entry.path())
+            (game.and_then(|game| figures::game_from_title(&game.title)), entry.path(), png_names(&entry.path()))
         })
         .collect();
     let (mut of_figures, mut others) = (BTreeMap::new(), BTreeMap::new());
     let figure = |name: &str| name.starts_with(|first: char| first.is_ascii_digit());
-    folders.sort_by_key(|(game, _)| size_of(*game));
-    for (game, folder) in &folders {
-        for name in png_names(folder).into_iter().filter(|name| figure(name)) {
-            if is_icon(*game, &name) && of_figures.contains_key(&name) {
+    folders.sort_by_key(|(game, ..)| size_of(*game));
+    for (game, folder, names) in &folders {
+        for name in names.iter().filter(|name| figure(name)) {
+            if is_icon(*game, name) && of_figures.contains_key(name) {
                 continue;
             }
-            let file = folder.join(format!("{name}.png"));
-            of_figures.insert(name, file);
+            of_figures.insert(name.clone(), folder.join(format!("{name}.png")));
         }
     }
-    folders.sort_by_key(|(game, _)| game.filter(|game| *game != Game::Imaginators));
-    for (_, folder) in &folders {
-        for name in png_names(folder).into_iter().filter(|name| !figure(name)) {
-            let file = folder.join(format!("{name}.png"));
-            others.insert(name, file);
+    folders.sort_by_key(|(game, ..)| game.filter(|game| *game != Game::Imaginators));
+    for (_, folder, names) in &folders {
+        for name in names.iter().filter(|name| !figure(name)) {
+            others.insert(name.clone(), folder.join(format!("{name}.png")));
         }
     }
     (of_figures, others)

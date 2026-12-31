@@ -16,6 +16,7 @@ use crate::core::playlog;
 use crate::core::library::is_plain_id;
 use crate::portal_menu;
 use serde::{Deserialize, Serialize};
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -219,22 +220,39 @@ pub fn renamed(data: &Path, from: &str, to: Option<&str>) {
     }
 }
 
-/// The game a figure was last used in. For one used before Omoio remembered
-/// that, it is the game that ran when its file was last written, while that
-/// session is still kept.
-pub(crate) fn last_game(data: &Path, figure: &Path) -> Option<String> {
-    let file = figure.file_name()?.to_string_lossy().into_owned();
-    if let Some(title_id) = last_games(data).remove(&file) {
-        return Some(title_id);
+/// Which game each figure was last used in, read once for as many figures as
+/// are asked about.
+pub(crate) struct LastUsed<'a> {
+    data: &'a Path,
+    games: BTreeMap<String, String>,
+    /// Only read for a figure `games` hasn't got.
+    sessions: OnceCell<Vec<playlog::Session>>,
+}
+
+impl<'a> LastUsed<'a> {
+    pub(crate) fn load(data: &'a Path) -> Self {
+        Self { data, games: last_games(data), sessions: OnceCell::new() }
     }
-    let written = figure.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
-    let kept = std::fs::read(data.join("logs").join("sessions.json")).ok()?;
-    let sessions: Vec<playlog::Session> = serde_json::from_slice(&kept).ok()?;
-    // A session is stamped as it ends (session.rs, `keep_session_log`).
-    let ran = |session: &playlog::Session| {
-        session.started.parse::<u64>().is_ok_and(|ended| (ended.saturating_sub(session.seconds)..=ended + LATE).contains(&written))
-    };
-    sessions.into_iter().find(ran).map(|session| session.title_id)
+
+    fn sessions(&self) -> &[playlog::Session] {
+        let read = || serde_json::from_slice(&std::fs::read(self.data.join("logs").join("sessions.json")).ok()?).ok();
+        self.sessions.get_or_init(|| read().unwrap_or_default())
+    }
+
+    /// The game a figure was last used in. For one used before Omoio
+    /// remembered that, it is the game that ran when its file was last
+    /// written, while that session is still kept.
+    pub(crate) fn game(&self, figure: &Path) -> Option<&str> {
+        if let Some(title_id) = self.games.get(&*figure.file_name()?.to_string_lossy()) {
+            return Some(title_id);
+        }
+        let written = figure.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+        // A session is stamped as it ends (session.rs, `keep_session_log`).
+        let ran = |session: &&playlog::Session| {
+            session.started.parse::<u64>().is_ok_and(|ended| (ended.saturating_sub(session.seconds)..=ended + LATE).contains(&written))
+        };
+        self.sessions().iter().find(ran).map(|session| session.title_id.as_str())
+    }
 }
 
 /// The games in the library to read what is missing from: those `wanted`
@@ -279,7 +297,8 @@ pub fn of(data: &Path, name: &str, can_read: bool) -> Option<SkylanderUpgrades> 
     let (id, variant) = (figure_data::id(&bytes), figure_data::variant(&bytes));
 
     let library = Library::load(&data.join("library.json"));
-    let last = last_game(data, &figure);
+    let used = LastUsed::load(data);
+    let last = used.game(&figure);
     let pictures = data.join("figure-pictures");
     // The game it was last used in first, then the newest.
     let mut folders: Vec<(bool, Option<Game>, PathBuf)> = std::fs::read_dir(&pictures)
@@ -289,7 +308,7 @@ pub fn of(data: &Path, name: &str, can_read: bool) -> Option<SkylanderUpgrades> 
         .map(|entry| {
             let title_id = entry.file_name();
             let game = library.games().iter().find(|game| *game.title_id == *title_id);
-            (last.as_deref().is_some_and(|last| *last == *title_id), game.and_then(|game| figures::game_from_title(&game.title)), entry.path())
+            (last.is_some_and(|last| *last == *title_id), game.and_then(|game| figures::game_from_title(&game.title)), entry.path())
         })
         .collect();
     folders.sort_by(|a, b| b.cmp(a));
@@ -473,7 +492,7 @@ mod tests {
         };
         let kept = [session("BLES02055", written + 500), session("BLES01689", written + 5), session("WUD1", written - 100)];
         data.write("logs/sessions.json", format!("[{}]", kept.join(",")).as_bytes());
-        assert_eq!(last_game(&data.0, &data.0.join("figures/My Bash.sky")).as_deref(), Some("BLES01689"));
+        assert_eq!(LastUsed::load(&data.0).game(&data.0.join("figures/My Bash.sky")), Some("BLES01689"));
     }
 
     #[test]
