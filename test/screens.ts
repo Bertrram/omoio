@@ -11,6 +11,7 @@ import { padScreen } from "../src/bigpicture/pad";
 import { friendScreen } from "../src/bigpicture/friend";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail, renderGamePage } from "../src/components/detail";
+import { watchForDroppedGames } from "../src/components/dropZone";
 import { firmwareActions } from "../src/components/firmware";
 import { openGameSettings, pictureAndRate } from "../src/components/gameSettingsSheet";
 import { watchForHeldUp } from "../src/components/heldUpSheet";
@@ -373,6 +374,7 @@ function bigPictureKit(): { kit: Kit; said: string[]; show(screen: Screen): HTML
   const draw = (screen: Screen) => host.replaceChildren(screen.draw());
   const kit: Kit = {
     open: () => {},
+    close: () => {},
     redraw: draw,
     ask: () => {},
     pick: async () => null,
@@ -3226,7 +3228,7 @@ const NO_BONUS = { critical: 0, armor: 0, speed: 0, elemental: 0 };
 /// A Skylander with a hat on, saved as `name`.
 function wearing(name: string, id: number, more: Partial<UsedSkylander>): UsedSkylander {
   return {
-    name, id, variant: 0, element: "fire", kind: "character", class: null, half: null, picture: null, symbol: null,
+    name, file: `C:/figures/${name}.sky`, id, variant: 0, element: "fire", kind: "character", class: null, half: null, picture: null, symbol: null,
     seconds: 600, level: 3, experience: 900, gold: 10, path: null, upgrades: null, nickname: null, hat: null, hat_id: null,
     hat_does: null, hat_picture: null, hero_points: null, last_used: null, ...more,
   };
@@ -3244,7 +3246,7 @@ function hatOf(id: number, name: string, read: ReadHat["read"], picture: string 
 async function atHats(used: UsedSkylander[], read: Partial<SkylanderHats>, collected: CollectedHats[] = []): Promise<HTMLElement> {
   const hats: SkylanderHats = { hats: [], names: {}, read_from: [], locked: null, ...read };
   const figure = (id: number) => {
-    const saved = used.filter((each) => each.id === id).map(({ name }) => ({ name, at: 1 }));
+    const saved = used.filter((each) => each.id === id).map(({ name, file }) => ({ name, file, at: 1 }));
     return { id, variant: 0, name: saved[0].name, kind: "character", element: "fire", class: null, half: null, games: ["giants"], nintendo_only: false, picture: null, saved } as unknown as CollectedFigure;
   };
   const figures = [...new Set(used.map(({ id }) => id))].map(figure);
@@ -3713,12 +3715,314 @@ test("The figures are shown before the hats have been looked for", async () => {
   answer("used_skylanders", () => [rocky(), wearing("Hex", 28, {})]);
   answer("skylanders_collection", () => ({
     games: ["giants"], used: [], pictures: {},
-    figures: [{ id: 28, variant: 0, name: "Hex", kind: "character", element: "undead", class: null, half: null, games: ["giants"], nintendo_only: false, picture: null, saved: [{ name: "Hex", at: 1 }] }],
+    figures: [{ id: 28, variant: 0, name: "Hex", kind: "character", element: "undead", class: null, half: null, games: ["giants"], nintendo_only: false, picture: null, saved: [{ name: "Hex", file: "C:/figures/Hex.sky", at: 1 }] }],
   }));
   store.setView("skylanders");
   await until(() => railItem(skylandersPlace, "Undead"), "the figures while the hats wait");
   hatsRead({ hats: [hatOf(1, "Combat Hat", [{ game: "giants", bonuses: NO_BONUS }])], names: {}, read_from: [], locked: null });
   await until(() => railItem(skylandersPlace, "Hats")?.textContent!.includes("1"), "the hats once they come");
+});
+
+/// Four basic upgrades and one on the left path, at level 8.
+const played = (more: Partial<UsedSkylander> = {}) =>
+  wearing("Bash", 4, { level: 8, gold: 4120, path: "left", upgrades: { basic: [true, true, true, true], path: [true, false, false], soul_gem: false, other_path: [], wow_pow: false }, ...more });
+
+/// Omoio's answers about changing `figure`, which takes what is saved to it.
+/// `sent` holds what each save asked for, and `more` is what else is known.
+function changeable(figure: UsedSkylander, more: object = {}): { figure: UsedSkylander; sent: any[] } {
+  const sent: any[] = [];
+  answer("skylander_upgrades", () => null);
+  answer("figure_change", () => ({ sum: "as read", most_level: 20, most_gold: 65000, can_change_path: true, now: { ...figure }, blocked: null, ...more }));
+  answer("change_figure", (args) => {
+    sent.push(args);
+    const { level, gold, path, upgrades } = args.wanted;
+    if (level) figure.level = level;
+    if (gold !== undefined) figure.gold = gold;
+    if (path) figure.path = path;
+    if (upgrades) figure.upgrades = { ...figure.upgrades!, ...upgrades };
+    return "C:/copies/before.sky";
+  });
+  return { figure, sent };
+}
+
+const drawerOf = (page: HTMLElement) => page.querySelector<HTMLElement>(".fig-drawer")!;
+
+/// The Skylanders page with the drawer of the figure `atHats` was given open.
+async function atFigure(used: UsedSkylander[]): Promise<HTMLElement> {
+  const page = await atHats(used, { hats: threeHats() });
+  railItem(page, "Every element")!.click();
+  const tile = page.querySelector<HTMLElement>(`.fig[data-key="${used[0].id}-0"]`)!;
+  // Still open from another test, with what was said of it there.
+  if (tile.getAttribute("aria-pressed") === "true") tile.click();
+  tile.click();
+  await until(() => drawerOf(page).textContent!.includes(used[0].name), "the drawer");
+  return page;
+}
+
+const keyed = <T extends HTMLElement = HTMLButtonElement>(key: string, within: ParentNode = document) => within.querySelector<T>(`[data-key="${key}"]`)!;
+
+/// The page to change it on, opened from the drawer.
+async function atChange(page: HTMLElement): Promise<HTMLElement> {
+  await until(() => page.querySelector(".change-figure"), "the button that changes it");
+  page.querySelector<HTMLButtonElement>(".change-figure")!.click();
+  await until(() => page.querySelector(".changing"), "the page to change it on");
+  return page.querySelector<HTMLElement>(".changing")!;
+}
+
+const pickLevel = (level: string) => {
+  const field = keyed<HTMLSelectElement>("change:level");
+  field.value = level;
+  field.dispatchEvent(new Event("change"));
+};
+
+test("A Skylander's level, gold and upgrades are changed only as they are saved, and can be undone", async () => {
+  const { figure, sent } = changeable(played());
+  const page = await atFigure([figure]);
+  await atChange(page);
+  const line = () => page.querySelector(".up-changes")!.textContent!;
+  check(line() === "Press an upgrade to add it or take it away.", line());
+  pickLevel("20");
+  keyed("upgrade:path:left:2").click();
+  check(line().startsWith("Level 8 to 20, 1 upgrade added.") && line().includes("keeps a copy of Bash"), line());
+  check(keyed("upgrade:path:left:2").textContent!.includes("Added"), "the card says it is added");
+  const gold = keyed<HTMLInputElement>("change:gold");
+  gold.value = "99999999";
+  gold.dispatchEvent(new Event("input"));
+  gold.dispatchEvent(new Event("blur"));
+  check(gold.value === (65000).toLocaleString("en") && line().includes("gold"), `more gold than it can carry: ${gold.value}`);
+  check(sent.length === 0, "it was changed before Save changes");
+  keyed("change:save").click();
+  await until(() => drawerOf(page).textContent!.includes("Bash is changed."), "word of the change");
+  check(sent[0].path === figure.file && sent[0].sum === "as read", "the figure that was looked at");
+  check(JSON.stringify(sent[0].wanted) === JSON.stringify({ level: 20, gold: 65000, upgrades: { basic: [true, true, true, true], path: [true, true, false], soul_gem: false } }), JSON.stringify(sent[0].wanted));
+  check(!page.querySelector(".changing") && drawerOf(page).querySelector(".fig-stats")!.textContent!.includes("20"), "the drawer as it is now");
+
+  let back: any;
+  answer("restore_figure", (args) => void ((back = args), (figure.level = 8)));
+  buttonSaying("Undo", drawerOf(page)).click();
+  await until(() => drawerOf(page).textContent!.includes("Bash is as it was."), "it back as it was");
+  check(back.path === figure.file && back.copy === "C:/copies/before.sky", JSON.stringify(back));
+  check(drawerOf(page).querySelector(".fig-stats")!.textContent!.includes("8"), "the level it had");
+
+  changeable(figure, { blocked: "Close Skylanders Giants first." });
+  store.setView("library");
+  store.setView("skylanders");
+  await until(() => drawerOf(page).textContent!.includes("Close Skylanders Giants first."), "why not now, beside what was done");
+});
+
+test("What a figure can't hold says why, and choosing the other path turns to it", async () => {
+  const { figure } = changeable(played({ upgrades: { basic: [true, true, true, true], path: [false, false, false], soul_gem: false, other_path: [], wow_pow: false } }));
+  const page = await atFigure([figure]);
+  await atChange(page);
+  const line = () => page.querySelector(".up-changes")!.textContent!;
+  keyed("upgrade:path:right:1").click();
+  check(line() === "Choose this path first.", line());
+  keyed("path:right").click();
+  check(line().includes("path chosen") && keyed("path:right").offsetParent === null && keyed("path:left").offsetParent !== null, line());
+  check(document.activeElement === keyed("upgrade:path:right:1"), "the keyboard lost its place");
+  keyed("change:max").click();
+  check(["1", "2", "3"].every((order) => keyed(`upgrade:path:right:${order}`).textContent!.includes("Added")) && line().includes("Level 8 to 20"), line());
+  keyed("change:cancel").click();
+  buttonSaying("Leave", [...document.querySelectorAll(".scrim")].pop()).click();
+});
+
+test("A path that has to stay says so, and nothing is chosen", async () => {
+  const { figure } = changeable(played(), { can_change_path: false });
+  const page = await atFigure([figure]);
+  await atChange(page);
+  check(keyed("path:right").getAttribute("aria-disabled") === "true", "it looks as if it could be pressed");
+  keyed("path:right").click();
+  const said = page.querySelector(".up-changes")!.textContent!;
+  check(said.includes("can't change its path") && keyed("path:right").offsetParent !== null, said);
+  keyed("change:cancel").click();
+});
+
+test("Leaving with something chosen asks first, and leaving with nothing doesn't", async () => {
+  const { figure, sent } = changeable(played());
+  const page = await atFigure([figure]);
+  await atChange(page);
+  pickLevel("12");
+  keyed("change:cancel").click();
+  const asked = () => [...document.querySelectorAll(".scrim")].find((each) => each.textContent!.includes("Leave without saving?"));
+  check(asked() !== undefined, "it asks");
+  check(document.activeElement?.textContent === "Keep changing", "Enter would leave");
+  buttonSaying("Keep changing").click();
+  check(keyed<HTMLSelectElement>("change:level").value === "12", "what was chosen is gone");
+  pickLevel("8");
+  keyed("change:cancel").click();
+  check(!page.querySelector(".changing"), "it asked about nothing");
+  await atChange(page);
+  pickLevel("12");
+  keyed("change:cancel").click();
+  buttonSaying("Leave", [...document.querySelectorAll(".scrim")].pop()).click();
+  check(!page.querySelector(".changing") && sent.length === 0, "it stays, or was changed");
+});
+
+test("A figure played since is shown as it is now, and one left broken can be put back", async () => {
+  const { figure } = changeable(played());
+  const page = await atFigure([figure]);
+  await atChange(page);
+  pickLevel("20");
+  answer("change_figure", () => {
+    figure.level = 9;
+    throw { why: "played", said: "Bash has been played since you opened this page, so nothing was changed. This is how it is now." };
+  });
+  keyed("change:save").click();
+  const line = () => page.querySelector(".up-changes")!;
+  await until(() => line().textContent!.includes("has been played"), "why it wasn't changed");
+  check(keyed<HTMLSelectElement>("change:level").value === "9", "the level it has now");
+
+  pickLevel("20");
+  answer("change_figure", () => {
+    throw { why: "broken", said: "Bash couldn't be written." };
+  });
+  answer("figure_copies", () => [{ path: "C:/copies/newest.sky", taken: 2, before_change: true, level: 9, gold: 1, upgrades: 5 }, { path: "C:/copies/older.sky", taken: 1, before_change: false, level: 7, gold: 1, upgrades: 5 }]);
+  let back = "";
+  answer("restore_figure", ({ copy }) => void (back = copy));
+  keyed("change:save").click();
+  await until(() => keyed("change:back"), "the way back");
+  keyed("change:back").click();
+  await until(() => drawerOf(page).textContent!.includes("Bash is as it was."), "it back");
+  check(back === "C:/copies/newest.sky", back);
+});
+
+test("Why a figure can't be changed now stands with the button, and another kind has none", async () => {
+  const why = "Close Skylanders Giants first.";
+  const { figure } = changeable(played(), { blocked: why });
+  const page = await atFigure([figure]);
+  await until(() => page.querySelector(".change-figure") && drawerOf(page).textContent!.includes(why), "why not");
+  const button = page.querySelector<HTMLButtonElement>(".change-figure")!;
+  check(button.getAttribute("aria-disabled") === "true", "it looks as if it could be pressed");
+  button.click();
+  check(!page.querySelector(".changing"), "it opened all the same");
+
+  store.setView("library");
+  answer("figure_change", () => null);
+  called.length = 0;
+  store.setView("skylanders");
+  await until(() => called.includes("figure_change"), "asked again");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  check(!page.querySelector(".change-figure"), "a figure that can't be changed has the button");
+});
+
+test("An earlier copy says what it holds, and is put back once the player has said so", async () => {
+  const { figure } = changeable(played());
+  answer("figure_copies", () => [{ path: "C:/copies/1.sky", taken: 1, before_change: true, level: 7, gold: 3020, upgrades: 4 }]);
+  let back: any;
+  answer("restore_figure", (args) => void (back = args));
+  const page = await atFigure([figure]);
+  buttonSaying("Earlier copies", drawerOf(page)).click();
+  await until(() => document.querySelector(".scrim .setting"), "the copies");
+  const sheet = document.querySelector<HTMLElement>(".scrim")!;
+  check(sheet.textContent!.includes("Level 7 · 3,020 gold · 4 upgrades · Before you changed it"), sheet.textContent!);
+  buttonSaying("Put it back", sheet).click();
+  check(back === undefined, "put back at the first press");
+  buttonSaying("Replace Bash?", sheet).click();
+  await until(() => sheet.textContent!.includes("Bash is back as it was then."), "word of it");
+  check(back.path === figure.file && back.copy === "C:/copies/1.sky", JSON.stringify(back));
+});
+
+test("One figure file that is added opens in the drawer, and more are told of one by one", async () => {
+  const { figure } = changeable(played());
+  const page = await atFigure([figure]);
+  answer("shows_skylanders", () => true);
+  answer("plugin:dialog|open", () => ["D:/dumps/bash.bin"]);
+  let asked: any;
+  answer("add_figures", (args) => ((asked = args), [{ file: "bash.bin", is: "added", name: "Bash", path: figure.file, toy: "skylanders" }]));
+  drawerOf(page).querySelector<HTMLElement>(".d-close")!.click();
+  buttonSaying("Add figures", page).click();
+  await until(() => drawerOf(page).textContent!.includes("Bash is added. Your own file stays where it was."), "the new figure");
+  check(asked.paths[0] === "D:/dumps/bash.bin" && asked.beside === false && !document.querySelector(".scrim"), JSON.stringify(asked));
+
+  const files = ["a.bin", "b.bin", "c.bin"];
+  answer("plugin:dialog|open", () => files);
+  answer("add_figures", ({ paths, beside }) =>
+    beside
+      ? [{ file: paths[0], is: "added", name: "Bash 2", path: "C:/figures/Bash 2.sky", toy: "skylanders" }]
+      : [
+          { file: "a.bin", is: "added", name: "Hex", path: "C:/figures/Hex.sky", toy: "skylanders" },
+          { file: "b.bin", is: "there", name: "Bash", path: figure.file, other_save: true, level: 8, level_in_file: 14 },
+          { file: "c.bin", is: "left", said: "This file is damaged." },
+        ]
+  );
+  buttonSaying("Add figures", page).click();
+  await until(() => document.querySelector(".scrim .setting"), "what came of each");
+  const sheet = document.querySelector<HTMLElement>(".scrim")!;
+  const says = () => sheet.textContent!;
+  check(says().includes("1 figure added.") && !says().includes("a.bin") && says().includes("as Bash at level 8. This file is at level 14.") && says().includes("This file is damaged."), says());
+  buttonSaying("Add it too", sheet).click();
+  await until(() => says().includes("Added as Bash 2."), "the second one");
+  check(says().includes("2 figures added."), says());
+});
+
+test("Figure files dropped on the window go in with the figures, and a game beside them is imported", async () => {
+  const { figure } = changeable(played());
+  await atFigure([figure]);
+  answer("shows_skylanders", () => true);
+  answer("dropped_figures", ({ paths }) => paths.filter((path: string) => path.endsWith(".sky")).concat(paths.includes("D:\\figures") ? ["D:\\figures\\one.sky"] : []));
+  const added: string[][] = [];
+  answer("add_figures", ({ paths }) => (added.push(paths), paths.map((file: string) => ({ file, is: "left", said: "No." }))));
+  await watchForDroppedGames();
+  const position = { x: 1, y: 1 };
+  const over = document.querySelector<HTMLElement>(".drop-over")!;
+  try {
+    send("tauri://drag-enter", { paths: ["D:\\bash.sky"], position });
+    await until(() => over.textContent!.includes("Drop to add figures"), "what it will do");
+    send("tauri://drag-enter", { paths: ["D:\\game.iso", "D:\\bash.sky"], position });
+    await until(() => over.textContent!.includes("Drop to import"), "a game is imported");
+    send("tauri://drag-drop", { paths: ["D:\\figures"], position });
+    await until(() => added.length === 1, "the folder's figures");
+    check(added[0].join() === "D:\\figures\\one.sky" && !over.classList.contains("on"), added.join());
+    await until(() => document.querySelector(".scrim"), "what came of it");
+    check(!called.includes("look_for_games") && !called.some((command) => command.startsWith("import")), called.join());
+  } finally {
+    over.remove();
+  }
+});
+
+test("Big Picture changes a Skylander, and asks before another place takes the page away", async () => {
+  const { figure, sent } = changeable(played());
+  answer("used_skylanders", () => [figure]);
+  answer("skylanders_collection", () => ({ games: ["giants"], used: [], figures: [], pictures: {} }));
+  answer("pads_connected", () => []);
+  answer("get_settings", () => ({}));
+  answer("portal_button", () => "Guide");
+  answer("figure_copies", () => []);
+  const page = onScreen(renderBigPicture());
+  store.setPlaying(null);
+  store.setGames([]);
+  store.setShowsSkylanders(true);
+  store.setBigPicture({ on: true, suspended: false });
+  try {
+    const nav = (words: string) => [...page.querySelectorAll<HTMLElement>(".nav")].find((each) => each.textContent!.includes(words));
+    const press = async (words: string) => {
+      await until(() => nav(words), words);
+      nav(words)!.click();
+    };
+    await press("Skylanders");
+    await press("Bash");
+    await press("Change level and upgrades");
+    await until(() => page.querySelector(".changing"), "the page to change it on");
+    keyed("upgrade:path:left:2", page).click();
+    check(keyed("upgrade:path:left:2", page).textContent!.includes("Added"), "it is added");
+    keyed("top:library", page).click();
+    await until(() => page.textContent!.includes("Leave without saving?"), "it asks");
+    await press("Keep changing");
+    check(page.querySelector(".changing") !== null && sent.length === 0, "it left");
+    keyed("change:level", page).click();
+    await press("15");
+    await until(() => keyed("change:level", page).textContent === "Level 15", "the level picked");
+    keyed("change:save", page).click();
+    await until(() => page.textContent!.includes("Bash is changed."), "word of the change");
+    check(sent[0].wanted.level === 15 && nav("Undo") !== undefined, JSON.stringify(sent));
+    let back = "";
+    answer("restore_figure", ({ copy }) => void (back = copy));
+    await press("Undo");
+    await until(() => page.textContent!.includes("Bash is as it was."), "it back");
+    check(back === "C:/copies/before.sky", back);
+  } finally {
+    store.setBigPicture({ on: false, suspended: false });
+  }
 });
 
 test("A game whose drive comes back is no longer Offline, without a restart", async () => {

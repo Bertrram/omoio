@@ -23,6 +23,9 @@ export interface Screen {
   /// Told when a pad is plugged in or pulled out, on show or waiting under
   /// another, for a screen that keeps what it read of them.
   padsChanged?(): void;
+  /// Asked before the screen is left. True when it asks something first, and
+  /// then it does `go` itself.
+  asks?(go: () => void): boolean;
   /// What was highlighted when the screen was last on show.
   left?: string;
 }
@@ -59,6 +62,8 @@ export interface Choice {
 
 export interface Kit {
   open(screen: Screen): void;
+  /// Takes `screen` away if it is the one on top, and asks nothing.
+  close(screen: Screen): void;
   /// Draws the screen on top again, if `screen` is still the one on top,
   /// keeping the highlight where it was.
   redraw(screen: Screen): void;

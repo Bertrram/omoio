@@ -10,7 +10,7 @@ import { locale, t } from "../language";
 export async function chooseCopy(name: string, copies: FigureCopy[]): Promise<FigureCopy | null> {
   const picked = await ask(
     t("Put back an earlier copy of {name}", { name }),
-    t("Omoio kept these before the figure went on the portal. The figure as it is now is kept too."),
+    t("Omoio kept these before the figure went on the portal, or before you changed it. The figure as it is now is kept too."),
     copies.map((copy) => when(copy.taken)),
     t("Put this copy back"),
   );

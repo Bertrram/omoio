@@ -49,6 +49,8 @@ struct Collected {
 struct Saved {
     /// The file's name without its extension.
     name: String,
+    /// The file, which the calls that change it take.
+    file: PathBuf,
     /// When it was last written, in seconds since the epoch.
     at: u64,
     /// A game has saved time, experience or gold to it. Kept in a swapper's
@@ -170,7 +172,7 @@ fn saved(folder: &Path) -> Vec<((u16, u16), Saved)> {
         let at = about.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
         let name = path.file_stem()?.to_string_lossy().into_owned();
         figure_data::number_ok(&figure)
-            .then(|| ((figure_data::id(&figure), figure_data::variant(&figure)), Saved { name, at, used: is_used(&figure) }))
+            .then(|| ((figure_data::id(&figure), figure_data::variant(&figure)), Saved { name, file: path, at, used: is_used(&figure) }))
     };
     let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let mut found: Vec<_> = files.filter_map(|entry| read(entry.path())).collect();

@@ -11,6 +11,7 @@ pub mod duel_table;
 pub mod editions;
 pub mod ending;
 pub mod figure_data;
+pub mod figure_edit;
 pub mod figure_notes;
 pub mod figures;
 pub mod files;

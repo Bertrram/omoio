@@ -5,7 +5,9 @@
 //!
 //! Figures are the user's own files, copied into Omoio's figures folder from
 //! Settings, or new ones of any character, which the emulator's own figure
-//! maker makes into the same folder. Omoio never writes figure data itself.
+//! maker makes into the same folder. The menu writes no figure data: what a
+//! player asks to have changed is written by figure_change.rs, and files they
+//! bring come in through figure_add.rs.
 //! The menu reads a Trap Team trap, for the villain it holds, and a file the
 //! user brought only as far as its plain first blocks, to tell which figure
 //! it is. The Skylanders page reads how far each Skylander has come
@@ -26,7 +28,7 @@ use crate::session::Session;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -36,7 +38,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 const LABEL: &str = "portal";
 
 /// What the emulators take as a figure file: Cemu's and RPCS3's own filters.
-const EXTENSIONS: [&str; 4] = ["sky", "bin", "dump", "dmp"];
+pub(crate) const EXTENSIONS: [&str; 4] = ["sky", "bin", "dump", "dmp"];
 
 /// How many recently used figures are remembered, to list them first.
 const RECENT: usize = 30;
@@ -521,6 +523,8 @@ pub fn list(app: &AppHandle) -> Vec<Figure> {
 pub struct UsedSkylander {
     /// The file's name without its extension.
     pub name: String,
+    /// Its file. `progress` has the path it is on under "path".
+    pub file: PathBuf,
     pub id: u16,
     pub variant: u16,
     pub element: Option<Element>,
@@ -566,6 +570,7 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
             let element = figures::element(id);
             Some(UsedSkylander {
                 name: path.file_stem()?.to_string_lossy().into_owned(),
+                file: path,
                 id,
                 variant,
                 element,
@@ -762,6 +767,7 @@ pub(crate) fn delete_in(
     (noun, on): (&str, &str),
     bin: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
+    let _turn = one_at_a_time();
     if !crate::figure_notes::is_free(figure).map_err(|_| format!("Couldn't open that {noun}'s file, so it wasn't deleted."))? {
         return Err(format!("Take it off {on} first, then delete it."));
     }
@@ -802,16 +808,6 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Copies figure files the user picked into the figures folder (`add_one`).
-/// One added before and played since isn't copied in again as it was. A figure Omoio lent for a duel is turned away, and nothing is added then.
-/// Returns how many were added.
-pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
-    paths.iter().try_for_each(|path| crate::duel_loans::turn_away(Path::new(path)))?;
-    let data = data_dir(app)?;
-    let figures = paths.iter().map(Path::new).filter(|path| is_figure(path));
-    figures.map(|figure| add_one(&data, figure, false).map(usize::from)).sum()
-}
-
 /// Copies one figure file into the figures folder in `data`, Omoio's own
 /// folder, and a Disney Infinity figure or a LEGO Dimensions tag into its
 /// toy's own folder inside it, told by its size (`toy_menu::toy_of_file`), so
@@ -821,6 +817,7 @@ pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
 /// beside it, and without it only another figure does. `false` when it is there
 /// already.
 pub(crate) fn add_one(data: &Path, figure: &Path, other_levels: bool) -> Result<bool, String> {
+    let _turn = one_at_a_time();
     let toy = crate::toy_menu::toy_of_file(figure).and_then(|toy| Some((toy, toy.folder()?)));
     let figures = data.join("figures");
     let into = toy.map_or_else(|| figures.clone(), |(_, folder)| figures.join(folder));
@@ -857,38 +854,41 @@ pub(crate) fn add_one(data: &Path, figure: &Path, other_levels: bool) -> Result<
     Ok(false)
 }
 
-/// Whether two files are the one figure, at whatever level. A toy of another
-/// game is known by its serial number, as `toy_menu::name_in` knows it.
+/// Whether two files are the one figure, at whatever level, by its serial
+/// number, as `toy_menu::name_in` knows it.
 fn is_same_figure(one: &[u8], other: &[u8]) -> bool {
-    let skylander = |bytes| <&[u8; figure_data::SIZE]>::try_from(bytes);
-    match (skylander(one), skylander(other)) {
-        (Ok(one), Ok(other)) => figure_data::is_version_of(one, other),
-        _ => one.len() == other.len() && serial(one) == serial(other),
-    }
+    one.len() == other.len() && serial(one) == serial(other)
 }
 
 /// The files in a folder that are a whole figure by name and size, and with
 /// `deeper` those in the folders in it.
 pub(crate) fn figure_files(folder: &Path, deeper: bool) -> Vec<PathBuf> {
-    /// `SKY_FIGURE_SIZE`, Core/IOS/USB/Emulated/Skylanders/SkylanderFigure.h
-    /// lines 56 to 58, Dolphin 2609a.
-    const SKYLANDER: u64 = 1024;
     let entries = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect::<Vec<_>>();
     let mut found = entries(folder);
     if deeper {
         let inside: Vec<PathBuf> = found.iter().filter(|path| path.is_dir()).flat_map(|path| entries(path)).collect();
         found.extend(inside);
     }
-    let whole = |path: &Path| path.metadata().is_ok_and(|file| file.is_file() && file.len() == SKYLANDER);
-    found.retain(|path| is_figure(path) && (whole(path) || crate::toy_menu::toy_of_file(path).is_some()));
+    found.retain(|path| is_whole_figure(path));
     found.sort();
     found
 }
 
+/// Whether a file is a whole figure by name and size.
+pub(crate) fn is_whole_figure(path: &Path) -> bool {
+    let whole = path.metadata().is_ok_and(|file| file.is_file() && file.len() == figure_data::SIZE as u64);
+    is_figure(path) && (whole || crate::toy_menu::toy_of_file(path).is_some())
+}
+
 /// How many copies of one figure are kept, the newest. A copy is 1 KB. A
 /// folder can hold as many again of figures that had the name before
-/// (`move_backups`).
+/// (`move_backups`). Those taken before the player changed the figure
+/// (`keep_before_change`) are kept beside them for good.
 const BACKUPS_KEPT: usize = 20;
+
+/// What follows the second in the name of a copy taken before the player
+/// changed the figure.
+const BEFORE_CHANGE: &str = " before a change";
 
 /// Where the copies are kept, inside the figures folder so a player who
 /// opens it from Settings finds them: a folder for each figure by its file
@@ -950,6 +950,7 @@ pub(crate) fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: 
     replace(&copy, bytes)?;
     let (own, others): (Vec<_>, Vec<_>) = copies_in(&kept)
         .into_iter()
+        .filter(|copy| !is_before_change(copy))
         .partition(|copy| std::fs::read(copy).is_ok_and(|held| serial(&held) == serial(bytes)));
     for copies in [own, others] {
         for old in &copies[..copies.len().saturating_sub(BACKUPS_KEPT)] {
@@ -957,6 +958,29 @@ pub(crate) fn keep_copy(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: 
         }
     }
     Ok(Some(copy))
+}
+
+/// Keeps the figure as it is before the player changes it, for as long as the
+/// figure's copies are there: each time on the portal can add one, and the
+/// one to go back to mustn't be let go for those. Gives that copy, read back.
+pub(crate) fn keep_before_change(name: &OsStr, extension: &OsStr, bytes: &[u8], backups: &Path, taken: u64) -> std::io::Result<PathBuf> {
+    keep_copy(name, extension, bytes, backups, taken)?;
+    let mut copy = copies_in(&backups.join(name)).pop().ok_or(std::io::ErrorKind::NotFound)?;
+    if !is_before_change(&copy) {
+        let mut marked = copy.file_stem().unwrap_or_default().to_os_string();
+        marked.push(BEFORE_CHANGE);
+        let marked = copy.with_file_name(marked).with_extension(extension);
+        move_without_replacing(&copy, &marked)?;
+        copy = marked;
+    }
+    if std::fs::read(&copy)? != bytes {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    Ok(copy)
+}
+
+fn is_before_change(copy: &Path) -> bool {
+    copy.file_stem().is_some_and(|stem| stem.to_string_lossy().ends_with(BEFORE_CHANGE))
 }
 
 /// What tells a figure from every other: the first 16 bytes of its file,
@@ -970,6 +994,31 @@ pub(crate) fn serial(figure: &[u8]) -> &[u8] {
 pub struct FigureCopy {
     pub path: PathBuf,
     pub taken: u64,
+    /// Taken as the player changed the figure.
+    pub before_change: bool,
+    /// How far the figure had come, for a Skylander.
+    pub level: Option<u8>,
+    pub gold: Option<u16>,
+    /// How many upgrades it had.
+    pub upgrades: Option<usize>,
+}
+
+impl FigureCopy {
+    fn new(path: PathBuf, bytes: &[u8]) -> Option<Self> {
+        let progress = <&[u8; figure_data::SIZE]>::try_from(bytes).ok().and_then(figure_data::progress).unwrap_or_default();
+        let bought = |has: figure_data::Upgrades| {
+            let more = [has.soul_gem, has.wow_pow];
+            [&has.basic[..], &has.path, &has.other_path, &more].concat().into_iter().filter(|&bought| bought).count()
+        };
+        Some(Self {
+            taken: second_of(&path)?,
+            before_change: is_before_change(&path),
+            level: progress.level,
+            gold: progress.gold,
+            upgrades: progress.upgrades.map(bought),
+            path,
+        })
+    }
 }
 
 /// The kept copies of one of the user's figures that differ from it as it is
@@ -987,8 +1036,10 @@ fn copies_of(figure: &Path, now: &[u8], backups: &Path) -> Vec<FigureCopy> {
     copies_in(&backups.join(name))
         .into_iter()
         .rev()
-        .filter(|copy| std::fs::read(copy).is_ok_and(|bytes| bytes != now && can_replace(&bytes, now)))
-        .filter_map(|path| Some(FigureCopy { taken: second_of(&path)?, path }))
+        .filter_map(|path| {
+            let bytes = std::fs::read(&path).ok().filter(|bytes| bytes != now && can_replace(bytes, now))?;
+            FigureCopy::new(path, &bytes)
+        })
         .collect()
 }
 
@@ -1022,18 +1073,62 @@ pub fn restore(app: &AppHandle, figure: &str, copy: &str) -> Result<(), String> 
 /// Windows' error for a file another program has open (ERROR_SHARING_VIOLATION).
 pub(crate) const IN_USE: i32 = 32;
 
-/// The figure's file is opened for Omoio alone. Every emulator keeps the file
-/// open for as long as the figure is on its portal (Cemu's `skyFile`, RPCS3's
-/// `skylander::sky_file`, Dolphin's `m_sky_file`), so while one has it this
-/// fails and nothing is written, whatever the menu believes is on.
-fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Result<(), String> {
-    use std::io::{Read, Seek, Write};
+/// Held while Omoio changes, adds, renames or deletes a figure. The pages can
+/// ask for the next before the last is done, and each looks at what is there
+/// before it writes.
+pub(crate) fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static WRITING: Mutex<()> = Mutex::new(());
+    WRITING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Opens a figure's file so that no other program can write to it until this
+/// is let go. Every emulator keeps the file open to write for as long as the
+/// figure is on its portal (Cemu's `skyFile`, RPCS3's `skylander::sky_file`,
+/// Dolphin's `m_sky_file`), so while one has it this fails with `IN_USE`,
+/// whatever the menu believes is on. Another file can still be put in its
+/// place meanwhile (`put_in_place`), which Windows counts as a delete.
+pub(crate) fn hold(figure: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
-    let failed = |_| "Couldn't put that copy back. The figure is as it was.".to_string();
+    use windows::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
+    std::fs::OpenOptions::new().read(true).share_mode((FILE_SHARE_READ | FILE_SHARE_DELETE).0).open(figure)
+}
+
+/// How putting other data in a figure's file went wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotPut {
+    /// The figure is as it was.
+    AsItWas,
+    /// What was read back was something else, and the figure as it was has
+    /// been put back.
+    PutBack,
+    /// As that, but it couldn't be put back.
+    Broken,
+}
+
+/// Puts `new` in the place of `old` in a figure's file with `write`, which
+/// swaps in a file written beside it (`files::replace`), so one stopped at any
+/// point leaves the one or the other whole. Then reads it back.
+pub(crate) fn put_in_place(figure: &Path, old: &[u8], new: &[u8], write: impl Fn(&Path, &[u8]) -> std::io::Result<()>) -> Result<(), NotPut> {
+    let holds = |bytes: &[u8]| std::fs::read(figure).is_ok_and(|held| held == bytes);
+    if write(figure, new).is_ok() && holds(new) {
+        return Ok(());
+    }
+    if holds(old) {
+        return Err(NotPut::AsItWas);
+    }
+    let _ = write(figure, old);
+    Err(if holds(old) { NotPut::PutBack } else { NotPut::Broken })
+}
+
+fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Result<(), String> {
+    use std::io::Read;
+    let _turn = one_at_a_time();
+    let as_it_was = || "Couldn't put that copy back. The figure is as it was.".to_string();
+    let failed = |_| as_it_was();
     let (Some(name), Some(extension)) = (figure.file_name(), figure.extension()) else {
         return Err("That isn't one of your saved figures.".to_string());
     };
-    let mut file = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(figure).map_err(|e| {
+    let mut file = hold(figure).map_err(|e| {
         if e.raw_os_error() == Some(IN_USE) {
             "That figure is on the portal. Take it off first, then put the copy back.".to_string()
         } else {
@@ -1048,14 +1143,16 @@ fn restore_from(figure: &Path, copy: &Path, backups: &Path, taken: u64) -> Resul
     // Read before the figure is kept, which can let the oldest copy go.
     let bytes = std::fs::read(copy).map_err(failed)?;
     keep_copy(name, extension, &now, backups, taken).map_err(failed)?;
-    file.rewind().map_err(failed)?;
-    let written = file.write_all(&bytes).and_then(|()| file.set_len(bytes.len() as u64)).and_then(|()| file.sync_all());
-    written.map_err(|_| "Couldn't write the figure's file. The figure as it was is among its earlier copies.".to_string())
+    put_in_place(figure, &now, &bytes, |file, bytes| replace(file, bytes)).map_err(|not| match not {
+        NotPut::AsItWas | NotPut::PutBack => as_it_was(),
+        NotPut::Broken => "Couldn't write the figure's file. The figure as it was is among its earlier copies.".to_string(),
+    })
 }
 
-/// The second a copy was taken, which is its name.
+/// The second a copy was taken, which its name starts with.
 fn second_of(copy: &Path) -> Option<u64> {
-    copy.file_stem()?.to_str()?.parse().ok()
+    let stem = copy.file_stem()?.to_str()?;
+    stem.strip_suffix(BEFORE_CHANGE).unwrap_or(stem).parse().ok()
 }
 
 /// A saved figure's bytes, for showing what it has done. Dolphin keeps the
@@ -1105,17 +1202,15 @@ pub(crate) fn move_backups(backups: &Path, old: &str, new: &str, same_file: bool
     }
     for copy in std::fs::read_dir(&from).into_iter().flatten().flatten() {
         let copy = copy.path();
-        let (Some(second), Some(extension)) =
-            (copy.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u64>().ok()), copy.extension())
-        else {
+        let (Some(mut second), Some(extension)) = (second_of(&copy), copy.extension()) else {
             continue;
         };
-        let mut second = second;
-        let mut into = to.join(second.to_string()).with_extension(extension);
-        while into.exists() {
+        let mark = if is_before_change(&copy) { BEFORE_CHANGE } else { "" };
+        let named = |second: u64| to.join(format!("{second}{mark}")).with_extension(extension);
+        while named(second).exists() {
             second += 1;
-            into = to.join(second.to_string()).with_extension(extension);
         }
+        let into = named(second);
         let _ = move_without_replacing(&copy, &into);
     }
     let _ = std::fs::remove_dir(&from);
@@ -2614,7 +2709,9 @@ mod tests {
         std::fs::write(&figure, played(1)).unwrap();
         back_up_into(&figure, &backups, 200).unwrap();
         // The one it already is isn't offered.
-        assert_eq!(copies_of(&figure, &played(1), &backups), [FigureCopy { path: rich.clone(), taken: 100 }]);
+        let offered = copies_of(&figure, &played(1), &backups);
+        assert_eq!(offered, [FigureCopy::new(rich.clone(), &played(9)).unwrap()]);
+        assert_eq!((offered[0].taken, offered[0].before_change), (100, false));
 
         // As it is while the figure is on the portal: refused, and unchanged.
         let on = std::fs::OpenOptions::new().read(true).write(true).open(&figure).unwrap();
@@ -2685,6 +2782,54 @@ mod tests {
         assert!(restore_from(&figure, &outside, &root.join("Backups"), 100).is_err());
         assert_eq!(std::fs::read(&figure).unwrap(), played(1));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_copy_from_before_a_change_outlives_the_others_and_follows_a_rename() {
+        let root = scratch("before-change");
+        let figure = root.join("King Pen.sky");
+        let backups = root.join("Backups");
+        let keep = |bytes: &[u8], taken| keep_before_change("King Pen.sky".as_ref(), "sky".as_ref(), bytes, &backups, taken).unwrap();
+        // The newest copy is the figure already, as after it was on the portal.
+        std::fs::write(&figure, played(1)).unwrap();
+        back_up_into(&figure, &backups, 100).unwrap().unwrap();
+        let first = keep(&played(1), 200);
+        assert_eq!(first, backups.join("King Pen.sky").join("100 before a change.sky"));
+        assert_eq!(keep(&played(1), 300), first, "and once is enough");
+        let second = keep(&played(2), 100);
+        assert_eq!(second, backups.join("King Pen.sky").join("101 before a change.sky"), "it is still the newest");
+        for n in 3..3 + 2 * BACKUPS_KEPT as u8 {
+            std::fs::write(&figure, played(n)).unwrap();
+            back_up_into(&figure, &backups, 1000 + u64::from(n)).unwrap().unwrap();
+        }
+        let copies = copies_in(&backups.join("King Pen.sky"));
+        assert_eq!(copies.len(), BACKUPS_KEPT + 2);
+        assert_eq!(copies[..2], [first, second]);
+
+        // Another figure of the new name was deleted, and changed before that.
+        let there = backups.join("Pen.sky");
+        std::fs::create_dir_all(&there).unwrap();
+        std::fs::write(there.join("100 before a change.sky"), [0; 8]).unwrap();
+        move_backups(&backups, "King Pen.sky", "Pen.sky", false);
+        assert!(!backups.join("King Pen.sky").exists(), "nothing is left behind");
+        let renamed = root.join("Pen.sky");
+        std::fs::rename(&figure, &renamed).unwrap();
+        let offered = copies_of(&renamed, &std::fs::read(&renamed).unwrap(), &backups);
+        assert_eq!(offered.iter().filter(|copy| copy.before_change).count(), 2);
+        let oldest = offered.last().unwrap();
+        restore_from(&renamed, &oldest.path, &backups, 5000).unwrap();
+        assert_eq!(std::fs::read(&renamed).unwrap(), played(1));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_copy_tells_what_is_in_it() {
+        let copy = FigureCopy::new("100 before a change.sky".into(), &figure_data::tests::one_played(16)).unwrap();
+        assert_eq!((copy.taken, copy.before_change), (100, true));
+        assert_eq!((copy.level, copy.gold, copy.upgrades), (Some(11), Some(728), Some(4)));
+        let new = FigureCopy::new("7.sky".into(), &made_figure(16, 0)).unwrap();
+        assert_eq!((new.taken, new.before_change, new.level, new.gold, new.upgrades), (7, false, None, None, None));
+        assert!(FigureCopy::new("notes.sky".into(), &[]).is_none());
     }
 
     #[test]

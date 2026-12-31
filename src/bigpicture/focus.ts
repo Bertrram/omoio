@@ -82,12 +82,15 @@ export function revealInRow(tile: HTMLElement): void {
   track.style.transform = `translateX(${-offset}px)`;
 }
 
-/// Scrolls `scroller` so `el` sits clear of its top and bottom edges.
+/// Scrolls `scroller` so `el` sits clear of its top and bottom edges, and of
+/// a foot that stays over what is scrolled.
 export function revealInColumn(el: HTMLElement, scroller: HTMLElement, smooth: boolean): void {
   const r = el.getBoundingClientRect();
   const s = scroller.getBoundingClientRect();
   const margin = s.height * 0.14;
+  const foot = scroller.querySelector<HTMLElement>("[data-foot]");
+  const under = foot && !foot.contains(el) ? Math.max(margin, foot.offsetHeight + 8) : margin;
   const behavior: ScrollBehavior = smooth ? "smooth" : "auto";
   if (r.top < s.top + margin) scroller.scrollBy({ top: r.top - s.top - margin, behavior });
-  else if (r.bottom > s.bottom - margin) scroller.scrollBy({ top: r.bottom - s.bottom + margin, behavior });
+  else if (r.bottom > s.bottom - under) scroller.scrollBy({ top: r.bottom - s.bottom + under, behavior });
 }

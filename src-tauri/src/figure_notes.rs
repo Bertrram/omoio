@@ -199,6 +199,7 @@ pub fn rename_figure(app: AppHandle, path: String, name: String) -> Result<Strin
 
 /// Never over another file, and with the file's own extension.
 fn rename_in(data: &Path, figure: &Path, name: &str) -> Result<PathBuf, String> {
+    let _turn = portal_menu::one_at_a_time();
     let failed = |_| "Couldn't rename that figure.".to_string();
     let clean = figures::file_safe(name);
     if clean.is_empty() {

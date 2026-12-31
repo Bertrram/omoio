@@ -1,8 +1,10 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { skylandersCollection, usedSkylanders, type SkylandersCollection, type UsedSkylander } from "../api";
+import { figureChange, figureCopies, restoreFigure, skylandersCollection, usedSkylanders, type FigureChange, type FigureRefused, type SkylandersCollection, type UsedSkylander } from "../api";
+import { aboutCopies } from "../components/earlierCopies";
+import { asItWasText, changedText, changeLabel, copyText } from "../components/figureEditor";
 import { upgradePath } from "../components/upgradePath";
 import { image } from "../menu/dom";
-import { playTimeText } from "../playTime";
+import { momentText, playTimeText } from "../playTime";
 import {
   NO_SKYLANDERS,
   SKYLANDER_GAMES,
@@ -15,6 +17,8 @@ import {
   sortSkylanders,
   type SkylanderSort,
 } from "../skylanders";
+import { store } from "../state";
+import { changeScreen } from "./changeFigure";
 import { upgradesScreen } from "./upgrades";
 import { h, listPage, navButton, row, type Kit, type Screen } from "./kit";
 import { locale, parts, t } from "../language";
@@ -46,6 +50,9 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
     kit.redraw(screen);
   };
 
+  /// After one of them was changed, from its own page.
+  const again = async () => (all = await usedSkylanders().catch(() => all ?? []));
+
   const most = () => {
     const best = all && sortSkylanders(all, "time")[0];
     return best?.seconds ? best : null;
@@ -65,8 +72,9 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
         list.append(h("div", "bp-quiet", t("Reading…")));
         return page;
       }
+      const added = h("p", "bp-quiet", t("Figure files are added on the desktop."));
       if (all.length === 0) {
-        list.append(row("sky:none", NO_SKYLANDERS[0], "", undefined, NO_SKYLANDERS[1]));
+        list.append(row("sky:none", NO_SKYLANDERS[0], "", undefined, NO_SKYLANDERS[1]), added);
         return page;
       }
       const tabs = h("div", "bp-tabs");
@@ -83,9 +91,10 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
       head.append(h("span", "bp-count", count ? t("{used} of the {count} in {game} used", { used: count.used, count: count.of, game: SKYLANDER_GAMES[count.game] }) : t("{n} used", { n: all.length })), tabs);
 
       const grid = h("div", "bp-figs");
-      grid.append(...sortSkylanders(all, sort).map((figure) => tile(kit, figure)));
+      const open = (figure: UsedSkylander) => kit.open(skylanderScreen(kit, figure, again));
+      grid.append(...sortSkylanders(all, sort).map((figure) => tile(figure, open)));
       const best = most();
-      list.replaceWith(...(best ? [hero(kit, best)] : []), grid);
+      list.replaceWith(...(best ? [hero(best, open)] : []), grid, added);
       return page;
     },
     tab(step) {
@@ -98,22 +107,24 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
   return screen;
 }
 
-function opens(className: string, key: string, kit: Kit, figure: UsedSkylander): HTMLButtonElement {
-  const made = navButton(`${className} tint-${figure.element ?? "none"}`, key, () => kit.open(skylanderScreen(kit, figure)), "sky");
+type Open = (figure: UsedSkylander) => void;
+
+function opens(className: string, key: string, figure: UsedSkylander, open: Open): HTMLButtonElement {
+  const made = navButton(`${className} tint-${figure.element ?? "none"}`, key, () => open(figure), "sky");
   made.dataset.hint = t("Open");
   return made;
 }
 
-function tile(kit: Kit, figure: UsedSkylander): HTMLElement {
-  const made = opens("bp-fig", `sky:${figure.name}`, kit, figure);
+function tile(figure: UsedSkylander, open: Open): HTMLElement {
+  const made = opens("bp-fig", `sky:${figure.name}`, figure, open);
   const far = [figure.level === null ? "" : t("Level {level}", { level: figure.level }), figure.seconds === null ? "" : playTimeText(figure.seconds)];
   made.append(skylanderPicture(figure), h("span", "bp-tile-name", figure.name), h("span", "bp-tile-meta", far.filter(Boolean).join(" · ")));
   return made;
 }
 
 /// The Skylander played the most, over everything else as on the desktop.
-function hero(kit: Kit, figure: UsedSkylander): HTMLElement {
-  const made = opens("bp-fig-hero", "sky:most", kit, figure);
+function hero(figure: UsedSkylander, open: Open): HTMLElement {
+  const made = opens("bp-fig-hero", "sky:most", figure, open);
   const words = h("span", "bp-fig-hero-words");
   words.append(h("span", "bp-fig-label", t("Most played ## over one Skylander")), h("span", "bp-spot-title", figure.nickname ?? figure.name), skylanderElement(figure), stats(figure));
   made.append(words, skylanderPicture(figure));
@@ -136,24 +147,109 @@ function stats(figure: UsedSkylander): HTMLElement {
   return made;
 }
 
-function skylanderScreen(kit: Kit, figure: UsedSkylander): Screen {
-  const facts = skylanderFacts(figure).filter(([label]) => ![t("Level"), t("Gold"), t("Time played")].includes(label));
-  const path = upgradePath(figure);
-  return {
+/// `again` reads every Skylander anew, after this one was changed.
+function skylanderScreen(kit: Kit, first: UsedSkylander, again: () => Promise<UsedSkylander[]>): Screen {
+  let figure = first;
+  /// Whether it can be changed, null for one that can't be at all.
+  let change: Pick<FigureChange, "blocked"> | null = null;
+  /// The game that ran when that was asked.
+  let askedIn: string | null | undefined;
+  /// What was done to it, and the copy it was before.
+  let told: { text: string; undo?: string } | null = null;
+
+  const ask = async () => {
+    askedIn = store.get().playing?.title_id ?? null;
+    change = await figureChange(figure.file).catch((err: Partial<FigureRefused>) => ({ blocked: err?.said ?? t("Couldn't look at that figure. Close it and try again.") }));
+    kit.redraw(screen);
+  };
+
+  const changed = async (text: string, undo?: string) => {
+    told = { text, undo };
+    figure = (await again()).find(({ file }) => file === figure.file) ?? figure;
+    screen.left = "change";
+    await ask();
+  };
+
+  const putBack = async (copy: string, text: string) => {
+    try {
+      await restoreFigure(figure.file, copy);
+      await changed(text);
+    } catch (err) {
+      kit.say(typeof err === "string" ? err : t("Couldn't put that copy back."));
+    }
+  };
+
+  const pickCopy = async () => {
+    const { name, file } = figure;
+    const copies = await figureCopies(file).catch((err: unknown) => (typeof err === "string" ? err : t("Couldn't find that figure's copies.")));
+    if (typeof copies === "string") return kit.say(copies);
+    const title = t("Earlier copies of {name}", { name });
+    if (copies.length === 0) return kit.ask({ title: t("No earlier copies of {name}", { name }), text: aboutCopies, confirm: t("Close") });
+    const picked = await kit.pick(title, copies.map((copy) => ({ value: copy.path, label: momentText(copy.taken), about: copyText(copy) })), "", aboutCopies);
+    if (!picked) return;
+    kit.ask({
+      title: t("Replace {name}?", { name }),
+      text: t("The one you have now is kept as a copy."),
+      confirm: t("Put it back"),
+      run: () => void putBack(picked, t("{name} is back as it was then. The one you had is the newest copy.", { name })),
+    });
+  };
+
+  const openChange = () => {
+    const page = changeScreen(kit, figure, {
+      saved: (copy) => void (copy && changed(changedText(figure.name), copy)),
+      putBack: () => void changed(asItWasText(figure.name)),
+      openCopies: () => void pickCopy(),
+      refused() {
+        told = null;
+        void ask();
+      },
+    });
+    kit.open(page);
+  };
+
+  const screen: Screen = {
     section: "home",
-    first: () => (path ? "upgrades" : facts[0] && `fact:${facts[0][0]}`),
+    first: () => (upgradePath(figure) ? "upgrades" : "copies"),
     draw() {
+      if (askedIn !== (store.get().playing?.title_id ?? null)) void ask();
+      const facts = skylanderFacts(figure).filter(([label]) => ![t("Level"), t("Gold"), t("Time played")].includes(label));
+      const path = upgradePath(figure);
       const page = h("div", `bp-screen bp-scroll bp-figure tint-${figure.element ?? "none"}`);
       const side = h("div", "bp-figure-side");
       side.append(h("div", "bp-listpage-over", "Skylanders"), h("h1", "bp-page-title", figure.name), skylanderElement(figure), stats(figure));
-      const note = skylanderNote(figure);
-      if (note) side.append(h("p", "bp-list-note", note));
+      const note = told?.text ?? change?.blocked ?? skylanderNote(figure);
+      if (note) {
+        const line = h("p", "bp-list-note", note);
+        line.setAttribute("role", "status");
+        side.append(line);
+      }
+      if (path) side.append(path);
+      const actions = h("div", "bp-figure-actions");
+      const { undo } = told ?? {};
+      if (undo) {
+        const back = navButton("bp-btn", "undo", () => void putBack(undo, asItWasText(figure.name)));
+        back.textContent = t("Undo");
+        actions.append(back);
+      }
       if (path) {
         const open = navButton("bp-btn", "upgrades", () => kit.open(upgradesScreen(kit, figure)));
         open.textContent = t("Show upgrades");
         open.dataset.hint = t("Open");
-        side.append(path, open);
+        actions.append(open);
       }
+      if (change) {
+        const { blocked } = change;
+        const open = navButton("bp-btn", "change", openChange);
+        open.textContent = changeLabel(figure);
+        open.dataset.hint = t("Open");
+        if (blocked) {
+          open.setAttribute("aria-disabled", "true");
+          open.onclick = () => kit.say(blocked);
+        }
+        actions.append(open);
+      }
+      if (actions.childElementCount > 0) side.append(actions);
       const list = h("div", "bp-list");
       list.append(
         ...facts.map(([label, value, more, picture]) => {
@@ -166,11 +262,13 @@ function skylanderScreen(kit: Kit, figure: UsedSkylander): Screen {
             line.prepend(art);
           }
           return line;
-        })
+        }),
+        row("copies", t("Earlier copies"), "", () => void pickCopy(), t("Go back to how it was before."))
       );
       side.append(list);
       page.append(skylanderPicture(figure), side);
       return page;
     },
   };
+  return screen;
 }

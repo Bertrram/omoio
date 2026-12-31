@@ -35,6 +35,10 @@
   margin-left: auto;
 }
 
+.collection .stage-h .view-sub + .small-btn {
+  margin-left: auto;
+}
+
 .rail-head .select {
   width: 100%;
 }
@@ -688,6 +692,19 @@
   color: var(--dim);
   font-size: var(--fs-small);
   line-height: 1.45;
+}
+.fig-told {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin: var(--s3) 0 0;
+}
+.fig-told .small-btn {
+  flex: none;
+}
+.fig-body .small-btn[aria-disabled="true"] {
+  color: var(--dim);
 }
 .fig-about + .fig-note {
   margin-top: var(--s4);

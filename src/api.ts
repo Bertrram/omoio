@@ -1923,9 +1923,75 @@ export function runTraps(): Promise<Figure[]> {
   return invoke("run_traps");
 }
 
-/// Resolves to how many were added.
-export function addFigures(paths: string[]): Promise<number> {
-  return invoke("add_figures", { paths });
+/// What came of one file the player added. `file` is its own name.
+export type AddedFigure = { file: string } & (
+  | { is: "added"; name: string; path: string | null; toy: "skylanders" | "infinity" | "toypad" }
+  /// The player has this figure, as `name`. With `other_save` the file holds
+  /// another save of it, and adding it with `beside` makes it a second figure.
+  | { is: "there"; name: string; path: string | null; other_save: boolean; level: number | null; level_in_file: number | null }
+  | { is: "left"; said: string }
+);
+
+/// Copies figure files into Omoio's figures folder, each looked at first.
+/// Resolves to an answer for each, in the order given.
+export async function addFigures(paths: string[], beside = false): Promise<AddedFigure[]> {
+  const answers = await invoke<AddedFigure[]>("add_figures", { paths, beside });
+  return answers.map((one) => (one.is === "left" ? { ...one, said: said(one.said) } : one));
+}
+
+/// The figure files among what was dropped on the window. `meant` is for a drop
+/// where the figures are: any small file counts there, and a folder is looked
+/// through.
+export function droppedFigures(paths: string[], meant: boolean): Promise<string[]> {
+  return invoke("dropped_figures", { paths, meant });
+}
+
+/// What can be changed on a saved figure.
+export interface FigureChange {
+  /// Goes back with the change, so a figure played since isn't written over.
+  sum: string;
+  /// Null for a swapper's bottom half, whose top keeps level and gold.
+  most_level: number | null;
+  most_gold: number | null;
+  can_change_path: boolean;
+  /// What the figure has now.
+  now: Pick<UsedSkylander, "level" | "experience" | "gold" | "path" | "upgrades">;
+  /// Why it can't be changed at the moment, in words.
+  blocked: string | null;
+}
+
+/// How the two below fail. `said` is for the player.
+export interface FigureRefused {
+  why: "blocked" | "played" | "gone" | "unreadable" | "not_allowed" | "no_copy" | "as_it_was" | "broken";
+  said: string;
+}
+
+/// Null for a figure that can't be changed: another kind, or one no game has
+/// saved to. Rejects with a `FigureRefused`.
+export async function figureChange(path: string): Promise<FigureChange | null> {
+  const change = await invoke<FigureChange | null>("figure_change", { path }).catch(refused);
+  return change && { ...change, blocked: change.blocked && said(change.blocked) };
+}
+
+function refused(err: FigureRefused): never {
+  throw { ...err, said: said(err.said) };
+}
+
+/// Changes a saved figure. What is left out of `wanted` stays as it is, and
+/// `upgrades` holds all of them. Resolves to the copy of the figure as it was,
+/// for `restoreFigure`, or null when nothing changed. Rejects with a
+/// `FigureRefused`.
+export function changeFigure(
+  path: string,
+  sum: string,
+  wanted: {
+    level?: number;
+    gold?: number;
+    path?: "left" | "right";
+    upgrades?: { basic: boolean[]; path: boolean[]; soul_gem: boolean };
+  }
+): Promise<string | null> {
+  return invoke<string | null>("change_figure", { path, sum, wanted }).catch(refused);
 }
 
 /// Moves one of the user's saved figures to the Recycle Bin.
@@ -1937,6 +2003,13 @@ export function deleteFigure(path: string): Promise<void> {
 export interface FigureCopy {
   path: string;
   taken: number;
+  /// Taken as the player changed the figure. These are never let go.
+  before_change: boolean;
+  /// How far a Skylander had come, null where that isn't known.
+  level: number | null;
+  gold: number | null;
+  /// How many upgrades it had.
+  upgrades: number | null;
 }
 
 /// The earlier copies of a saved figure that differ from it, newest first.
@@ -2389,6 +2462,8 @@ export function collectedHats(worn: number[]): Promise<CollectedHats[]> {
 /// own file. Whatever isn't known for certain is null.
 export interface UsedSkylander {
   name: string;
+  /// Its file, which the calls that change it take.
+  file: string;
   id: number;
   variant: number;
   element: FigureElement | null;
@@ -2471,7 +2546,7 @@ export interface CollectedFigure extends Offer {
   picture: string | null;
   /// Its saved files by name, the last written first, each with when that
   /// was, in seconds since the epoch.
-  saved: { name: string; at: number }[];
+  saved: { name: string; file: string; at: number }[];
 }
 
 export interface SkylandersCollection {

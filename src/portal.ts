@@ -4337,7 +4337,7 @@ async function earlierCopies(figure: Figure) {
   try {
     const copies = await figureCopies(path);
     if (copies.length === 0) {
-      return notify({ kind: "info", title: t("No earlier copies of {name}", { name }), detail: t("Omoio keeps one each time a changed figure goes on the portal.") });
+      return notify({ kind: "info", title: t("No earlier copies of {name}", { name }), detail: t("Omoio keeps one before you change it, and each time a changed figure goes on the portal.") });
     }
     const copy = await chooseCopy(name, copies);
     if (copy) await putBack(name, path, copy.path);
