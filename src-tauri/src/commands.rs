@@ -1908,7 +1908,25 @@ pub async fn save_report(app: AppHandle, log_file: Option<String>, to: String) -
         ),
         None => None,
     };
-    crate::report::write(&app, session.as_ref(), Path::new(&to))
+    let title_id = session.as_ref().map(|session| session.title_id.as_str());
+    crate::report::write(&app, title_id, session.as_ref(), Path::new(&to))
+}
+
+/// Puts a report about one game on the desktop, with the log of the last time
+/// it was played, and shows the file. Gives back the file's name.
+#[tauri::command]
+pub async fn report_game(app: AppHandle, title_id: String) -> Result<String, String> {
+    off_the_window(move || {
+        let (_, game) = game_and_emulator(&app, &title_id)?;
+        let last = list_sessions(app.clone(), Some(title_id.clone()))?.into_iter().next();
+        let name = format!("Omoio report, {}.txt", crate::start_game::file_name(&game.title));
+        let to = app.path().desktop_dir().map_err(|e| e.to_string())?.join(&name);
+        crate::report::write(&app, Some(&title_id), last.as_ref(), &to)
+            .map_err(|_| "Couldn't put the report on the desktop. Save it under Logs in Settings.".to_string())?;
+        rpcs3::show_in_explorer(&to);
+        Ok(name)
+    })
+    .await?
 }
 
 /// The kept log of one session, for when the errors alone are not enough.

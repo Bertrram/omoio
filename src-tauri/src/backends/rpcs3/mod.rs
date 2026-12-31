@@ -244,6 +244,21 @@ pub fn open_in_explorer(folder: &Path) -> Result<(), String> {
     }
 }
 
+/// Opens the folder a file is in, with the file picked. The path is quoted by
+/// hand, since Explorer takes "/select," and the quote only in that order.
+pub fn show_in_explorer(file: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let shown = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", file.display())).spawn();
+        if let Err(error) = shown {
+            crate::omoio_log::line(&format!("couldn't show a file in Explorer: {error}"));
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = file;
+}
+
 // RPCS3 is a console-less GUI binary; without this flag every call to it
 // flashes a console window over whatever the user is looking at.
 fn command(exe: &Path) -> std::process::Command {

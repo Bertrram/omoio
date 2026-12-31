@@ -4,6 +4,7 @@
 //! (`clean`), and Omoio's settings and Cemu's keys file are never read into
 //! it.
 
+use crate::core::pad_layout::{Pad, Player};
 use crate::core::playlog::Session;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
@@ -13,19 +14,26 @@ use tauri::{AppHandle, Manager};
 /// what matters sits at the two ends.
 const HALF: usize = 2 * 1024 * 1024;
 
-pub fn write(app: &AppHandle, session: Option<&Session>, to: &Path) -> Result<(), String> {
-    let text = clean(&compose(app, session), &mine(app));
+/// `title_id` is the game the report is about. A session's is that session's.
+pub fn write(app: &AppHandle, title_id: Option<&str>, session: Option<&Session>, to: &Path) -> Result<(), String> {
+    let text = clean(&compose(app, title_id, session), &mine(app));
     std::fs::write(to, text).map_err(|e| {
         crate::omoio_log::line(&format!("couldn't save a report: {e}"));
         "Couldn't save the report there. Pick another folder.".to_string()
     })
 }
 
-fn compose(app: &AppHandle, session: Option<&Session>) -> String {
+fn compose(app: &AppHandle, title_id: Option<&str>, session: Option<&Session>) -> String {
     let hardware = crate::hardware::detect();
     let gb = |bytes: u64| bytes.div_ceil(1 << 30);
-    let mut lines = vec![
-        "Omoio report".to_string(),
+    // What is asked first of nearly everyone comes first.
+    let mut lines = vec!["Omoio report".to_string()];
+    match title_id.and_then(|title_id| crate::commands::game_and_emulator(app, title_id).ok()) {
+        Some((backend, game)) => lines.extend(game_lines(app, backend, &game)),
+        // Gone from the library since.
+        None => lines.extend(session.map(|session| format!("Game: {} ({}, {:?})", session.title, session.title_id, session.console))),
+    }
+    lines.extend([
         format!("Omoio: {}", env!("CARGO_PKG_VERSION")),
         format!(
             "Windows: {}, build {}",
@@ -38,7 +46,7 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
             Some(gpu) => format!("Graphics: {}, {} GB", gpu.name, gb(gpu.dedicated_memory_bytes)),
             None => "Graphics: not detected".into(),
         },
-    ];
+    ]);
     if let Some(display) = &hardware.display {
         lines.push(format!("Display: {}x{} at {} Hz", display.width, display.height, display.refresh_hz));
     }
@@ -59,7 +67,6 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
     if let Some(session) = session {
         let ended = session.started.parse::<u64>().map(|at| crate::omoio_log::stamp(at.saturating_mul(1000)));
         lines.push(String::new());
-        lines.push(format!("Game: {} ({}, {:?})", session.title, session.title_id, session.console));
         lines.push(format!(
             "Session: {} UTC, {} seconds, {}",
             ended.unwrap_or_default(),
@@ -67,14 +74,41 @@ fn compose(app: &AppHandle, session: Option<&Session>) -> String {
             session.ending.describe().to_lowercase()
         ));
         lines.extend(session.summary.clone());
-        if let Ok((backend, game)) = crate::commands::game_and_emulator(app, &session.title_id) {
-            lines.push(format!("Picture now: {}", picture_line(app, backend, &game)));
-        }
         lines.push(format!("\n==== The session's log ====\n{}", read(Path::new(&session.log_file))));
     }
     let ours = crate::omoio_log::read().map(|log| ends(&log, HALF)).unwrap_or_default();
     lines.push(format!("\n==== Omoio's log ====\n{ours}"));
     lines.join("\n")
+}
+
+/// Which copy of which game, in which emulator, with whose controllers.
+fn game_lines(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &crate::core::library::Game) -> Vec<String> {
+    let running = backend.running_version(app, game).map(|version| format!(", version {version}")).unwrap_or_default();
+    let connected = crate::pads::connected();
+    let players = crate::controllers::current(app, &game.title_id, &connected).players;
+    vec![
+        format!("Game: {} ({}, {:?}{running})", game.title, game.title_id, game.console),
+        format!("Played in: {} {}", backend.name(), backend.detect_version(app).unwrap_or_else(|| "not installed".into())),
+        format!("Controllers: {}", player_words(&players, &connected)),
+        format!("Picture now: {}", picture_line(app, backend, game)),
+    ]
+}
+
+/// Who plays with what, and what is plugged in besides.
+fn player_words(players: &[Player], connected: &[Pad]) -> String {
+    let is_in = |pad: &Pad| connected.iter().any(|each| each.device == pad.device);
+    let mut words: Vec<String> = players
+        .iter()
+        .enumerate()
+        .filter(|(_, player)| !player.pad.is_none())
+        .map(|(at, Player { pad, .. })| {
+            let away = if is_in(pad) || pad.is_keyboard() { "" } else { " (not plugged in)" };
+            format!("player {} has {}{away}", at + 1, pad.name)
+        })
+        .collect();
+    let spare = connected.iter().filter(|pad| !players.iter().any(|player| player.pad.device == pad.device));
+    words.extend(spare.map(|pad| format!("nobody has {}", pad.name)));
+    if words.is_empty() { "none".to_string() } else { words.join(", ") }
 }
 
 /// What decides how large and how fast a game is drawn, less what the lines
@@ -510,6 +544,25 @@ mod tests {
         assert_eq!(line, "2560 x 1440, set to 200. Sized by Omoio: 150%");
         assert_eq!(cleaned(&line), line);
         assert_eq!(picture_words(None, None), "not known. Sized by Omoio: no");
+    }
+
+    #[test]
+    fn the_controllers_are_told_with_who_has_them() {
+        let pad = |device: &str, name: &str, handler: &str| Pad {
+            device: device.into(),
+            name: name.into(),
+            handler: handler.into(),
+            family: "generic".into(),
+        };
+        let player = |pad: Pad| Player { pad, buttons: Default::default(), mouse: 100 };
+        let (xbox, sony) = (pad("XInput Pad #1", "Xbox controller 1", "XInput"), pad("DualSense 0", "DualSense", "SDL"));
+        let nobody = player(pad("", "No controller", crate::core::pad_layout::NO_PAD));
+        assert_eq!(
+            player_words(&[player(xbox.clone()), nobody.clone()], &[sony]),
+            "player 1 has Xbox controller 1 (not plugged in), nobody has DualSense"
+        );
+        assert_eq!(player_words(&[nobody.clone(), player(xbox.clone())], &[xbox]), "player 2 has Xbox controller 1");
+        assert_eq!(player_words(&[nobody], &[]), "none");
     }
 
     fn cleaned(line: &str) -> String {

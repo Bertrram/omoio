@@ -422,9 +422,9 @@ impl Now {
         } else if !moves.is_empty() {
             ""
         } else if rows.iter().any(|row| row.id != "picture" || !row.button.is_empty()) {
-            "If none of this helps, save a report under Logs in Omoio's settings on the desktop, and share it on Omoio's Discord."
+            "If none of this helps, press Something wrong? on the game's page on the desktop, and share the report on Omoio's Discord."
         } else {
-            "Omoio has nothing more to offer here. If the game still runs slowly, save a report under Logs in Omoio's settings on the desktop, and share it on Omoio's Discord."
+            "Omoio has nothing more to offer here. If the game still runs slowly, press Something wrong? on the game's page on the desktop, and share the report on Omoio's Discord."
         };
         let note = note.to_string();
         let emulator = self.emulator;
