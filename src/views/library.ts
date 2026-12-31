@@ -116,7 +116,7 @@ let carryOn: { titleId: string; key: string; element: HTMLElement } | null = nul
 /// then what to press first.
 function hero(game: Game, setUp: boolean, waits: boolean): HTMLElement {
   const { rpcs3Version, firmwareVersion } = store.get();
-  const key = JSON.stringify([game, setUp, waits, rpcs3Version, firmwareVersion, new Date().toDateString()]);
+  const key = JSON.stringify([game, setUp, waits, firmwareVersion === null && Boolean(rpcs3Version), new Date().toDateString()]);
   if (carryOn && (carryOn.key === key || (carryOn.titleId === game.title_id && isStarting()))) return carryOn.element;
 
   const element = document.createElement("div");
@@ -222,10 +222,12 @@ export function renderLibrary(): View {
     state.noticeStop,
     state.libraryConsole,
     state.librarySort,
-    state.rpcs3Version,
-    state.firmwareVersion,
+    // Only what the page says of them. Their answers come one by one while
+    // Omoio starts, and each would draw every tile again.
+    state.firmwareVersion === null,
+    state.firmwareVersion === null && Boolean(state.rpcs3Version),
     state.emulators,
-    state.joining,
+    state.games?.length === 0 && state.joining,
     new Date().toDateString(),
   ];
   const stale = drawn && !drawn.view.content.isConnected && drawn.view.content.querySelector(".set-up");

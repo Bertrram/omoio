@@ -196,6 +196,11 @@ export async function listGames(): Promise<Game[]> {
   }
 }
 
+/// The library is on the screen for the first time, for Omoio's log.
+export function libraryDrawn(): Promise<void> {
+  return invoke("library_drawn");
+}
+
 /// Set once when reading the library had to keep a copy of it, otherwise null.
 export function libraryNotice(): Promise<string | null> {
   return inWords("library_notice");
@@ -2320,9 +2325,9 @@ export interface CollectedHats {
   whole: boolean;
 }
 
-/// The newest game first.
-export function collectedHats(): Promise<CollectedHats[]> {
-  return invoke("collected_hats");
+/// The newest game first. `worn` are the hats on the player's figures.
+export function collectedHats(worn: number[]): Promise<CollectedHats[]> {
+  return invoke("collected_hats", { worn });
 }
 
 /// A Skylander the player has used, and how far it has come, read from its

@@ -3916,8 +3916,9 @@ function firstTab(): number {
 
 /// Reads what is on the portal, after any change under way. Usually quick,
 /// so the notice only comes up when the emulator takes its time. The saved
-/// figures and the villains show at once, and again once the portal is
-/// read, in case a change under way made a figure meanwhile.
+/// figures and the villains show at once, and are read again once the portal
+/// is, in case a change under way made a figure meanwhile. The menu is only
+/// drawn again for something new: a game runs under it.
 async function refresh() {
   const looking: Notice = { kind: "working", title: t("Reading the portal…") };
   const slow = window.setTimeout(() => ready && !working && notify(looking), 400);
@@ -3928,6 +3929,9 @@ async function refresh() {
   // A villain caught since the menu was last open stands out until the next time.
   const before = caughtBefore;
   await takeLists(before);
+  buildTabs();
+  render();
+  const drawn = drawnFrom();
   const names = await reading;
   window.clearTimeout(slow);
   if (names) {
@@ -3937,9 +3941,17 @@ async function refresh() {
     if (notice === looking) notify(null);
   }
   await takeLists(before);
+  if (drawnFrom() === drawn) return;
+  buildTabs();
+  render();
 }
 
-/// Lists the saved figures and the villains, marking those caught since
+/// What `refresh` reads, as it is now.
+function drawnFrom(): string {
+  return JSON.stringify([mine, modeTraps, pairs, lately, villainList, onPortal, slotFiles, [...guests], toldJoining]);
+}
+
+/// Reads the saved figures and the villains, marking those caught since
 /// `before`.
 async function takeLists(before: Set<number> | null) {
   const [files, found, mixed, last, ofMode] = await Promise.all([
@@ -3957,8 +3969,6 @@ async function takeLists(before: Set<number> | null) {
   const caught = new Set(found.filter((villain) => villain.caught).map((villain) => villain.id));
   caughtNew = before ? new Set([...caught].filter((id) => !before.has(id))) : new Set();
   caughtBefore = caught;
-  buildTabs();
-  render();
 }
 
 // ---- the pad ----

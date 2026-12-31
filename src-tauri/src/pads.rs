@@ -847,6 +847,7 @@ fn watch() {
             // an axis until it moves.
             let mut rests: HashMap<(String, Option<u16>, Option<u16>), Rests> = HashMap::new();
             let mut logged = String::new();
+            let mut listed = 0;
             let mut looks: u32 = 0;
             loop {
                 let asked = LOOK_AGAIN.load(Ordering::SeqCst);
@@ -944,28 +945,29 @@ fn watch() {
                 let found = crate::sony_pad::found();
                 with_unlisted(&mut now, &read_over_hid(&found, crate::switch_pro::found()), reported);
                 hearings.retain(|device, _| now.iter().any(|s| s.pad.device == *device));
-                // XInput is asked about every two seconds or so here, for the
-                // log and `connected_lately`: asking about an empty slot
-                // takes a while.
-                if looks % 128 == 0 {
-                    let answering = xinput_in_use();
-                    *SLOTS.lock().unwrap() = answering;
+                // As a pad comes or goes, and otherwise every two seconds or
+                // so: asking XInput about an empty slot takes a while, and
+                // this thread runs all through a game, where a description
+                // made at every look would be thrown away 60 times a second.
+                if looks % 128 == 0 || left || asked || now.len() != listed {
+                    listed = now.len();
+                    let slots = xinput_in_use();
+                    SLOTS.lock().unwrap().clone_from(&slots);
+                    let status = gilrs.as_ref().map(|_| ()).map_err(Clone::clone);
+                    let described = describe(
+                        &status,
+                        &now,
+                        &found,
+                        &crate::switch_pro::game_controllers(),
+                        &shown(&slots, &now, apart()),
+                        apart(),
+                    );
+                    if described != logged {
+                        crate::omoio_log::line(&described);
+                        logged = described;
+                    }
                 }
-                let slots = SLOTS.lock().unwrap().clone();
                 looks = looks.wrapping_add(1);
-                let status = gilrs.as_ref().map(|_| ()).map_err(Clone::clone);
-                let described = describe(
-                    &status,
-                    &now,
-                    &found,
-                    &crate::switch_pro::game_controllers(),
-                    &shown(&slots, &now, apart()),
-                    apart(),
-                );
-                if described != logged {
-                    crate::omoio_log::line(&described);
-                    logged = described;
-                }
                 *seen().lock().unwrap() = Some(now);
                 if asked {
                     LOOK_AGAIN.store(false, Ordering::SeqCst);
@@ -1394,10 +1396,13 @@ fn ids_before(
 }
 
 /// Everything held on any pad plugged in here, for a menu any player may
-/// use. Never what a friend holds.
+/// use. Never what a friend holds. Asked many times a second, so of the XInput
+/// slots only those that had a pad at `watch`'s last look: one plugged in since
+/// is heard within two seconds or so.
 pub fn held_anywhere() -> Vec<&'static str> {
-    let mut all: Vec<&'static str> = (0..4).filter_map(own_xinput_state).flat_map(|(held, _)| held).collect();
     watch();
+    let slots = SLOTS.lock().unwrap().clone();
+    let mut all: Vec<&'static str> = slots.into_iter().filter_map(|slot| own_xinput_state(slot as u32)).flat_map(|(held, _)| held).collect();
     if let Some(seen) = seen().lock().unwrap().as_ref() {
         for pad in seen.iter().filter(|pad| !maybe_the_friends(pad, apart())) {
             all.extend(pad.held.iter().copied());

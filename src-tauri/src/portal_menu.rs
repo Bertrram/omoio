@@ -548,6 +548,7 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
     let library = crate::core::library::Library::load(&data.join("library.json"));
     let (pictures, symbols) = crate::collection::pictures(&data, library.games());
     let hats = crate::hat_stats::Hats::load(&data, &library);
+    let last_used = crate::upgrades::LastUsed::load(&data);
     let files = folder(app).ok().and_then(|dir| std::fs::read_dir(dir).ok());
     files
         .into_iter()
@@ -558,7 +559,7 @@ pub fn used_skylanders(app: &AppHandle) -> Vec<UsedSkylander> {
         .filter_map(|path| {
             let figure = as_it_was(&path)?;
             let mut progress = figure_data::progress(&figure)?;
-            let hat_does = progress.hat_id.and_then(|hat| hats.of(hat, crate::upgrades::last_game(&data, &path).as_deref()));
+            let hat_does = progress.hat_id.and_then(|hat| hats.of(hat, last_used.game(&path)));
             let hat_picture = progress.hat_id.and_then(|hat| hats.picture(hat));
             progress.hat = progress.hat.or_else(|| hats.name(progress.hat_id?).map(str::to_string));
             let (id, variant) = (figure_data::id(&figure), figure_data::variant(&figure));

@@ -12,6 +12,7 @@ import {
   getFirmwareVersion,
   getRpcs3Version,
   getSettings,
+  libraryDrawn,
   libraryNotice,
   listGames,
   onBigPicture,
@@ -120,6 +121,8 @@ let pageShown: string | null = null;
 /// none but Files, and drawing the others again would take what is being
 /// typed in them.
 let settingsFrom: unknown[] | null = null;
+/// The log has been told that the library is there.
+let libraryTold = false;
 /// The game just left, whose tile gets the keyboard back.
 let gameLeft: string | null = null;
 /// Where the keyboard was when Big Picture opened.
@@ -200,6 +203,10 @@ store.subscribe((state) => {
           : state.view;
     if (page !== pageShown) content.scrollTop = 0;
     pageShown = page;
+    if (!libraryTold && state.view === "library" && state.games) {
+      libraryTold = true;
+      requestAnimationFrame(() => void libraryDrawn());
+    }
   };
   Promise.resolve()
     .then(() => (search ? renderSettingsSearch() : draw()))

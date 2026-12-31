@@ -233,6 +233,8 @@ function listGetter(label: string, console?: Console, start = false): HTMLElemen
 
 /// The page on screen and what it was drawn from.
 let drawn: { from: unknown[]; view: View } | null = null;
+/// What was asked for last. The answers can come in another order.
+let asked: unknown[] = [];
 
 /// The page as it is while only the game open at the side changes, so the
 /// tiles keep their scroll and their focus.
@@ -243,8 +245,10 @@ export async function renderCatalogue(): Promise<View> {
     markPicked(drawn.view.content);
     return drawn.view;
   }
+  asked = from;
   const view = await drawCatalogue();
-  drawn = { from, view };
+  // The page leaves an answer that came late alone, and so must this.
+  if (asked === from) drawn = { from, view };
   return view;
 }
 

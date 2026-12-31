@@ -1,6 +1,6 @@
 use crate::core::picture::Screen;
 use crate::core::types::{CpuInfo, DisplayInfo, GpuInfo, HardwareInfo, MemoryInfo};
-use sysinfo::System;
+use sysinfo::{CpuRefreshKind, MemoryRefreshKind, System};
 use windows::core::PCWSTR;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
@@ -80,9 +80,10 @@ fn power_of(line: u8, saver: u8) -> Power {
 }
 
 fn detect_cpu_and_memory() -> (CpuInfo, MemoryInfo) {
-    let mut sys = System::new_all();
-    sys.refresh_cpu_all();
-    sys.refresh_memory();
+    // These two alone: `new_all` goes through every process as well.
+    let mut sys = System::new();
+    sys.refresh_cpu_list(CpuRefreshKind::nothing());
+    sys.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
 
     let brand = sys
         .cpus()
@@ -200,6 +201,14 @@ fn detect_display(device: Option<&str>) -> Option<DisplayInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_processor_and_the_memory_are_told() {
+        let (cpu, memory) = detect_cpu_and_memory();
+        assert!(!cpu.brand.is_empty() && cpu.brand != "Unknown CPU", "{}", cpu.brand);
+        assert!(cpu.logical_cores > 0 && cpu.logical_cores >= cpu.physical_cores.unwrap_or(0));
+        assert!(memory.total_bytes > 1 << 30, "{}", memory.total_bytes);
+    }
 
     #[test]
     fn a_screen_just_under_a_whole_rate_is_at_it() {

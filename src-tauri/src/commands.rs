@@ -9,14 +9,21 @@ use crate::core::types::{GameEntry, HardwareInfo, Progress};
 use crate::hardware;
 use crate::import;
 use crate::session::{Playing, Session};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[tauri::command]
-pub fn get_hardware_info() -> HardwareInfo {
-    hardware::detect()
+pub async fn get_hardware_info() -> Result<HardwareInfo, String> {
+    off_the_window(hardware::detect).await
+}
+
+/// The library is on the screen for the first time, with its games.
+#[tauri::command]
+pub fn library_drawn() {
+    crate::omoio_log::line("Omoio's library is on the screen");
 }
 
 #[derive(Default)]
@@ -478,8 +485,8 @@ pub fn resume_game(app: AppHandle) {
 
 /// The pads plugged in, so Big Picture names buttons as printed on them.
 #[tauri::command]
-pub fn pads_connected() -> Vec<crate::core::pad_layout::Pad> {
-    crate::pads::connected()
+pub async fn pads_connected() -> Result<Vec<crate::core::pad_layout::Pad>, String> {
+    off_the_window(crate::pads::connected).await
 }
 
 /// The pads the controller step listens to. Asking also keeps Big Picture's
@@ -1084,10 +1091,11 @@ pub struct CatalogueView {
 
 /// Every console's list, put together and narrowed by the filter.
 #[tauri::command]
-pub fn catalogue(
-    app: AppHandle,
-    filter: crate::core::catalogue::Filter,
-) -> Result<CatalogueView, String> {
+pub async fn catalogue(app: AppHandle, filter: crate::core::catalogue::Filter) -> Result<CatalogueView, String> {
+    off_the_window(move || narrowed(&app, &filter)).await?
+}
+
+fn narrowed(app: &AppHandle, filter: &crate::core::catalogue::Filter) -> Result<CatalogueView, String> {
     use crate::core::catalogue::{fold, group, pick};
 
     let mut entries = Vec::new();
@@ -1103,7 +1111,7 @@ pub fn catalogue(
             console: backend.console(),
             name: backend.console().short(),
         });
-        match backend.catalogue(&app) {
+        match backend.catalogue(app) {
             Some(found) => {
                 entries.extend(found);
                 sources.push(CatalogueSource { label, url });
@@ -1112,11 +1120,11 @@ pub fn catalogue(
         }
     }
 
-    let (total, mut shown) = pick(group(entries), &filter);
+    let (total, mut shown) = pick(group(entries), filter);
 
     // A game counts as owned through any of its releases, or by its name
     // where the list carries no ids.
-    let library = Library::load(&library_path(&app)?);
+    let library = Library::load(&library_path(app)?);
     for listing in &mut shown {
         listing.features = crate::backends::for_console(listing.console)
             .map(|backend| backend.features())
@@ -1143,8 +1151,22 @@ pub fn catalogue(
 /// it. A drive that is asleep can take many seconds to answer, and one on the
 /// network that is gone longer, so it is never done on the window's thread,
 /// nor on the few threads the running game's watcher shares with the rest.
-pub(crate) async fn off_the_window<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(job).await.map_err(|e| e.to_string())
+pub(crate) async fn off_the_window<T: Send + 'static, J: FnOnce() -> T + Send + 'static>(job: J) -> Result<T, String> {
+    let timed = move || {
+        let begun = std::time::Instant::now();
+        let done = job();
+        crate::omoio_log::if_slow(job_name::<J>(), begun.elapsed(), false);
+        done
+    };
+    tauri::async_runtime::spawn_blocking(timed).await.map_err(|e| e.to_string())
+}
+
+/// What the log calls a job, by where in Omoio's code it is written, such as
+/// `commands::list_games`.
+fn job_name<J>() -> &'static str {
+    let written = std::any::type_name::<J>();
+    let function = written.split("::{{closure}}").next().unwrap_or(written);
+    function.split_once("::").map_or(function, |(_, within)| within)
 }
 
 #[tauri::command]
@@ -2047,10 +2069,11 @@ pub struct CompatView {
 }
 
 #[tauri::command]
-pub fn game_compatibility(app: AppHandle, title_id: String) -> CompatView {
-    let (entry, stale) = rpcs3::compat::look_up(&app, &title_id);
-    let have_list = rpcs3::compat::have_list(&app);
+pub async fn game_compatibility(app: AppHandle, title_id: String) -> Result<CompatView, String> {
+    off_the_window(move || compat_view(rpcs3::compat::look_up(&app, &title_id))).await
+}
 
+fn compat_view(rpcs3::compat::Found { entry, stale, have_list }: rpcs3::compat::Found) -> CompatView {
     match entry.as_ref().and_then(|e| {
         rpcs3::compat::describe(&e.status).map(|d| (e, d))
     }) {
@@ -3504,13 +3527,17 @@ pub async fn portal_load_halves(app: AppHandle, halves: [(usize, String); 2]) ->
 /// it is, so none of their own go missing, except a Creation Crystal, which
 /// only Imaginators has a place for.
 #[tauri::command]
-pub fn figures(app: AppHandle, playable: Option<bool>) -> Vec<crate::portal_menu::Figure> {
+pub async fn figures(app: AppHandle, playable: Option<bool>) -> Result<Vec<crate::portal_menu::Figure>, String> {
+    off_the_window(move || read_figures(&app, playable.unwrap_or(false))).await
+}
+
+fn read_figures(app: &AppHandle, playable: bool) -> Vec<crate::portal_menu::Figure> {
     use crate::core::figures::{game_from_title, reads};
     use crate::core::vehicles::plays_on;
-    let playing = playable.unwrap_or(false).then(|| app.state::<Session>().playing()).flatten();
+    let playing = playable.then(|| app.state::<Session>().playing()).flatten();
     let game = playing.as_ref().and_then(|playing| game_from_title(&playing.title));
     let console = playing.map(|playing| playing.console);
-    crate::portal_menu::list(&app)
+    crate::portal_menu::list(app)
         .into_iter()
         .filter(|figure| {
             if figure.brought && figure.kind != Some(crate::core::figures::Kind::Crystal) {
@@ -3525,8 +3552,8 @@ pub fn figures(app: AppHandle, playable: Option<bool>) -> Vec<crate::portal_menu
 
 /// Trap Team's villains: which the user has caught, and the trap holding each.
 #[tauri::command]
-pub async fn villains(app: AppHandle) -> Vec<crate::portal_menu::VillainState> {
-    crate::portal_menu::villains(&app)
+pub async fn villains(app: AppHandle) -> Result<Vec<crate::portal_menu::VillainState>, String> {
+    off_the_window(move || crate::portal_menu::villains(&app)).await
 }
 
 /// The traps of the game mode that is on.
@@ -4064,8 +4091,8 @@ pub async fn get_figure_pictures(
 
 /// The Skylanders the user has played, for their overview.
 #[tauri::command]
-pub async fn used_skylanders(app: AppHandle) -> Vec<crate::portal_menu::UsedSkylander> {
-    crate::portal_menu::used_skylanders(&app)
+pub async fn used_skylanders(app: AppHandle) -> Result<Vec<crate::portal_menu::UsedSkylander>, String> {
+    off_the_window(move || crate::portal_menu::used_skylanders(&app)).await
 }
 
 /// One saved Skylander's upgrades by name, with their icons, each bought or
@@ -4079,15 +4106,16 @@ pub async fn skylander_upgrades(app: AppHandle, name: String) -> Result<Option<c
 /// What every hat read from the user's games does, for the Skylanders page.
 #[tauri::command]
 pub async fn skylander_hats(app: AppHandle) -> Result<crate::hat_stats::Overview, String> {
-    Ok(crate::hat_stats::overview(&omoio_data_dir(&app)?, crate::figure_pictures::READS_HATS))
+    off_the_window(move || Ok(crate::hat_stats::overview(&omoio_data_dir(&app)?, crate::figure_pictures::READS_HATS))).await?
 }
 
 /// Which hats the player has collected in each of their Skylanders games, from
-/// the games' own saves. `null` for a game whose saves can't tell.
+/// the games' own saves. `null` for a game whose saves can't tell. `worn` are
+/// the hats on their figures, which the page has from `used_skylanders`:
+/// going through every figure file again for them took as long as that did.
 #[tauri::command]
-pub async fn collected_hats(app: AppHandle) -> Result<Vec<crate::collected_hats::InGame>, String> {
-    let worn = crate::portal_menu::used_skylanders(&app).into_iter().filter_map(|figure| figure.progress.hat_id).collect();
-    Ok(crate::collected_hats::of_library(&app, &Library::load(&library_path(&app)?), &worn))
+pub async fn collected_hats(app: AppHandle, worn: BTreeSet<u16>) -> Result<Vec<crate::collected_hats::InGame>, String> {
+    off_the_window(move || Ok(crate::collected_hats::of_library(&app, &Library::load(&library_path(&app)?), &worn))).await?
 }
 
 #[tauri::command]
@@ -4099,7 +4127,7 @@ pub fn stop_figure_pictures() {
 /// page.
 #[tauri::command]
 pub async fn skylanders_collection(app: AppHandle) -> Result<crate::collection::Collection, String> {
-    Ok(crate::collection::collect(&omoio_data_dir(&app)?))
+    off_the_window(move || Ok(crate::collection::collect(&omoio_data_dir(&app)?))).await?
 }
 
 /// What is held on a pad right now, for lighting the drawing and recording a
@@ -4121,6 +4149,17 @@ mod tests {
         assert_eq!(put_over(failed(), false), Err(SWAP_NOT_SAVED.to_string()));
         // One that went on is on, whatever became of the other.
         assert_eq!(put_over(Ok(vec!["Batman".into()]), false), Ok(vec!["Batman".to_string()]));
+    }
+
+    #[test]
+    fn a_slow_job_is_called_by_the_command_it_is_for() {
+        fn name_of<J: FnOnce()>(_: J) -> &'static str {
+            job_name::<J>()
+        }
+        async fn a_command() -> &'static str {
+            name_of(|| ())
+        }
+        assert_eq!(tauri::async_runtime::block_on(a_command()), "commands::tests::a_slow_job_is_called_by_the_command_it_is_for::a_command");
     }
 
     /// A command that isn't async runs on the window's thread, and these look
@@ -4147,6 +4186,15 @@ mod tests {
             "get_rpcs3_version",
             "previous_rpcs3",
             "emulator_versions",
+            // These read long lists, or every figure file the player has.
+            "catalogue",
+            "game_compatibility",
+            "figures",
+            "villains",
+            "used_skylanders",
+            "skylander_hats",
+            "collected_hats",
+            "skylanders_collection",
         ] {
             assert!(source.contains(&format!("#[tauri::command]\npub async fn {name}(")), "{name}");
         }

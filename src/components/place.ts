@@ -117,7 +117,14 @@ export function searchField(placeholder: string, typed: (text: string) => void):
   input.type = "text";
   input.placeholder = placeholder;
   input.setAttribute("aria-label", placeholder);
-  input.oninput = () => typed(input.value.trim());
+  // The list isn't made anew for every letter, only once the typing rests. An
+  // emptied box brings everything back at once.
+  let pause: number | undefined;
+  input.oninput = () => {
+    window.clearTimeout(pause);
+    if (input.value) pause = window.setTimeout(() => typed(input.value.trim()), 100);
+    else typed("");
+  };
   box.append(input);
   return box;
 }
