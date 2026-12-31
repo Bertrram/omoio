@@ -39,7 +39,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
 const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.6.0/omoio-portraits.exe";
-const READER_SHA256: &str = "ba92ed98bdf056a7e08f6cbfa78b5e944016dbb510f4ae627d2e153f51ae22cd";
+const READER_SHA256: &str = "50bfe6cf33dfafbd9cf2d0a62033628e00398828d1a32903c907629acb1fc5fe";
 const READER: &str = "omoio-portraits.exe";
 /// Whether the reader at `READER_URL` writes each Skylander's upgrades too
 /// (upgrades.rs) and takes the language for them. v0.5.0 is the first that
