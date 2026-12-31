@@ -1013,6 +1013,22 @@ test("The catalogue's panel follows an import of a game the list has no ids for"
   store.setGames([]);
 });
 
+test("The library isn't drawn again for an answer that changes nothing on it", async () => {
+  const { rpcs3Version, firmwareVersion } = store.get();
+  store.setGames([{ ...OWNED, available: true, set_up: true, played_seconds: 0, last_played: 1_700_000_000 } as Game]);
+  store.setEmulators([{ console: "ps3", version: "1" }] as never);
+  const page = onScreen(renderLibrary().content);
+  store.setRpcs3Version("0.0.38");
+  store.setFirmwareVersion("4.91");
+  store.setJoining(true);
+  check(renderLibrary().content === page, "drawn again with everything there");
+  store.setFirmwareVersion(null);
+  check(renderLibrary().content !== page && renderLibrary().content.querySelector(".set-up") !== null, "nothing said of a firmware that is missing");
+  store.setJoining(false);
+  store.setRpcs3Version(rpcs3Version ?? null);
+  store.setFirmwareVersion(firmwareVersion ?? null);
+});
+
 const OWNED = { title_id: "BLES00001", title: "A game", console: "ps3", features: { updates: false } } as Game;
 const UNREAD = "Omoio couldn't read the copies.";
 
@@ -1353,6 +1369,35 @@ test("SuperChargers Racing says what its pieces do there, and offers no game mod
   field.value = "tempest";
   field.dispatchEvent(new Event("input"));
   check(menu.querySelector(".portal-item")?.textContent?.includes("Tempest Timer") === true, "a trap is found by its name");
+});
+
+test("The portal menu opens without being drawn twice, and shows a figure made meanwhile", async () => {
+  const bash = { name: "Bash", path: "C:/Bash.sky", id: 4, variant: 0, kind: "character", element: "earth", brought: false } as const;
+  const tileOf = (menu: HTMLElement) => menu.querySelector(".portal-item");
+  await portalMenu("giants", "wii", "none", [bash], MADE);
+  // Once it has the figures it waits for the portal.
+  let read = (_: string[]) => {};
+  const open = async (after: Partial<Figure>[]) => {
+    const menu = document.getElementById("portal")!;
+    const asked = () => called.filter((each) => each === "figures").length;
+    const before = asked();
+    answer("portal_figures", () => new Promise((resolve) => (read = resolve)));
+    send("portal-menu", { open: false, family: "keyboard" });
+    send("portal-menu", { open: true, family: "keyboard" });
+    await until(() => asked() > before, "the figures");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const first = tileOf(menu);
+    answer("figures", () => after);
+    read(["", ""]);
+    await until(() => asked() > before + 1, "the figures again");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return tileOf(menu) === first;
+  };
+  check(await open([bash]), "the same menu drawn twice");
+  check(!(await open([bash, { ...bash, name: "Zap", path: "C:/Zap.sky", id: 5 }])), "a figure made meanwhile isn't there");
+  const menu = document.getElementById("portal")!;
+  [...menu.querySelectorAll<HTMLButtonElement>(".portal-tab")].find((tab) => tab.textContent === "Saved")!.click();
+  check([...menu.querySelectorAll(".portal-item")].some((tile) => tile.textContent!.includes("Zap")), "it has no tile");
 });
 
 test("With only the game's own figures, those from earlier games are in a tab of their own", async () => {
@@ -3003,9 +3048,12 @@ test("Every hat has its picture, and those collected stand apart from those miss
     search.value = text;
     search.dispatchEvent(new Event("input"));
   };
-  type("rocky");
-  check(hatNames(page) === "Viking Helmet", "found by who wears it");
+  const before = hatTiles(page)[0];
+  for (const text of ["r", "ro", "rocky"]) type(text);
+  check(hatTiles(page)[0] === before, "the tiles made again while typing goes on");
+  await until(() => hatNames(page) === "Viking Helmet", "the one found by who wears it");
   type("");
+  check(hatTiles(page).length === 3, "all of them at once when the search is emptied");
 
   // The arrows move among them, and Tab goes past them all at once.
   const tiles = hatTiles(page);
@@ -3013,6 +3061,35 @@ test("Every hat has its picture, and those collected stand apart from those miss
   tiles[0].focus();
   tiles[0].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
   check(document.activeElement === tiles[2], "to the last one");
+});
+
+test("The Skylanders page is drawn again only for something new", async () => {
+  let worn: number[] = [];
+  const page = await atHats([rocky()], { hats: threeHats() }, [inTrapTeam([15], [1])]);
+  answer("collected_hats", (args) => {
+    worn = args.worn;
+    return [inTrapTeam([15], [1])];
+  });
+  const again = async () => {
+    const asked = () => called.filter((each) => each === "collected_hats").length;
+    const before = asked();
+    store.setView("library");
+    store.setView("skylanders");
+    await until(() => asked() > before, "the hats asked for again");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  const first = hatTiles(page)[0];
+  await again();
+  check(hatTiles(page)[0] === first && railItem(page, "Hats").isConnected, "the same answers");
+  check(worn.join() === "12", `the hats worn are passed on: ${worn}`);
+
+  answer("collected_hats", () => [inTrapTeam([1, 15], [])]);
+  await again();
+  check(railItem(page, "Hats").textContent!.endsWith("3/3") && hatTiles(page).every((tile) => tile.querySelector(".fig-have")), "a hat collected since");
+
+  answer("used_skylanders", () => [{ ...rocky(), nickname: "Pebble" }]);
+  await again();
+  check(hatTiles(page).some((tile) => tile.title.includes("Pebble")), "a figure renamed since");
 });
 
 test("A picture of a hat that won't load gives way to words, never to a drawing", async () => {
