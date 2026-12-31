@@ -7,6 +7,13 @@ use std::collections::VecDeque;
 /// The least that is sent, in kbit/s with everything in it.
 const LOWEST: f32 = 1_000.0;
 
+/// The least when packets get lost and none wait in a queue. Wi-Fi loses some
+/// however little is sent, and less would only make the picture worse. When
+/// more than `NARROW` is lost for a second or so, the line is taken to be
+/// narrower than this.
+const LEAST_AT_A_LOSS: f32 = 2_000.0;
+const NARROW: f32 = 0.15;
+
 /// The least while a queue empties, which on a line that carries little takes
 /// seconds otherwise.
 const LEAST_TO_EMPTY: f32 = 500.0;
@@ -252,7 +259,7 @@ impl Rate {
             self.total = (carries * 0.5).max(LEAST_TO_EMPTY);
         } else {
             self.after = None;
-            self.total = carries;
+            self.total = if self.loss > NARROW { carries } else { carries.max(LEAST_AT_A_LOSS.min(sent)) };
         }
         self.losses.clear();
         self.cut_at = Some(at_ms);
@@ -497,6 +504,15 @@ mod tests {
             fps = now;
         }
         assert_eq!((fps, changes), (60, 1));
+    }
+
+    #[test]
+    fn a_line_that_always_loses_some_keeps_all_its_pictures() {
+        let mut rate = Rate::new(Place::Elsewhere);
+        for turn in 0..1_200 {
+            let setting = rate.hear(Line { lost: 0.02, mended: 0.06, ..FINE }, turn * 100);
+            assert!(rate.total_kbps() >= 2_000 && setting.fps == 60, "{} kbit/s at {turn}", rate.total_kbps());
+        }
     }
 
     #[test]
