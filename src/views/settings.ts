@@ -42,6 +42,7 @@ import { button, confirming, factRow, row, savesTo, section, select, toggle, val
 import { language, LANGUAGES, plural, said, searchWords, t } from "../language";
 import lucideLicence from "../icons/LUCIDE-LICENSE.txt?raw";
 import { store, type SettingsPage } from "../state";
+import { whereCredit } from "../where/credit";
 import type { View } from "./view";
 
 /// The list of languages the General page opens at, if any.
@@ -366,7 +367,9 @@ async function aboutPage(): Promise<HTMLElement[]> {
   icons.right.append(read);
   // In the row itself, so it opens in a search too.
   icons.row.append(licence);
-  return [section(null, omoio.row, auto.row, news.row, icons.row)];
+  const places = row(t("Places in Skylanders"));
+  places.row.querySelector(".setting-hint")!.append(whereCredit());
+  return [section(null, omoio.row, auto.row, news.row, icons.row, places.row)];
 }
 
 async function filesPage(): Promise<HTMLElement[]> {

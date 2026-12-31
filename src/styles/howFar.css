@@ -1,0 +1,83 @@
+/* ---------- how far the player is ---------- */
+.far {
+  margin-bottom: var(--s5);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--panel);
+}
+.far-game {
+  display: flex;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  margin-top: var(--s2);
+}
+.far-game h3 {
+  flex: none;
+  width: 124px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.far-counts {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s2);
+}
+.far-count {
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: var(--s2) 10px;
+  border-radius: var(--r);
+  text-align: left;
+}
+.far-name {
+  color: var(--mute);
+  font-size: var(--fs-small);
+  line-height: 1.3;
+}
+.far-n {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+.far-n svg {
+  width: 13px;
+  height: 13px;
+  color: var(--go);
+}
+.far-count .tro-bar {
+  height: 4px;
+  margin-top: 3px;
+}
+.far-count:active {
+  background: var(--held);
+}
+@media (hover: hover) and (pointer: fine) {
+  .far-count:not(:active):hover {
+    background: var(--hover);
+  }
+}
+.far-note {
+  margin-top: var(--s3);
+  color: var(--dim);
+  font-size: var(--fs-small);
+}
+@container (max-width: 760px) {
+  .far-game {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .far-game h3 {
+    width: auto;
+  }
+  .far-counts {
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  }
+}

@@ -5,9 +5,9 @@ import { said, t } from "../language";
 import { copyOffered, figureRead, followRead, gigabytes, readAlone, readFigures, stopFigures, tellReads, wasStopped, wasTried, type FigureRead } from "./figureRead";
 import { mayReadNow } from "./readAlone";
 
-/// Gets the hats' pictures by itself while the Skylanders page is open, one
-/// game at a time, and says on the page how that goes. The same read brings
-/// the figures' pictures and the upgrades.
+/// Gets the pictures of the hats, trinkets and Legendary Treasures by itself
+/// while the Skylanders page is open, one game at a time, and says on the page
+/// how that goes. The same read brings the figures' pictures and the upgrades.
 
 type Source = SkylanderHats["read_from"][number];
 
@@ -95,14 +95,14 @@ interface Says {
 
 function says(source: Source, read: FigureRead): Says {
   const { title: game } = source;
-  const notYet = t("The hat pictures haven't been taken from {game} yet", { game });
+  const notYet = t("The pictures haven't been taken from {game} yet", { game });
   const inLibrary = gameOf(source);
   if (read.running && read.step === "copy") {
-    return { title: t("Making a temporary copy of {game}", { game }), text: t("The hat pictures are taken from it, and then Omoio deletes it."), button: t("Stop"), percent: read.percent };
+    return { title: t("Making a temporary copy of {game}", { game }), text: t("The pictures are taken from it, and then Omoio deletes it."), button: t("Stop"), percent: read.percent };
   }
   if (taking(source)) {
     return {
-      title: t("Taking the hat pictures from {game}", { game }),
+      title: t("Taking the pictures from {game}", { game }),
       text: t("They show here when it's done. Your Skylanders get their pictures and upgrades from it too."),
       button: t("Stop"),
       percent: read.percent,
@@ -120,7 +120,7 @@ function says(source: Source, read: FigureRead): Says {
     return { title: notYet, text, button: t("Make a copy"), percent: null };
   }
   if (wasStopped(source.title_id)) return { title: notYet, text: t("You stopped it. Do you want them here?"), button: t("Get pictures"), percent: null };
-  if (read.said) return { title: t("Couldn't take the hat pictures from {game}", { game }), text: said(read.said), button: t("Try again"), percent: null };
+  if (read.said) return { title: t("Couldn't take the pictures from {game}", { game }), text: said(read.said), button: t("Try again"), percent: null };
   return { title: notYet, text: t("Do you want them here?"), button: t("Get pictures"), percent: null };
 }
 
@@ -129,8 +129,8 @@ function says(source: Source, read: FigureRead): Says {
 export function noHatPictures(locked: string | null): HTMLElement {
   const box = node("div", "hats-read alone");
   box.append(
-    node("h2", "", locked ? t("Couldn't take the hat pictures from {game}", { game: locked }) : t("No hat pictures yet")),
-    node("p", "", locked ? t("Pictures can't be read from an encrypted PS3 disc image. A decrypted image or the game's folder gives them.") : t("Omoio takes them from your own copy of Imaginators, SuperChargers or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii."))
+    node("h2", "", locked ? t("Couldn't take the pictures from {game}", { game: locked }) : t("No hat pictures yet")),
+    node("p", "", locked ? t("Pictures can't be read from an encrypted PS3 disc image. A decrypted image or the game's folder gives them.") : t("Omoio takes them from your own copy of Imaginators, SuperChargers, SWAP Force or Trap Team on Wii U, SWAP Force, Trap Team or Giants on PS3, or Spyro's Adventure on Wii."))
   );
   return box;
 }

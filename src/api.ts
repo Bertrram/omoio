@@ -2416,6 +2416,9 @@ export interface HatBonuses {
   armor: number;
   speed: number;
   elemental: number;
+  health: number;
+  /// How much harder a critical hit is.
+  critical_damage: number;
 }
 
 /// Every hat read from the player's games, by number.
@@ -2429,6 +2432,8 @@ export interface SkylanderHats {
     games: SkylandersGame[];
     /// What it does in each of those, where that was read.
     read: { game: SkylandersGame; bonuses: HatBonuses }[];
+    /// Where it is found, in the words of the games that say so.
+    where: { game: SkylandersGame; text: string }[];
   }[];
   /// The names of all the hats Omoio knows, by number, read or not.
   names: Record<number, string>;
@@ -2443,19 +2448,66 @@ export function skylanderHats(): Promise<SkylanderHats> {
   return invoke("skylander_hats");
 }
 
-/// The hats collected in one of the player's games, from its own saves.
-export interface CollectedHats {
-  game: SkylandersGame;
-  /// Null when it hasn't been saved in, or its saves can't tell. A hat in
-  /// neither list is one they say nothing sure about.
+/// What one game's saves say of its hats, trinkets or treasures.
+export interface InSaves {
+  /// By number. Null when it hasn't been saved in, or its saves can't tell.
+  /// One in neither list is one they say nothing sure about.
   collected: { has: number[]; lacks: number[] } | null;
   /// Every save of it could be read.
   whole: boolean;
 }
 
-/// The newest game first. `worn` are the hats on the player's figures.
-export function collectedHats(worn: number[]): Promise<CollectedHats[]> {
-  return invoke("collected_hats", { worn });
+/// The hats collected in one of the player's games, from its own saves, and
+/// its trinkets and Legendary Treasures.
+export interface CollectedHats extends InSaves {
+  game: SkylandersGame;
+  /// Null for a game that has none, and so for the treasures.
+  trinkets: InSaves | null;
+  treasures: InSaves | null;
+}
+
+/// The newest game first. `figures` are the player's, as what they wear is
+/// had too.
+export function collectedHats(figures: UsedSkylander[]): Promise<CollectedHats[]> {
+  return invoke("collected_hats", {
+    worn: {
+      hats: figures.flatMap(({ hat_id: hat }) => hat ?? []),
+      trinkets: figures.flatMap(({ trinket_id: trinket }) => trinket ?? []),
+    },
+  });
+}
+
+/// A trinket or Legendary Treasure as read from the player's own copy.
+export interface Find {
+  /// Its number in its own game, as `CollectedHats` has it.
+  id: number;
+  name: string;
+  /// The file with its picture.
+  picture: string | null;
+  level: string | null;
+  /// The game's own sentence on where it is found.
+  where: string | null;
+  /// By the reader's word for the stat, `luck` or `ranged_resistance`. There
+  /// may be one the page has no words for.
+  adds: { stat: string; amount: number }[];
+  /// In gold, and the Portal Master rank it takes, for one that is sold.
+  price: number | null;
+  rank: number | null;
+}
+
+/// The trinkets and Legendary Treasures of the player's games.
+export interface SkylanderFinds {
+  /// The games in the library that have any, the newest first. Null for a
+  /// kind the game doesn't have, and empty until it has been read.
+  games: { game: SkylandersGame; trinkets: Find[] | null; treasures: Find[] | null }[];
+  /// The games with some to read, the newest first.
+  read_from: { title_id: string; title: string; again: boolean }[];
+  /// The newest left out of those because its disc image is encrypted.
+  locked: string | null;
+}
+
+export function skylanderFinds(): Promise<SkylanderFinds> {
+  return invoke("skylander_finds");
 }
 
 /// A Skylander the player has used, and how far it has come, read from its
@@ -2489,6 +2541,8 @@ export interface UsedSkylander {
   nickname: string | null;
   hat: string | null;
   hat_id: number | null;
+  /// The trinket it wears, by Trap Team's number.
+  trinket_id: number | null;
   /// What its hat adds, once a game's hats have been read. `from` is the game
   /// that says so, when it isn't the one the figure was last used in.
   hat_does: { bonuses: HatBonuses; from: SkylandersGame | null } | null;

@@ -19,6 +19,7 @@ import {
 } from "../skylanders";
 import { store } from "../state";
 import { changeScreen } from "./changeFigure";
+import { readThings, thingsRow, type Things } from "./finds";
 import { upgradesScreen } from "./upgrades";
 import { h, listPage, navButton, row, type Kit, type Screen } from "./kit";
 import { locale, parts, t } from "../language";
@@ -30,6 +31,8 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
   /// How many of the Skylanders in the newest of the player's games, which
   /// takes those of the older ones too, have been used.
   let count: SkylandersCollection["used"][number] | undefined;
+  /// The hats, trinkets and Legendary Treasures, null until they are read.
+  let things: Things | null = null;
   let state: "" | "reading" | "failed" = "";
   let sort: SkylanderSort = "time";
 
@@ -41,17 +44,29 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
 
   const find = async () => {
     state = "reading";
+    let games: SkylandersCollection["games"] = [];
     try {
-      [all, count] = await Promise.all([usedSkylanders(), skylandersCollection().then(({ used }) => used.slice(-1)[0]).catch(() => undefined)]);
+      const [used, collection] = await Promise.all([usedSkylanders(), skylandersCollection().catch(() => null)]);
+      all = used;
+      count = collection?.used.slice(-1)[0];
+      games = collection?.games ?? [];
       state = "";
     } catch {
       state = "failed";
     }
     kit.redraw(screen);
+    if (!all) return;
+    // On their own, since they can wait for a drive that sleeps.
+    things = await readThings(all, games);
+    kit.redraw(screen);
   };
 
   /// After one of them was changed, from its own page.
-  const again = async () => (all = await usedSkylanders().catch(() => all ?? []));
+  const again = async () => {
+    all = await usedSkylanders().catch(() => all ?? []);
+    if (things) things = { ...things, used: all };
+    return all;
+  };
 
   const most = () => {
     const best = all && sortSkylanders(all, "time")[0];
@@ -73,6 +88,8 @@ export function skylandersScreen(kit: Kit, cap: (input: string) => string): Scre
         return page;
       }
       const added = h("p", "bp-quiet", t("Figure files are added on the desktop."));
+      const more = things && thingsRow(things, { kit, cap, open: (figure) => kit.open(skylanderScreen(kit, figure, again)) });
+      if (more) list.before(more);
       if (all.length === 0) {
         list.append(row("sky:none", NO_SKYLANDERS[0], "", undefined, NO_SKYLANDERS[1]), added);
         return page;

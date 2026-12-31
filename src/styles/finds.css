@@ -1,0 +1,81 @@
+/* ---------- the trinkets and Legendary Treasures ---------- */
+/* One game's among those of several. */
+.finds-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--s3);
+  margin: var(--s5) 0 var(--s3);
+  font-size: var(--fs-head);
+  font-weight: 650;
+}
+.finds-h small {
+  color: var(--mute);
+  font-size: 13px;
+  font-weight: 400;
+}
+.finds-h + .hats-note {
+  margin-top: calc(-1 * var(--s2));
+}
+.stage-h + .finds-h {
+  margin-top: 0;
+}
+.where-credit {
+  max-width: 96ch;
+  margin-top: var(--s5);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: var(--fs-small);
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+.setting-hint > .where-credit {
+  margin: 0;
+  padding: 0;
+  border: none;
+  color: inherit;
+}
+.where-licence {
+  white-space: nowrap;
+}
+.where-credit .link-btn {
+  color: var(--mute);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .where-credit .link-btn:hover {
+    color: var(--ink);
+  }
+}
+
+/* Where a hat, trinket or treasure is found, the level first. */
+.fig-where {
+  display: grid;
+  gap: var(--s3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.fig-where section + section {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.fig-where h4 {
+  color: var(--mute);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.fig-where p {
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.fig-where .fig-level {
+  font-weight: 600;
+}
+.fig-where .fig-level + p {
+  color: var(--mute);
+}
+.fig-where p + .fig-level {
+  margin-top: var(--s2);
+}

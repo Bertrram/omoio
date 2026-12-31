@@ -1,5 +1,5 @@
-//! Which hats a player has collected, read from a Skylanders game's save.
-//! Read only: no save is ever written.
+//! Which hats, trinkets and Legendary Treasures a player has, read from a
+//! Skylanders game's save. Read only: no save is ever written.
 //!
 //! Three of the six games can be read. Where each keeps its hats was found on
 //! 30 December 2026 in the games' own start-up scripts, which lay the save
@@ -13,8 +13,16 @@
 //! SWAP Force, SuperChargers and Imaginators number what is collected in an
 //! order that only the game's own files give, and Spyro's Adventure saves in
 //! another way on the PS3. Those are not known, and nothing is said of them.
+//!
+//! The trinkets and treasures lie in the same saves as the hats, and their
+//! places were found the same way. Trap Team's were seen in saves of one
+//! playthrough on the Wii U, where the marks only grew, in the order of the
+//! levels, and a figure wore a trinket its save has. Giants' field was seen by
+//! the three ship parts every player starts with, and no found treasure in it
+//! yet (`GIANTS_TREASURE_SEEN`). SWAP Force and SuperChargers don't tell
+//! which treasures were found.
 
-use super::{figures::Game, hats};
+use super::{figure_data::TRINKETS, figures::Game, hats};
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
@@ -31,8 +39,55 @@ const FOR_FEATS: RangeInclusive<u16> = 94..=96;
 /// one the player has would be called missing.
 const GIANTS_SEEN: bool = false;
 
-/// What the saves of a game say of its hats, by the number a figure keeps. A
-/// hat in neither set is one they say nothing sure about.
+/// Whether a treasure found in Giants has been seen in its save. Until it has,
+/// those found are told and none is called missing.
+const GIANTS_TREASURE_SEEN: bool = false;
+
+/// Where Trap Team keeps its trinkets, with room for seven more than it has.
+const TRINKETS_AT: usize = 468;
+const TRINKET_PLACES: u16 = 40;
+
+/// Trap Team's treasures as its save has them, each by the number of the
+/// level it is in. The first level, Soda Springs, has none.
+const TREASURES_AT: usize = 56;
+const TREASURES_ON_SHOW_AT: usize = 78;
+const LEVELS: [Option<u16>; 22] = [
+    None,
+    Some(314),
+    Some(316),
+    Some(300),
+    Some(306),
+    Some(304),
+    Some(311),
+    Some(310),
+    Some(318),
+    Some(309),
+    Some(305),
+    Some(307),
+    Some(326),
+    Some(303),
+    Some(312),
+    Some(302),
+    Some(319),
+    Some(301),
+    // The levels of the expansions, by the game's script alone: none of the
+    // saves had one of these.
+    Some(308),
+    Some(320),
+    Some(325),
+    Some(327),
+];
+
+/// Giants' are parts for the ship. The three after its 16 are the ones every
+/// ship starts with.
+const SHIP_AT: usize = 40;
+const SHIP_FITTED_AT: usize = 59;
+const SHIP_PLACES: u16 = 19;
+const SHIP_FOUND: u16 = 16;
+
+/// What the saves of a game say of its hats, by the number a figure keeps, of
+/// its trinkets or of its treasures, by the reader's numbers. One in neither
+/// set is one they say nothing sure about.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Collected {
     pub has: BTreeSet<u16>,
@@ -81,6 +136,63 @@ pub fn read(game: Game, slot: &[u8]) -> Option<BTreeSet<u16>> {
     (!found.iter().any(|hat| no_hat(*hat))).then_some(found)
 }
 
+/// The trinkets in one slot of Trap Team's, from 0. `None` when it isn't one
+/// laid out as those studied, also when its hats are.
+pub fn trinkets(game: Game, slot: &[u8]) -> Option<BTreeSet<u16>> {
+    if game != Game::TrapTeam {
+        return None;
+    }
+    read(game, slot)?;
+    let owned = marked(slot, TRINKETS_AT, TRINKET_PLACES);
+    owned.iter().all(|&trinket| trinket < u16::from(TRINKETS)).then_some(owned)
+}
+
+/// The Legendary Treasures found in one slot, by level in Trap Team and by
+/// place in Giants, as omoio-portraits numbers them.
+pub fn treasures(game: Game, slot: &[u8]) -> Option<BTreeSet<u16>> {
+    if !matches!(game, Game::TrapTeam | Game::Giants) {
+        return None;
+    }
+    read(game, slot)?;
+    if game == Game::Giants {
+        let (found, fitted) = (marked(slot, SHIP_AT, SHIP_PLACES), marked(slot, SHIP_FITTED_AT, SHIP_PLACES));
+        let started = (SHIP_FOUND..SHIP_PLACES).all(|part| found.contains(&part));
+        return (started && fitted.is_subset(&found)).then(|| found.into_iter().filter(|&part| part < SHIP_FOUND).collect());
+    }
+    let places = LEVELS.len() as u16;
+    let (found, shown) = (marked(slot, TREASURES_AT, places), marked(slot, TREASURES_ON_SHOW_AT, places));
+    if !shown.is_subset(&found) {
+        return None;
+    }
+    // One where the game has none means the treasures aren't there.
+    found.into_iter().map(|place| *LEVELS.get(usize::from(place))?).collect()
+}
+
+/// Every trinket the game has, or none where it has no trinkets.
+pub fn all_trinkets(game: Game) -> BTreeSet<u16> {
+    if game == Game::TrapTeam { (0..u16::from(TRINKETS)).collect() } else { BTreeSet::new() }
+}
+
+/// Every treasure that can be told to be missing from the game's saves.
+pub fn all_treasures(game: Game) -> BTreeSet<u16> {
+    match game {
+        Game::TrapTeam => LEVELS.into_iter().flatten().collect(),
+        Game::Giants if GIANTS_TREASURE_SEEN => (0..SHIP_FOUND).collect(),
+        _ => BTreeSet::new(),
+    }
+}
+
+/// `together` for the trinkets or the treasures, `all` being those that are
+/// missing where no slot has them.
+pub fn finds_together(all: BTreeSet<u16>, slots: &[BTreeSet<u16>], sure: bool) -> Option<Collected> {
+    if slots.is_empty() {
+        return None;
+    }
+    let has: BTreeSet<u16> = slots.iter().flatten().copied().collect();
+    let lacks = if sure { all.difference(&has).copied().collect() } else { BTreeSet::new() };
+    Some(Collected { has, lacks })
+}
+
 /// Every slot of a game taken together. `sure` is whether all of them could
 /// be read: with one that couldn't, a hat may be in it, so none is called
 /// missing.
@@ -102,12 +214,13 @@ fn all_slots(game: Game, slots: &[BTreeSet<u16>], sure: bool) -> Option<Collecte
         return None;
     }
     let has: BTreeSet<u16> = slots.iter().flatten().copied().collect();
-    let told = |hat: &u16| sure && hats::name(*hat).is_some() && !FOR_FEATS.contains(hat) && !has.contains(hat);
+    let told = |hat: &u16| sure && hats::name(*hat).is_some() && !no_hat(*hat) && !FOR_FEATS.contains(hat) && !has.contains(hat);
     let lacks = (1..=last).filter(told).collect();
     Some(Collected { has, lacks })
 }
 
-/// The numbers no game has a hat for, among those Trap Team has room for.
+/// The numbers Trap Team and the games before it that are read here have no hat
+/// for, among those Trap Team has room for. SWAP Force has 152 to 154.
 fn no_hat(hat: u16) -> bool {
     matches!(hat, 47 | 54 | 60 | 63 | 69 | 71 | 76 | 152..=154)
 }
@@ -134,10 +247,15 @@ fn number(slot: &[u8], at: usize, bits: usize) -> u32 {
     (0..bits).filter(|&one| bit(slot, at + one)).fold(0, |sum, one| sum | 1 << one)
 }
 
+/// Which of the `count` bits from `at` are set.
+fn marked(slot: &[u8], at: usize, count: u16) -> BTreeSet<u16> {
+    (0..count).filter(|&place| bit(slot, at + usize::from(place))).collect()
+}
+
 /// The hats marked in the `count` bits from `at`. A hat's place is one below
 /// its number up to 95, and its number itself from 97 on.
 fn places(slot: &[u8], at: usize, count: u16) -> BTreeSet<u16> {
-    (0..count).filter(|&place| bit(slot, at + usize::from(place))).map(|place| if place < 96 { place + 1 } else { place }).collect()
+    marked(slot, at, count).into_iter().map(|place| if place < 96 { place + 1 } else { place }).collect()
 }
 
 #[cfg(test)]
@@ -162,6 +280,16 @@ pub(crate) mod tests {
         };
         let mut slot = vec![0; size];
         new.iter().copied().chain(places.iter().map(|place| hats + place)).for_each(|at| set(&mut slot, at));
+        sign(&mut slot, checked);
+        slot
+    }
+
+    /// A made-up save of Giants or Trap Team with these bits set, wherever
+    /// they are in it.
+    pub fn with_bits(game: Game, bits: &[usize]) -> Vec<u8> {
+        let mut slot = slot(game, &[]);
+        bits.iter().for_each(|&at| set(&mut slot, at));
+        let checked = slot.len() - 4;
         sign(&mut slot, checked);
         slot
     }
@@ -257,7 +385,82 @@ pub(crate) mod tests {
         assert!([47, 94, 95, 96, 97].iter().all(|hat| !giants.lacks.contains(hat)));
         let trap_team = together(Game::TrapTeam, &[hats(&[95])], true).unwrap();
         assert!(trap_team.has.contains(&95) && !trap_team.lacks.contains(&94));
-        assert!(!trap_team.lacks.contains(&152) && !trap_team.lacks.contains(&230));
+        assert!(!trap_team.lacks.contains(&152), "SWAP Force's own");
+        assert!(trap_team.lacks.contains(&230), "Trap Team's second Wizard Hat");
+    }
+
+    #[test]
+    fn trap_teams_treasures_are_told_by_their_level() {
+        let save = with_bits(Game::TrapTeam, &[56 + 1, 56 + 2, 56 + 3, 56 + 5, 56 + 21, 78 + 1]);
+        assert_eq!(treasures(Game::TrapTeam, &save), Some(hats(&[314, 316, 300, 304, 327])));
+        assert_eq!(all_treasures(Game::TrapTeam).len(), 21, "each level once");
+    }
+
+    #[test]
+    fn trap_teams_trinkets_are_told_by_their_place() {
+        let save = with_bits(Game::TrapTeam, &[468, 468 + 5, 468 + 32]);
+        assert_eq!(trinkets(Game::TrapTeam, &save), Some(hats(&[0, 5, 32])));
+        assert_eq!(all_trinkets(Game::TrapTeam).len(), 33);
+    }
+
+    #[test]
+    fn what_lies_beside_the_trinkets_and_treasures_isnt_taken_for_them() {
+        let save = with_bits(Game::TrapTeam, &[55, 100, 457, 467, 508]);
+        assert_eq!(read(Game::TrapTeam, &save), Some(hats(&[253])));
+        assert_eq!((trinkets(Game::TrapTeam, &save), treasures(Game::TrapTeam, &save)), (Some(hats(&[])), Some(hats(&[]))));
+        let first_and_last = with_bits(Game::TrapTeam, &[57, 77, 468, 500]);
+        assert_eq!(read(Game::TrapTeam, &first_and_last), Some(hats(&[])));
+    }
+
+    #[test]
+    fn a_mark_where_the_game_has_nothing_takes_only_its_own_kind_away() {
+        for (bits, trinket, treasure) in [
+            (56, true, false),      // the first level has no treasure
+            (78 + 4, true, false),  // on show and never found
+            (468 + 33, false, true), // there are 33 trinkets
+            (468 + 39, false, true),
+        ] {
+            let save = with_bits(Game::TrapTeam, &[bits]);
+            assert!(read(Game::TrapTeam, &save).is_some(), "{bits}: the hats are still there");
+            assert_eq!((trinkets(Game::TrapTeam, &save).is_some(), treasures(Game::TrapTeam, &save).is_some()), (trinket, treasure), "{bits}");
+        }
+    }
+
+    #[test]
+    fn the_parts_a_giants_ship_starts_with_are_not_finds() {
+        let start = [40 + 16, 40 + 17, 40 + 18, 59 + 16, 59 + 17, 59 + 18];
+        assert_eq!(treasures(Game::Giants, &with_bits(Game::Giants, &start)), Some(hats(&[])));
+        let one = [&start[..], &[40 + 8]].concat();
+        assert_eq!(treasures(Game::Giants, &with_bits(Game::Giants, &one)), Some(hats(&[8])));
+        assert_eq!(treasures(Game::Giants, &with_bits(Game::Giants, &[40 + 8])), None, "without them it is laid out otherwise");
+        let fitted = [&start[..], &[59 + 8]].concat();
+        assert_eq!(treasures(Game::Giants, &with_bits(Game::Giants, &fitted)), None, "fitted and never found");
+        assert_eq!(all_treasures(Game::Giants).is_empty(), !GIANTS_TREASURE_SEEN);
+    }
+
+    #[test]
+    fn a_damaged_or_cut_off_save_has_no_finds_and_the_other_games_say_nothing() {
+        let good = with_bits(Game::TrapTeam, &[57, 468]);
+        for length in 0..good.len() {
+            assert_eq!((trinkets(Game::TrapTeam, &good[..length]), treasures(Game::TrapTeam, &good[..length])), (None, None), "{length}");
+        }
+        let mut changed = good.clone();
+        changed[60] ^= 1;
+        assert_eq!((trinkets(Game::TrapTeam, &changed), treasures(Game::TrapTeam, &changed)), (None, None));
+        for game in [Game::Spyro, Game::SwapForce, Game::SuperChargers, Game::Imaginators] {
+            assert_eq!((trinkets(game, &good), treasures(game, &good)), (None, None), "{game:?}");
+            assert!(all_trinkets(game).is_empty() && all_treasures(game).is_empty());
+        }
+        assert_eq!(trinkets(Game::Giants, &slot(Game::Giants, &[])), None, "it has none");
+    }
+
+    #[test]
+    fn a_find_is_missing_only_when_every_slot_could_be_read() {
+        let all = || hats(&[0, 1, 2]);
+        let slots = [hats(&[1]), hats(&[])];
+        assert_eq!(finds_together(all(), &slots, true), Some(Collected { has: hats(&[1]), lacks: hats(&[0, 2]) }));
+        assert_eq!(finds_together(all(), &slots, false), Some(Collected { has: hats(&[1]), lacks: hats(&[]) }));
+        assert_eq!(finds_together(all(), &[], true), None, "never played");
     }
 
     #[test]

@@ -9,7 +9,6 @@ use crate::core::types::{GameEntry, HardwareInfo, Progress};
 use crate::hardware;
 use crate::import;
 use crate::session::{Playing, Session};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -304,7 +303,7 @@ pub fn get_firmware_version(app: AppHandle) -> Option<String> {
     rpcs3::firmware::detect_version(&app)
 }
 
-fn omoio_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn omoio_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let data = app.path().data_dir().map_err(|e| e.to_string())?;
     Ok(data.join("Omoio"))
 }
@@ -4129,12 +4128,13 @@ pub async fn skylander_hats(app: AppHandle) -> Result<crate::hat_stats::Overview
     off_the_window(move || Ok(crate::hat_stats::overview(&omoio_data_dir(&app)?, crate::figure_pictures::READS_HATS))).await?
 }
 
-/// Which hats the player has collected in each of their Skylanders games, from
-/// the games' own saves. `null` for a game whose saves can't tell. `worn` are
-/// the hats on their figures, which the page has from `used_skylanders`:
-/// going through every figure file again for them took as long as that did.
+/// Which hats, trinkets and Legendary Treasures the player has in each of
+/// their Skylanders games, from the games' own saves. `null` for a game whose
+/// saves can't tell. `worn` is what their figures wear, which the page has
+/// from `used_skylanders`: going through every figure file again for it took
+/// as long as that did.
 #[tauri::command]
-pub async fn collected_hats(app: AppHandle, worn: BTreeSet<u16>) -> Result<Vec<crate::collected_hats::InGame>, String> {
+pub async fn collected_hats(app: AppHandle, worn: crate::collected_hats::Worn) -> Result<Vec<crate::collected_hats::InGame>, String> {
     off_the_window(move || Ok(crate::collected_hats::of_library(&app, &Library::load(&library_path(&app)?), &worn))).await?
 }
 

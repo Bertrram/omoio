@@ -4,14 +4,16 @@
 //! does (core/figure_data.rs). The numbers come from the player's own copy of
 //! a game, read by omoio-portraits beside the figures' pictures into
 //! `hats.json`, with a picture of each hat in the folder `hats` (its README,
-//! "Hats"). None of it is in Omoio: without them a hat has its name alone. The names are core/hats.rs's, since Trap Team calls a
-//! few of the older hats something else.
+//! "Hats"). None of it is in Omoio: without them a
+//! hat has its name alone. The names are core/hats.rs's, since Trap Team calls
+//! a few of the older hats something else.
 
 use crate::core::console::Console;
 use crate::core::figures::{self, Game};
 use crate::core::hats;
 use crate::core::library::{self, Library};
-use crate::figure_pictures::png_names;
+use crate::figure_pictures::{png_names, READS_FINDS};
+use crate::finds;
 use crate::upgrades::{self, Source};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,9 +27,11 @@ const VERSION: u32 = 1;
 const PICTURES: &str = "hats";
 
 /// The games whose hats the reader knows (its README, "Hats").
-const KNOWN: [(Console, Game); 6] = [
+const KNOWN: [(Console, Game); 8] = [
     (Console::Wii, Game::Spyro),
     (Console::Ps3, Game::Giants),
+    (Console::Ps3, Game::SwapForce),
+    (Console::WiiU, Game::SwapForce),
     (Console::Ps3, Game::TrapTeam),
     (Console::WiiU, Game::TrapTeam),
     (Console::WiiU, Game::SuperChargers),
@@ -42,6 +46,7 @@ const MOST_HATS: usize = 1000;
 /// half times that on the Skylander (its src/hats.rs).
 const MOST_ADDED: u16 = 250;
 const LONGEST_NAME: usize = 60;
+const LONGEST_SENTENCE: usize = 500;
 
 #[derive(Deserialize)]
 struct Read {
@@ -56,6 +61,12 @@ struct ReadHat {
     /// Left out where the game's numbers couldn't be read, which isn't the
     /// same as a hat that adds nothing.
     bonuses: Option<Vec<ReadBonus>>,
+    /// The stats only the later games' hats add to. A hat with these alone
+    /// has no `bonuses`.
+    more: Option<Vec<ReadBonus>>,
+    /// The game's own sentence on where it is found.
+    #[serde(rename = "where")]
+    place: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -65,12 +76,14 @@ struct ReadBonus {
 }
 
 #[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 enum Stat {
     Critical,
     Armor,
     Speed,
     Elemental,
+    Health,
+    CriticalDamage,
 }
 
 /// What a hat adds to each stat, 0 where it adds nothing.
@@ -80,12 +93,16 @@ pub struct Bonuses {
     armor: u16,
     speed: u16,
     elemental: u16,
+    health: u16,
+    /// How much harder a critical hit is.
+    critical_damage: u16,
 }
 
 #[derive(Debug, PartialEq)]
 struct Hat {
     name: String,
     bonuses: Option<Bonuses>,
+    place: Option<String>,
 }
 
 /// What a figure's hat does for it.
@@ -103,6 +120,13 @@ struct InGame {
     bonuses: Bonuses,
 }
 
+/// Where a game says a hat is found, in the language it was read in.
+#[derive(Debug, PartialEq, Serialize)]
+struct Said {
+    game: Game,
+    text: String,
+}
+
 #[derive(Debug, PartialEq, Serialize)]
 struct Listed {
     id: u16,
@@ -113,6 +137,9 @@ struct Listed {
     games: Vec<Game>,
     /// What it does in each of those, where that was read.
     read: Vec<InGame>,
+    /// Where it is found, by those that say so.
+    #[serde(rename = "where")]
+    places: Vec<Said>,
 }
 
 /// Every hat Omoio has read, for the Skylanders page.
@@ -128,7 +155,7 @@ pub struct Overview {
     locked: Option<&'static str>,
 }
 
-fn bonuses(read: &[ReadBonus]) -> Option<Bonuses> {
+fn bonuses<'a>(read: impl Iterator<Item = &'a ReadBonus>) -> Option<Bonuses> {
     let mut found = Bonuses::default();
     for one in read {
         let stat = match one.stat {
@@ -136,6 +163,8 @@ fn bonuses(read: &[ReadBonus]) -> Option<Bonuses> {
             Stat::Armor => &mut found.armor,
             Stat::Speed => &mut found.speed,
             Stat::Elemental => &mut found.elemental,
+            Stat::Health => &mut found.health,
+            Stat::CriticalDamage => &mut found.critical_damage,
         };
         if *stat != 0 || !(1..=MOST_ADDED).contains(&one.amount) {
             return None;
@@ -160,11 +189,12 @@ fn read(folder: &Path) -> Option<BTreeMap<u16, Hat>> {
         let own = hat.name.trim();
         let sound = !own.is_empty() && own.chars().count() <= LONGEST_NAME && !own.contains(char::is_control);
         let name = hats::name(hat.id).or(sound.then_some(own))?.to_string();
-        let bonuses = match &hat.bonuses {
-            Some(read) => Some(bonuses(read)?),
-            None => None,
+        let bonuses = match (&hat.bonuses, &hat.more) {
+            (None, None) => None,
+            (read, more) => Some(bonuses(read.iter().chain(more).flatten())?),
         };
-        Some((hat.id, Hat { name, bonuses }))
+        let place = hat.place.and_then(|place| finds::line(&place, LONGEST_SENTENCE));
+        Some((hat.id, Hat { name, bonuses, place }))
     };
     Some(found.hats.into_iter().filter_map(hat).collect())
 }
@@ -180,9 +210,11 @@ fn picture(folder: &Path, hat: u16) -> PathBuf {
     folder.join(PICTURES).join(format!("{hat}.png"))
 }
 
-/// Whether the reader knows this game's hats.
+/// Whether the reader knows this game's hats. SWAP Force's came with the
+/// trinkets and treasures: noted as having none before that, it would never
+/// be asked for them again.
 fn known(game: &library::Game) -> Option<Game> {
-    figures::game_from_title(&game.title).filter(|&which| KNOWN.contains(&(game.console, which)))
+    figures::game_from_title(&game.title).filter(|&which| KNOWN.contains(&(game.console, which)) && (READS_FINDS || which != Game::SwapForce))
 }
 
 /// Before the pictures read anew take the place of the ones from before:
@@ -191,12 +223,7 @@ pub fn keep(before: &Path, fresh: &Path) {
     if read(fresh).is_none() && read(before).is_some() {
         let _ = std::fs::copy(before.join(FILE), fresh.join(FILE));
     }
-    let missing: Vec<u16> = pictured(before).difference(&pictured(fresh)).copied().collect();
-    if !missing.is_empty() && std::fs::create_dir_all(fresh.join(PICTURES)).is_ok() {
-        for hat in missing {
-            let _ = std::fs::copy(picture(before, hat), picture(fresh, hat));
-        }
-    }
+    finds::keep_pictures(before, fresh, PICTURES);
 }
 
 /// Notes that a game's pictures have been read and gave no hats, or none of
@@ -275,6 +302,7 @@ impl Hats {
         let one = |id: u16| {
             let mut read: Vec<InGame> = Vec::new();
             let mut games: Vec<Game> = Vec::new();
+            let mut places: Vec<Said> = Vec::new();
             // Two copies of one game, such as a PS3's and a Wii U's, are one.
             for one in &self.0 {
                 if !games.contains(&one.game) && (one.hats.contains_key(&id) || one.pictures.contains(&id)) {
@@ -283,10 +311,13 @@ impl Hats {
                 if let Some(bonuses) = one.bonuses(id).filter(|_| !read.iter().any(|had| had.game == one.game)) {
                     read.push(InGame { game: one.game, bonuses });
                 }
+                if let Some(text) = one.hats.get(&id).and_then(|hat| hat.place.clone()).filter(|_| !places.iter().any(|had| had.game == one.game)) {
+                    places.push(Said { game: one.game, text });
+                }
             }
             // One with a picture and no name anywhere would be a number.
             let name = self.name(id).or(hats::name(id))?.to_string();
-            Some(Listed { id, name, picture: self.picture(id), games, read })
+            Some(Listed { id, name, picture: self.picture(id), games, read, places })
         };
         ids.into_iter().filter_map(one).collect()
     }
@@ -394,11 +425,11 @@ mod tests {
     fn two_copies_of_a_game_are_one_and_a_hat_without_a_name_here_has_the_games() {
         let data = Data::new("copies");
         for id in ["WUD1", "BLES02055"] {
-            data.write(&format!("figure-pictures/{id}/hats.json"), &file(&hat(230, "Made up", &[("armor", 1)])));
+            data.write(&format!("figure-pictures/{id}/hats.json"), &file(&hat(231, "Made up", &[("armor", 1)])));
         }
         let all = overview(&data.0, true).hats;
         assert_eq!((all.len(), all[0].name.as_str(), all[0].read.len()), (1, "Made up", 1));
-        assert_eq!(data.hats().name(230), Some("Made up"));
+        assert_eq!(data.hats().name(231), Some("Made up"));
     }
 
     #[test]
@@ -433,11 +464,11 @@ mod tests {
     #[test]
     fn a_game_without_the_numbers_gives_the_names_alone() {
         let data = Data::new("unnumbered");
-        data.write("figure-pictures/BLES02055/hats.json", &file(r#"{"id":12,"name":"Another"},{"id":230,"name":"Made up"}"#));
+        data.write("figure-pictures/BLES02055/hats.json", &file(r#"{"id":12,"name":"Another"},{"id":231,"name":"Made up"}"#));
         data.write("figure-pictures/BLES01689/hats.json", &file(&hat(12, "A", &[("critical", 3)])));
         let giants = Bonuses { critical: 3, ..Bonuses::default() };
         assert_eq!(data.hats().of(12, Some("BLES02055")), Some(Does { bonuses: giants, from: Some(Game::Giants) }));
-        assert_eq!(data.hats().of(230, None), None, "not a hat that adds nothing");
+        assert_eq!(data.hats().of(231, None), None, "not a hat that adds nothing");
         let all = overview(&data.0, true).hats;
         assert_eq!((all[0].games.len(), all[0].read.len()), (2, 1));
     }
@@ -506,13 +537,13 @@ mod tests {
         let good = hat(1, "A", &[("armor", 250)]);
         assert_eq!(count(&file(&good)), Some(1));
         assert_eq!(count(&file("")), Some(0), "read, and there were none");
-        for bad in ["{ cut off", "", "[]", &file(&good).replace(r#""version":1"#, r#""version":2"#), &file(&hat(1, "A", &[("health", 5)])), &file(&hat(1, "A", &[("armor", 70000)]))] {
+        for bad in ["{ cut off", "", "[]", &file(&good).replace(r#""version":1"#, r#""version":2"#), &file(&hat(1, "A", &[("luck", 5)])), &file(&hat(1, "A", &[("armor", 70000)]))] {
             assert_eq!(count(bad), None, "{bad}");
         }
         assert_eq!(count(&format!("{}{}", file(&good), " ".repeat(1 << 20))), None, "far too large");
         assert_eq!(count(&file(&vec![good.clone(); 1001].join(","))), None, "far too many");
         let long = "x".repeat(61);
-        for bad in [hat(2, "B", &[("armor", 251)]), hat(2, "B", &[("armor", 0)]), hat(2, "B", &[("armor", 1), ("armor", 1)]), hat(230, &long, &[]), hat(230, " ", &[])] {
+        for bad in [hat(2, "B", &[("armor", 251)]), hat(2, "B", &[("armor", 0)]), hat(2, "B", &[("armor", 1), ("armor", 1)]), hat(231, &long, &[]), hat(231, " ", &[])] {
             assert_eq!(count(&file(&[good.clone(), bad.clone()].join(","))), Some(1), "{bad}");
         }
     }
@@ -552,6 +583,28 @@ mod tests {
             note_none(game, &folder);
         }
         assert_eq!(from(true), None);
-        assert!(!data.0.join("figure-pictures/BLES01860/hats.json").exists(), "a later reader may know its hats");
+        assert_eq!(data.0.join("figure-pictures/BLES01860/hats.json").exists(), READS_FINDS, "the reader before that has none of its hats");
+    }
+
+    #[test]
+    fn what_only_the_later_games_hats_add_to_counts_too() {
+        let data = Data::new("more");
+        let made = r#"{"id":12,"name":"A","more":[{"stat":"health","amount":20}]},{"id":13,"name":"B","bonuses":[{"stat":"armor","amount":4}],"more":[{"stat":"critical_damage","amount":10}]},{"id":14,"name":"C","more":[{"stat":"health","amount":1},{"stat":"health","amount":2}]}"#;
+        data.write("figure-pictures/BLES01860/hats.json", &file(made));
+        let of = |hat| data.hats().of(hat, None).map(|does| does.bonuses);
+        assert_eq!(of(12), Some(Bonuses { health: 20, ..Bonuses::default() }));
+        assert_eq!(of(13), Some(Bonuses { armor: 4, critical_damage: 10, ..Bonuses::default() }));
+        assert_eq!(of(14), None, "the same stat twice");
+    }
+
+    #[test]
+    fn a_game_says_where_its_hats_are_found() {
+        let data = Data::new("where");
+        data.write("figure-pictures/BLES01860/hats.json", &file(r#"{"id":12,"name":"A","where":"In a\nmade-up level."},{"id":13,"name":"B","where":" "}"#));
+        data.write("figure-pictures/BLES02055/hats.json", &file(&hat(12, "A", &[])));
+        let all = overview(&data.0, true).hats;
+        assert_eq!(all[0].places, [Said { game: Game::SwapForce, text: "In a made-up level.".into() }]);
+        assert!(all[1].places.is_empty());
+        assert_eq!(serde_json::to_value(&all[0]).unwrap()["where"][0]["game"], "swapforce");
     }
 }
