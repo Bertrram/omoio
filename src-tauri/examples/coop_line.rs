@@ -262,7 +262,7 @@ impl Runner {
                 drop(path);
             }));
         }
-        let setting = Arc::new(Mutex::new(fixed.map_or(Rate::new(Place::Elsewhere).setting(), |(video_kbps, k)| Setting { video_kbps, k, height: 720 })));
+        let setting = Arc::new(Mutex::new(fixed.map_or(Rate::new(Place::Elsewhere).setting(), |(video_kbps, k)| Setting { video_kbps, k, height: 720, fps: 60 })));
         {
             let (stop, tally, setting, path) = (stop.clone(), tally.clone(), setting.clone(), host_path.clone());
             threads.push(std::thread::spawn(move || {

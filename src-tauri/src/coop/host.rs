@@ -63,6 +63,10 @@ const PICTURE_LASTED: Duration = Duration::from_secs(60);
 /// How often the log says how the line to the friend does.
 const LINE_NOTED: Duration = Duration::from_secs(30);
 
+/// How often the friend's PC may say how many pictures it can show. Each time
+/// has the encoder start anew.
+const TAKES_AGAIN: Duration = Duration::from_secs(2);
+
 /// How often the thread looks at what time alone changes.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
@@ -213,8 +217,10 @@ struct Linked {
     asked: Option<Instant>,
     slow: bool,
     noted: Noted,
-    /// When the friend last said that no picture comes.
+    /// When the friend last said that no picture comes, and how many their PC
+    /// can show.
     no_picture: Option<Instant>,
+    takes: Option<Instant>,
 }
 
 /// What the friend's side reported of the line since the log last said it.
@@ -224,22 +230,23 @@ struct Noted {
     reports: u32,
     /// The shares lost in each, added up.
     lost: f32,
-    height: u16,
+    /// Lines, and pictures a second.
+    size: (u16, u32),
 }
 
 impl Noted {
     /// Hears a report, and gives what is to be said when it is time: every
-    /// half minute, and when the picture's size changes.
-    fn hear(&mut self, line: &rate::Line, height: u16, now: Instant) -> Option<f32> {
+    /// half minute, and when the picture's size or how often it comes changes.
+    fn hear(&mut self, line: &rate::Line, size: (u16, u32), now: Instant) -> Option<f32> {
         self.reports += 1;
         self.lost += line.lost + line.mended;
         let long = now.saturating_duration_since(*self.since.get_or_insert(now)) >= LINE_NOTED;
-        let other = std::mem::replace(&mut self.height, height) != height;
+        let other = std::mem::replace(&mut self.size, size) != size;
         if !long && !other {
             return None;
         }
         let lost = self.lost / self.reports as f32;
-        *self = Noted { since: Some(now), height, ..Noted::default() };
+        *self = Noted { since: Some(now), size, ..Noted::default() };
         Some(lost)
     }
 }
@@ -608,6 +615,7 @@ impl<P: Parts> Host<P> {
             slow: false,
             noted: Noted::default(),
             no_picture: None,
+            takes: None,
         }));
     }
 
@@ -632,13 +640,14 @@ impl<P: Parts> Host<P> {
                 let ms = now.saturating_duration_since(linked.since).as_millis() as u64;
                 let setting = linked.rate.hear(line, ms);
                 self.parts.send(setting, linked.rate.total_kbps());
-                if let (Some(lost), Game::On { .. }) = (linked.noted.hear(&line, setting.height, now), self.game) {
+                if let (Some(lost), Game::On { .. }) = (linked.noted.hear(&line, (setting.height, setting.fps), now), self.game) {
                     let delay = self.state.delay_ms.map_or("not known".into(), |ms| format!("{ms} ms"));
                     crate::omoio_log::line(&format!(
-                        "a friend's line: {} kbit/s for all, {} of it the picture at {} lines, {:.1}% lost or mended, the friend's delay {delay}",
+                        "a friend's line: {} kbit/s for all, {} of it the picture at {} lines, {} a second, {:.1}% lost or mended, the friend's delay {delay}",
                         linked.rate.total_kbps(),
                         setting.video_kbps,
                         setting.height,
+                        setting.fps,
                         lost * 100.0
                     ));
                 }
@@ -818,6 +827,8 @@ impl<P: Parts> Host<P> {
             }
             FromFriend::Hello { .. } => {
                 (linked.here, linked.ever, linked.gone) = (true, true, None);
+                // Each connection of the friend's begins with all of them.
+                linked.rate.friend_takes(60);
                 (linked.told_phase, linked.told_turn) = (None, None);
                 let about = &self.about;
                 self.parts.say(&FromHost::Welcome {
@@ -859,6 +870,13 @@ impl<P: Parts> Host<P> {
                 // flicker.
                 linked.slow = ms > SLOW_MS || (linked.slow && ms > SLOW_MS * 4 / 5);
                 self.state.delay_ms = Some(ms);
+            }
+            FromFriend::Takes { fps } => {
+                if linked.takes.is_none_or(|said| now.saturating_duration_since(said) >= TAKES_AGAIN) {
+                    linked.takes = Some(now);
+                    linked.rate.friend_takes(fps);
+                    self.parts.send(linked.rate.setting(), linked.rate.total_kbps());
+                }
             }
             // The log is small, and a friend could fill it.
             FromFriend::NoPicture {} => {

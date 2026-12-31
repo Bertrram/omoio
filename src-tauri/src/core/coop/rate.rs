@@ -5,7 +5,13 @@ use super::code::Place;
 use std::collections::VecDeque;
 
 /// The least that is sent, in kbit/s with everything in it.
-const LOWEST: f32 = 2_000.0;
+const LOWEST: f32 = 1_000.0;
+
+/// Pictures a second, and how many go when the line or the friend's PC can't
+/// follow. Each then has twice the room, so a line that carries less than
+/// 540p takes at 60 has a picture that can still be read.
+const PICTURES: u32 = 60;
+const FEWER: u32 = 30;
 
 /// The game's sound and what each of its packets travels in.
 const SOUND: f32 = 170.0;
@@ -70,6 +76,8 @@ pub struct Setting {
     pub k: usize,
     /// 720, or 540 on a slow line.
     pub height: u16,
+    /// `PICTURES`, or `FEWER`.
+    pub fps: u32,
 }
 
 /// How much is sent, by what the line does with it. Less at once when it is
@@ -97,6 +105,9 @@ pub struct Rate {
     /// What was sent before a cut that one report alone brought on.
     before: Option<f32>,
     small: bool,
+    /// The line takes only `FEWER` pictures, or the friend's PC does.
+    few: bool,
+    friend_few: bool,
 }
 
 impl Rate {
@@ -118,6 +129,8 @@ impl Rate {
             after: None,
             before: None,
             small: false,
+            few: false,
+            friend_few: false,
         }
     }
 
@@ -127,8 +140,14 @@ impl Rate {
         self.total.round() as u32
     }
 
+    /// Hears how many pictures a second the friend's PC can show.
+    pub fn friend_takes(&mut self, fps: u32) {
+        self.friend_few = fps < PICTURES;
+    }
+
     /// What to send now.
     pub fn setting(&self) -> Setting {
+        let fps = if self.few || self.friend_few { FEWER } else { PICTURES };
         let k = if self.loss > 0.02 {
             3
         } else if self.loss >= 0.005 {
@@ -139,11 +158,11 @@ impl Rate {
         // A frame of few packets has a repair packet all the same, so the
         // share repair takes grows as the frames get smaller.
         let rest = self.total - SOUND;
-        let packets = (rest * 1000.0 / 8.0 / 60.0 / 1200.0).ceil().max(1.0);
+        let packets = (rest * 1000.0 / 8.0 / fps as f32 / 1200.0).ceil().max(1.0);
         let repair = (packets / k as f32).ceil();
         // The headers take about a twentieth of each packet.
         let video_kbps = (rest * packets / (packets + repair) * 0.95) as u32;
-        Setting { video_kbps, k, height: if self.small { 540 } else { 720 } }
+        Setting { video_kbps, k, height: if self.small { 540 } else { 720 }, fps }
     }
 
     /// What to send after hearing `line` at `at_ms`, by any clock that only
@@ -203,6 +222,7 @@ impl Rate {
         // numbers, so the size doesn't go back and forth around one.
         let carries = self.after.map_or(self.total, |(carries, _)| carries);
         self.small = carries < if self.small { 3_600.0 } else { 3_000.0 };
+        self.few = carries < if self.few { 2_400.0 } else { 2_000.0 };
         self.setting()
     }
 
@@ -260,8 +280,8 @@ mod tests {
             for turn in 6_000..6_600 {
                 rate.hear(Line { lost: 1.0, ..FINE }, turn * 100);
             }
-            assert_eq!(rate.total_kbps(), 2_000);
-            assert_eq!(rate.setting().height, 540);
+            assert_eq!(rate.total_kbps(), 1_000);
+            assert_eq!((rate.setting().height, rate.setting().fps), (540, 30));
         }
     }
 
@@ -293,7 +313,7 @@ mod tests {
         rate.hear(FINE, 0);
         rate.hear(Line { delay_up_us: 80_000, ..FINE }, 100);
         let lowest = (2..100).map(|turn| (rate.hear(FINE, turn * 100), rate.total_kbps()).1).min().unwrap();
-        assert!(lowest >= 2_000);
+        assert!(lowest >= 1_000);
         assert!(rate.total_kbps() >= 2_500, "{}", rate.total_kbps());
         for turn in 100..700 {
             rate.hear(FINE, turn * 100);
@@ -438,6 +458,43 @@ mod tests {
         assert!(small > 0.98 && changes <= 2 && mean > 2_100.0, "{small} of it in 540p, {changes} changes, {mean} kbit/s");
     }
 
+    /// Below what 540p takes at 60, fewer pictures go, and all of them again
+    /// once the line carries them.
+    #[test]
+    fn a_line_too_slow_for_every_picture_has_half_of_them() {
+        let mut rate = Rate::new(Place::Elsewhere);
+        let mut at = 0;
+        let mut hear = |rate: &mut Rate, line| {
+            at += 100;
+            rate.hear(line, at)
+        };
+        while hear(&mut rate, Line { lost: 0.3, ..FINE }).fps == 60 {
+            assert!(rate.total_kbps() >= 2_000);
+        }
+        assert!(rate.total_kbps() < 2_000);
+        let (mut changes, mut fps) = (0, 30);
+        for _ in 0..3_000 {
+            let now = hear(&mut rate, FINE).fps;
+            changes += u32::from(now != fps);
+            assert!(now == 30 || rate.total_kbps() >= 2_400);
+            fps = now;
+        }
+        assert_eq!((fps, changes), (60, 1));
+    }
+
+    #[test]
+    fn a_friend_whose_pc_cant_follow_has_half_the_pictures_at_the_same_rate() {
+        let mut rate = Rate::new(Place::Elsewhere);
+        let all = rate.setting();
+        rate.friend_takes(30);
+        let half = rate.setting();
+        assert_eq!((all.fps, half.fps, half.height), (60, 30, 720));
+        assert!(half.video_kbps >= all.video_kbps);
+        assert_eq!(rate.hear(FINE, 0).fps, 30, "and it stays so");
+        rate.friend_takes(60);
+        assert_eq!(rate.setting(), all);
+    }
+
     #[test]
     fn no_report_makes_it_send_too_much_or_nothing() {
         let mut random = super::super::Chance(11);
@@ -447,8 +504,8 @@ mod tests {
             let delay = [i32::MAX, i32::MIN, 0, 50_000, -50_000][(random.next() % 5) as usize];
             let kbps = [0, 3_000, u32::MAX][(random.next() % 3) as usize];
             let setting = rate.hear(Line { lost: odd, mended: odd, delay_up_us: delay, kbps }, turn * (random.next() % 200));
-            assert!((2_000..=12_000).contains(&rate.total_kbps()), "{}", rate.total_kbps());
-            assert!((1_000..12_000).contains(&setting.video_kbps) && [3, 5, 10].contains(&setting.k));
+            assert!((1_000..=12_000).contains(&rate.total_kbps()), "{}", rate.total_kbps());
+            assert!((500..12_000).contains(&setting.video_kbps) && [3, 5, 10].contains(&setting.k));
         }
     }
 }

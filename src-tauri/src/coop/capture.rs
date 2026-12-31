@@ -43,9 +43,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_APPWINDOW,
 };
 
-/// Pictures a second. Windows' own encoder works on the processor, which the
-/// game needs more.
-const FPS: u32 = 60;
+/// The most pictures a second from Windows' own encoder. It works on the
+/// processor, which the game needs more.
 const FPS_WITHOUT_CARD: u32 = 30;
 
 /// How long the window may stand still before its last picture goes again. A
@@ -99,8 +98,8 @@ pub enum View {
 enum Change {
     Failed,
     Hung,
-    /// The picture is to have another size.
-    Size,
+    /// The picture is to have another size, or to come more or less often.
+    Shape,
 }
 
 /// Whether the same encoder is started anew, after it worked this long and
@@ -109,7 +108,7 @@ enum Change {
 fn same_again(why: Change, worked: Duration, finished: bool) -> bool {
     match why {
         Change::Hung => false,
-        Change::Size => finished,
+        Change::Shape => finished,
         Change::Failed => finished && worked >= WORKED,
     }
 }
@@ -302,7 +301,7 @@ impl Links {
             });
         };
         let setting = self.setting();
-        maker.start(shape(setting.height, maker.card), setting.video_kbps, Arc::new(tell)).ok()
+        maker.start(shape(setting, maker.card), setting.video_kbps, Arc::new(tell)).ok()
     }
 }
 
@@ -507,7 +506,7 @@ impl Work {
     }
 
     fn soonest(&self) -> Instant {
-        let fps = if self.maker.card { FPS } else { FPS_WITHOUT_CARD };
+        let fps = shape(self.links.setting(), self.maker.card).fps;
         self.due.checked_sub(Duration::from_secs(1) / fps / 2).unwrap_or(self.due)
     }
 
@@ -522,9 +521,9 @@ impl Work {
             return Ok(());
         }
         let setting = self.links.setting();
-        let shape = shape(setting.height, self.maker.card);
+        let shape = shape(setting, self.maker.card);
         let Some(encoder) = self.encoder.as_mut().filter(|encoder| encoder.shape() == shape) else {
-            return self.start_encoder(Change::Size);
+            return self.start_encoder(Change::Shape);
         };
         encoder.rate(setting.video_kbps);
 
@@ -694,9 +693,9 @@ fn encoder_name(maker: &Maker) -> String {
     format!("{} encoder ({})", if maker.card { "a graphics card's" } else { "Windows' own" }, maker.name)
 }
 
-fn shape(height: u16, card: bool) -> Shape {
-    let (width, height) = if height >= 720 { (1280, 720) } else { (960, 540) };
-    Shape { width, height, fps: if card { FPS } else { FPS_WITHOUT_CARD } }
+fn shape(setting: Setting, card: bool) -> Shape {
+    let (width, height) = if setting.height >= 720 { (1280, 720) } else { (960, 540) };
+    Shape { width, height, fps: if card { setting.fps } else { setting.fps.min(FPS_WITHOUT_CARD) } }
 }
 
 /// A picture of the window, still on the graphics card.
@@ -1140,13 +1139,13 @@ mod tests {
     #[test]
     fn an_encoder_that_hung_is_never_started_again() {
         let long = WORKED * 10;
-        for why in [Change::Failed, Change::Hung, Change::Size] {
+        for why in [Change::Failed, Change::Hung, Change::Shape] {
             assert!(!same_again(why, long, false), "{why:?}, and left with a picture in it");
         }
         assert!(!same_again(Change::Hung, long, true));
         assert!(same_again(Change::Failed, long, true), "one that worked for long gets another try");
         assert!(!same_again(Change::Failed, WORKED / 2, true));
-        assert!(same_again(Change::Size, Duration::ZERO, true));
+        assert!(same_again(Change::Shape, Duration::ZERO, true));
     }
 
     #[test]
@@ -1245,7 +1244,7 @@ mod tests {
     }
 
     fn setting(height: u16) -> Arc<Mutex<Setting>> {
-        Arc::new(Mutex::new(Setting { video_kbps: 6_000, k: 10, height }))
+        Arc::new(Mutex::new(Setting { video_kbps: 6_000, k: 10, height, fps: 60 }))
     }
 
     fn started(scene: &Scene, setting: &Arc<Mutex<Setting>>) -> (Running, Arc<Kept>) {
@@ -1446,6 +1445,21 @@ mod tests {
         let whole = kept.whole();
         until("a whole picture in the new size", || kept.whole() > whole);
         more("smaller");
+
+        setting.lock().unwrap().fps = 30;
+        let whole = kept.whole();
+        until("a whole picture before the fewer ones", || kept.whole() > whole);
+        let before = kept.count();
+        sleep(2_000);
+        let came = kept.count() - before;
+        assert!((50..=64).contains(&came), "{came} in two seconds");
+        setting.lock().unwrap().fps = 60;
+        let whole = kept.whole();
+        until("a whole picture before all of them", || kept.whole() > whole);
+        let before = kept.count();
+        sleep(2_000);
+        let came = kept.count() - before;
+        assert!(came >= 100, "{came} in two seconds");
         let times: Vec<_> = kept.pictures.lock().unwrap().iter().map(|picture| picture.0).collect();
         assert!(times.windows(2).all(|two| two[0] < two[1]), "each later than the one before");
 

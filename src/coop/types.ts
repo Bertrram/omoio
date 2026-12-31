@@ -111,6 +111,7 @@ export type FromFriend =
   | { t: "duel"; b: string }
   | { t: "swap"; code: string }
   | { t: "keeps" }
+  | { t: "takes"; fps: 30 | 60 }
   | { t: "no-picture" }
   | { t: "bye" };
 

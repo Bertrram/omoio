@@ -19,6 +19,7 @@ struct World {
     held: bool,
     here: Option<Here>,
     lent: Vec<Lend>,
+    fps: u32,
 }
 
 #[derive(Clone, Default)]
@@ -69,7 +70,9 @@ impl Parts for Fake {
         });
         self.0.lock().unwrap().lent.push(lend);
     }
-    fn send(&mut self, _: Setting, _: u32) {}
+    fn send(&mut self, setting: Setting, _: u32) {
+        self.0.lock().unwrap().fps = setting.fps;
+    }
     fn capture(&mut self, window: isize, pid: u32) {
         self.did(format!("capture {window} of {pid}"));
     }
@@ -681,11 +684,11 @@ fn the_line_is_noted_every_half_minute_and_when_the_picture_changes_size() {
     let began = Instant::now();
     let at = |ms| began + Duration::from_millis(ms);
     let mut noted = Noted::default();
-    assert_eq!(noted.hear(&line(0.5, 0.0), 720, at(0)), Some(0.5), "the first says what it begins with");
-    assert_eq!(noted.hear(&line(0.0, 0.0), 720, at(100)), None);
-    assert_eq!(noted.hear(&line(0.25, 0.25), 720, at(30_000)), Some(0.25), "both kinds, over all reports");
-    assert_eq!(noted.hear(&line(0.0, 0.0), 540, at(31_000)), Some(0.0));
-    assert_eq!(noted.hear(&line(0.0, 0.0), 540, at(60_900)), None);
+    assert_eq!(noted.hear(&line(0.5, 0.0), (720, 60), at(0)), Some(0.5), "the first says what it begins with");
+    assert_eq!(noted.hear(&line(0.0, 0.0), (720, 60), at(100)), None);
+    assert_eq!(noted.hear(&line(0.25, 0.25), (720, 60), at(30_000)), Some(0.25), "both kinds, over all reports");
+    assert_eq!(noted.hear(&line(0.0, 0.0), (540, 60), at(31_000)), Some(0.0));
+    assert_eq!(noted.hear(&line(0.0, 0.0), (540, 60), at(60_900)), None);
 }
 
 /// The picture ends on the host's side, with the friend still there.
@@ -718,6 +721,20 @@ fn a_picture_that_ends_in_the_game_starts_again_three_times_and_then_the_friend_
         assert!(one.did().is_empty() && one.said() == [FromHost::NoPicture {}], "{trouble:?}");
         assert!(one.state().step == Step::Playing, "the game and the sound go on");
     }
+}
+
+#[test]
+fn a_friend_whose_pc_cant_follow_has_fewer_pictures_until_it_can() {
+    let mut one = Try::playing(Way::Two);
+    let fps = |one: &Try| one.fake.0.lock().unwrap().fps;
+    one.says(FromFriend::Takes { fps: 30 });
+    assert_eq!(fps(&one), 30);
+    one.wait(1_000);
+    one.says(FromFriend::Takes { fps: 60 });
+    assert_eq!(fps(&one), 30, "not again so soon, since each has the encoder start anew");
+    one.wait(1_000);
+    one.says(FromFriend::Takes { fps: 60 });
+    assert_eq!(fps(&one), 60);
 }
 
 #[test]
