@@ -27,7 +27,7 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
 
 | ![The portal menu in SWAP Force, with Fire Kraken's top and Boom Jet's bottom on the portal](design/screenshots/readme/portal.webp) | ![The Skylanders page, with Horn Blast Whirlwind's level, gold and time played](design/screenshots/readme/figures.webp) |
 |---|---|
-| **A portal menu for Skylanders**<br>Pick any figure with your controller and it goes on the portal. You can mix swappers, too. | **How far each Skylander has come**<br>Level, gold, time played and upgrades, read from the file your game wrote. Since 0.6.2 you can change them, too. |
+| **A portal menu for Skylanders**<br>Pick any figure with your controller and it goes on the portal. You can mix swappers, too. | **How far each Skylander has come**<br>Level, gold, time played and upgrades, read from the file your game wrote. Since 0.6.2 you can change the level, gold and upgrades, too. |
 
 | ![Horn Blast Whirlwind's upgrades, six of nine bought](design/screenshots/readme/upgrades.webp) | ![The One element game mode, which drew Magic](design/screenshots/readme/modes.webp) |
 |---|---|
@@ -81,11 +81,12 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
   one adds and who wears it. Omoio takes the pictures from your copy of
   Imaginators, SuperChargers, SWAP Force or Trap Team on Wii U, SWAP Force, Trap Team
   or Giants on PS3, or Spyro's Adventure on Wii by itself, and asks first if that needs a
-  temporary copy. Which you have it reads from your saves in Trap Team,
+  large temporary copy. Which you have it reads from your saves in Trap Team,
   in Giants on PS3 and in Spyro's Adventure on Wii.
-- Since 0.6.2, Trap Team's trinkets and the Legendary Treasures in Giants, SWAP
-  Force, Trap Team and SuperChargers are there too, and Omoio says where to find
-  the hats, trinkets and treasures: the level and the spot, or who sells them. In
+- Since 0.6.2, Trap Team's trinkets and the Legendary Treasures are there too, when
+  you have Giants on PS3, SWAP Force or Trap Team on PS3 or Wii U, or SuperChargers
+  on Wii U. Omoio says where to find the hats, trinkets and treasures: the level and
+  the spot, or who sells them. In
   SuperChargers most of them come by luck. It reads which trinkets and treasures
   you have in Trap Team, and which treasures in Giants on PS3. It can't see the
   treasures you've found in SWAP Force and SuperChargers.
@@ -397,10 +398,11 @@ The pictures of hats, trinkets and Legendary Treasures come the same way. In Spy
 Adventure on Wii the magic items and adventure packs get pictures too, small
 sprites from the game. A Wii U game imported as an unpacked folder or a .wua
 file is read as it is. A Wii U or Wii disc image can't be read as it is, so
-Omoio asks first, then has the emulator make a temporary copy, reads the
-pictures from it and deletes it again: Cemu makes it for a Wii U game, and
-Dolphin's own DolphinTool for a Wii game. Omoio never decrypts a game itself.
-It says how much room the copy needs for the few minutes it takes. For a PS3 game it reads the game's folder, or for a disc image copies out the few files that hold the pictures. An encrypted PS3 disc image can't give them. A small
+the emulator makes a temporary copy, and Omoio reads the pictures from it and
+deletes it again: Cemu makes it for a Wii U game, and Dolphin's own DolphinTool
+for a Wii game. Omoio never decrypts a game itself. For a Wii U disc image, or
+when the copy is large or the drive is short of room, Omoio asks first and says
+how much room it needs for the few minutes it takes. For a PS3 game it reads the game's folder, or for a disc image copies out the few files that hold the pictures. An encrypted PS3 disc image can't give them. A small
 separate program, [omoio-portraits](https://github.com/Bertrram/omoio-portraits), does the reading.
 Omoio downloads it when there are pictures to read, and checks it before it runs. The pictures
 stay on your computer.
