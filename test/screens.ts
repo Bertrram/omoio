@@ -3844,10 +3844,12 @@ test("Undo is gone once the page has been left, as the figure may have been play
   await change("20");
   const said = "Bash has been played since the change, so it stays as it is. The one from before is among its earlier copies.";
   answer("restore_figure", () => {
+    figure.level = 13;
     throw said;
   });
   buttonSaying("Undo", drawerOf(page)).click();
   await until(() => drawerOf(page).textContent!.includes(said), "why it wasn't undone");
+  check(drawerOf(page).querySelector(".fig-stats")!.textContent!.includes("13"), "the level it has now");
   for (const playedThen of [false, true]) {
     store.setView("library");
     if (playedThen) figure.gold = 4200;

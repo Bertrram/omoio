@@ -534,8 +534,9 @@ function toldLine(entry: Entry, { file: of, text, undo }: NonNullable<typeof tol
       await restoreFigure(of, undo.copy, undo.sum);
       await putBack(entry, of);
     } catch (err) {
-      words.textContent = typeof err === "string" ? err : t("Couldn't put that copy back.");
-      back.disabled = false;
+      // It may have been played since, so it is shown as it is now.
+      told = { file: of, text: typeof err === "string" ? err : t("Couldn't put that copy back."), undo };
+      await readAgain();
     }
   };
   line.append(back);
