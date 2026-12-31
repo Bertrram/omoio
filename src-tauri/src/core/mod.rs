@@ -33,6 +33,7 @@ pub mod playlog;
 pub mod playtime;
 pub mod portal_slots;
 pub mod problems;
+pub mod programs;
 pub mod ps3_image;
 pub mod roster;
 pub mod runs;

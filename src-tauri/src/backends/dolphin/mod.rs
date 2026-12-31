@@ -471,6 +471,10 @@ impl super::EmulatorBackend for Dolphin {
         disc::missing_file(&game.path)
     }
 
+    fn files(&self, game: &Game) -> Vec<PathBuf> {
+        disc::files(&game.path)
+    }
+
     fn lists_real_portal(&self, app: &AppHandle) -> bool {
         install::user_dir(app)
             .ok()

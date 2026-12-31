@@ -61,8 +61,16 @@ fn damaged() -> String {
 
 impl Archive {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let not_wua = || "This isn't a .wua file made by Cemu.".to_string();
         let mut file = File::open(path).map_err(|_| "Couldn't open this .wua file.".to_string())?;
+        // What says a file is a .wua is at its very end, so one cut short is
+        // known only by its first block, which is zstd in all but a rare one.
+        let zstd = read_at(&mut file, 0, 4).is_ok_and(|start| start == [0x28, 0xB5, 0x2F, 0xFD]);
+        let not_wua = || {
+            if zstd {
+                return "This .wua file has no end, so it is most likely cut short. Copy it again, or have Cemu make it again.".to_string();
+            }
+            "This isn't a .wua file made by Cemu.".to_string()
+        };
         let size = file.metadata().map_err(|_| not_wua())?.len();
         if size < FOOTER_SIZE {
             return Err(not_wua());
@@ -356,7 +364,12 @@ mod tests {
     #[test]
     fn anything_else_is_refused() {
         let path = written(&[0; 400], "junk");
-        assert!(Archive::open(&path).is_err());
+        assert!(Archive::open(&path).err().unwrap().contains("made by Cemu"));
+        let whole = build::archive(&[("title_v0/content/a.bin", &[5; 3000])]);
+        for left in [whole.len() - 1, whole.len() - 100, 40] {
+            std::fs::write(&path, &whole[..left]).unwrap();
+            assert!(Archive::open(&path).err().unwrap().contains("cut short"), "{left}");
+        }
         std::fs::remove_file(path).unwrap();
     }
 }

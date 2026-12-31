@@ -19,14 +19,24 @@ fn eboot_path(root: &Path) -> Option<PathBuf> {
 }
 
 /// Why the game most likely won't start: the program RPCS3 boots, where
-/// `eboot_path` looks for it, is gone or empty, or the disc image is.
+/// `eboot_path` looks for it, is gone, empty or cut short, or the disc image
+/// is.
 pub fn missing_file(path: &Path) -> Option<String> {
     if !path.is_dir() {
-        return crate::backends::empty_image(path);
+        return crate::backends::empty_image(path).or_else(|| {
+            let mut image = std::fs::File::open(path).ok()?;
+            let length = image.metadata().ok()?.len();
+            crate::core::iso9660::runs_past(&mut image, length).then(|| crate::backends::CUT_SHORT.to_string())
+        });
     }
     let disc = path.join("PS3_GAME");
     let program = if disc.is_dir() { disc } else { path.to_path_buf() }.join("USRDIR").join("EBOOT.BIN");
-    (crate::backends::holds_bytes(&program) == Some(false)).then(|| crate::backends::no_program("EBOOT.BIN"))
+    if crate::backends::holds_bytes(&program) == Some(false) {
+        return Some(crate::backends::no_program("EBOOT.BIN"));
+    }
+    let mut program = std::fs::File::open(program).ok()?;
+    let length = program.metadata().ok()?.len();
+    crate::core::programs::ps3_cut_short(&mut program, length).then(|| crate::backends::cut_program("EBOOT.BIN"))
 }
 
 /// RPCS3 keeps its own list of games as `TITLE_ID: path/`, one per line, with

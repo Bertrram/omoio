@@ -165,6 +165,30 @@ pub struct Warning {
     /// don't work in the PS3 version. ..." (`figures::made_figures_note`),
     /// said even where nothing else is. Empty for any other game.
     pub figures: String,
+    /// Why this copy most likely won't play, whatever its rating: part of it
+    /// isn't there (`EmulatorBackend::missing_file`). Empty when nothing is
+    /// known to be missing.
+    pub files: String,
+}
+
+/// `warning` with why this copy of `game` most likely won't play, or a
+/// warning of its own when there is nothing else to say about the game.
+pub fn with_files(warning: Option<Warning>, game: &Imported, files: Option<String>) -> Option<Warning> {
+    let Some(files) = files else { return warning };
+    Some(match warning {
+        Some(warning) => Warning { files, ..warning },
+        None => Warning {
+            title: game.title.clone(),
+            console: game.console,
+            console_name: game.console.short(),
+            portal: String::new(),
+            rating: String::new(),
+            problem: String::new(),
+            better: String::new(),
+            figures: String::new(),
+            files,
+        },
+    })
 }
 
 /// The warning for a Skylanders game the portal menu doesn't work in, for
@@ -209,6 +233,7 @@ pub fn warning(game: &Imported, lists: &[List]) -> Option<Warning> {
         problem: problem.to_string(),
         better,
         figures: figures.to_string(),
+        files: String::new(),
     })
 }
 
@@ -408,6 +433,21 @@ mod tests {
 
     fn n3ds_game(title: &str) -> Imported {
         Imported { console: Console::N3ds, title_id: String::new(), title: title.into() }
+    }
+
+    #[test]
+    fn a_copy_with_part_of_it_missing_is_said_so_with_or_without_another_warning() {
+        let missing = || Some("Part of it is gone.".to_string());
+        let good = wii_u_game("Skylanders - Trap Team");
+        assert_eq!(with_files(warning(&good, &lists()), &good, None), None);
+        let alone = with_files(warning(&good, &lists()), &good, missing()).unwrap();
+        assert_eq!((alone.title.as_str(), alone.console_name), ("Skylanders - Trap Team", "Wii U"));
+        assert_eq!((alone.files.as_str(), alone.rating.as_str()), ("Part of it is gone.", ""));
+
+        let game = n3ds_game("Skylanders SuperChargers");
+        let both = with_files(warning(&game, &lists()), &game, missing()).unwrap();
+        assert_eq!(both.files, "Part of it is gone.");
+        assert_eq!(both.portal, warning(&game, &lists()).unwrap().portal);
     }
 
     #[test]

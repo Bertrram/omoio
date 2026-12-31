@@ -13,6 +13,7 @@
 //! images come from dumps we did not make, so no size or offset in them is
 //! trusted beyond the file.
 
+use crate::core::programs;
 use crate::core::tga::{self, Picture};
 use sha1::{Digest, Sha1};
 use std::fs::File;
@@ -156,8 +157,11 @@ pub fn read(path: &Path) -> Result<Disc, String> {
     if is_channel_name(&path.to_string_lossy()) {
         return Err(CHANNEL.to_string());
     }
-    let mut image = Image::open(path).map_err(str::to_string)?;
-    let header = read_header(&mut image).map_err(str::to_string)?;
+    // One Omoio knows to be cut short is told so rather than "damaged or
+    // incomplete".
+    let why = |why: &str| if why == DAMAGED { cut_short(path).unwrap_or(DAMAGED) } else { why }.to_string();
+    let mut image = Image::open(path).map_err(why)?;
+    let header = read_header(&mut image).map_err(why)?;
     let platform = platform_of(&header).ok_or_else(|| NOT_A_DISC.to_string())?;
     // A Wii disc's region record lies past its header, so it is left unread.
     let region = match platform {
@@ -1063,30 +1067,152 @@ fn rgb5a3_pixel(pixel: u16) -> [u8; 4] {
     }
 }
 
-/// Why the image most likely won't start. A .rvz and a .wia say how long they
-/// are, eight bytes at 0x2C, and Dolphin refuses one of another length
-/// (`WIAHeader1`, DiscIO/WIABlob.h lines 81 to 92, and
-/// `WIARVZFileReader::Initialize`, WIABlob.cpp line 121, Dolphin 2609a). The
-/// other forms may be shorter than the disc was, so of those only an empty
-/// one is known to be wrong.
+/// A .wbfs whose files come to less than it says it is.
+const WBFS_CUT_SHORT: &str = "This game's file is cut short, so part of the game is missing. If the game came in several \
+                              parts, put them all in the same folder. Otherwise copy it from your dump again.";
+
+/// A single-layer Wii disc, and the sectors every DVD is read in (`SL_DVD_SIZE`,
+/// DiscIO/DiscUtils.h, and ECMA-267).
+const WII_DISC_SIZE: u64 = WII_SECTOR_COUNT / 2 * WII_SECTOR_SIZE;
+const DVD_SECTOR: u64 = 2048;
+
+/// Where a Wii disc's partitions are listed: four counts, each with where
+/// its list is, and in a list each partition's place and kind, 0 for the
+/// game's own. Places are in units of four bytes. A partition's own header,
+/// which is never encrypted, says at 0x2B8 where its data starts.
+/// Dolphin 2609a, DiscIO/VolumeWii.cpp, VolumeWii::VolumeWii.
+const PARTITION_LISTS_AT: u64 = 0x4_0000;
+const PARTITION_DATA_AT: u64 = 0x2B8;
+
+/// Why the game most likely won't play from this image or folder, or `None`
+/// when nothing says so. Each kind of image is held only to what it says of
+/// itself, since the disc was larger than what many whole ones keep of it.
 pub fn missing_file(path: &Path) -> Option<String> {
+    if path.is_dir() {
+        let mut program = File::open(partition_root(path)?.join("sys").join("main.dol")).ok()?;
+        let length = program.metadata().ok()?.len();
+        return programs::dol_cut_short(&mut program, length).then(|| crate::backends::cut_program("main.dol"));
+    }
     if let Some(empty) = crate::backends::empty_image(path) {
         return Some(empty);
     }
+    cut_short(path).map(str::to_string)
+}
+
+/// Whether an image ends before the disc in it does, by what the start of the
+/// file says, in the layouts `Image` reads. `None` for one that can't be read
+/// just now.
+fn cut_short(path: &Path) -> Option<&'static str> {
     let mut file = File::open(path).ok()?;
     let length = file.metadata().ok()?.len();
     let mut head = Vec::new();
     file.by_ref().take(0x34).read_to_end(&mut head).ok()?;
-    if !head.starts_with(b"RVZ\x01") && !head.starts_with(b"WIA\x01") {
+    let says = |cut: bool| cut.then_some(crate::backends::CUT_SHORT);
+    let magic = head.get(..4)?;
+    if magic == b"RVZ\x01" || magic == b"WIA\x01" {
+        // Dolphin refuses one longer than it says as well (`Wia::open`).
+        return if head.len() < 0x34 || be64(&head, 0x2C) > length {
+            says(true)
+        } else {
+            (be64(&head, 0x2C) < length).then_some(DAMAGED)
+        };
+    }
+    if magic == [0x01, 0xC0, 0x0B, 0xB1] {
+        let end = |head: &[u8]| (GCZ_HEADER + u64::from(le32(head, 28)) * 12).saturating_add(le64(head, 8));
+        return says(head.len() < GCZ_HEADER as usize || end(&head) > length);
+    }
+    if magic == b"CISO" {
+        let Some(map) = read_file_at(&mut file, 0, CISO_HEADER) else { return says(true) };
+        let stored = map[8..].iter().filter(|&&used| used == 1).count() as u64;
+        // The last block may be kept only as far as the disc goes.
+        let last = CISO_HEADER as u64 + stored.saturating_sub(1) * u64::from(le32(&map, 4));
+        return says(stored > 0 && last >= length);
+    }
+    if magic == b"WBFS" {
+        let all = wbfs_parts(file, length, path).len();
+        let stated = head.get(4..9).and_then(|_| u64::from(be32(&head, 4)).checked_mul(1u64.checked_shl(u32::from(head[8]))?));
+        return stated.is_some_and(|stated| stated > all).then_some(WBFS_CUT_SHORT);
+    }
+    let mut image = Image::open(path).ok()?;
+    if !matches!(image, Image::Plain(_)) {
         return None;
     }
-    let whole = head.len() == 0x34 && be64(&head, 0x2C) == length;
-    (!whole).then(|| "This game's file is cut short. Copy it from your dump again.".to_string())
+    let header = image.read_vec(0, HEADER_SIZE)?;
+    // NKit leaves out what a disc can do without, in ways of its own, so one
+    // is whole at a length no other image would be.
+    if header[0x200..0x204] == *b"NKIT" {
+        return None;
+    }
+    says(match platform_of(&header)? {
+        Platform::GameCube => files_run_past(&mut image, &header),
+        Platform::Wii => {
+            let length = image.limit();
+            // One with the disc's empty end left out still ends after a whole
+            // sector, and one cut off in a copy hardly ever does.
+            (length < WII_DISC_SIZE && length % DVD_SECTOR != 0) || partition_runs_past(&mut image)
+        }
+    })
+}
+
+/// Whether a GameCube disc's file table, or a file in it, lies past the
+/// image's end, which is how Dolphin tells one that lacks some of its data
+/// (`GetBiggestReferencedOffset`, DiscIO/DiscUtils.cpp, and
+/// `VolumeVerifier::CheckVolumeSize`, Dolphin 2609a). A file with nothing in
+/// it is left out, wherever it says it is.
+fn files_run_past(image: &mut Image, header: &[u8]) -> bool {
+    let (at, size) = (u64::from(be32(header, FST_OFFSET_AT)), u64::from(be32(header, FST_SIZE_AT)));
+    if at == 0 || size < FST_ENTRY as u64 || size > MOST_FST {
+        return false;
+    }
+    let Some(fst) = image.read_vec(at, size as usize) else {
+        return at + size > image.limit();
+    };
+    fst.chunks_exact(FST_ENTRY).take(be32(&fst, 8) as usize).any(|entry| {
+        let (offset, size) = (u64::from(be32(entry, 4)), u64::from(be32(entry, 8)));
+        entry[0] == 0 && size > 0 && offset + size > image.limit()
+    })
+}
+
+/// Whether a Wii image ends before the first of the game's own data, which is
+/// as far as can be told: how much of a partition is in use is said only
+/// inside it, encrypted.
+fn partition_runs_past(image: &mut Image) -> bool {
+    let limit = image.limit();
+    let place = |image: &mut Image, at: u64| image.read_vec(at, 4).map(|bytes| u64::from(be32(&bytes, 0)) * 4);
+    let Some(lists) = image.read_vec(PARTITION_LISTS_AT, 0x20) else {
+        return PARTITION_LISTS_AT + 0x20 > limit;
+    };
+    lists.chunks_exact(8).any(|list| {
+        let (count, at) = (u64::from(be32(list, 0)).min(64), u64::from(be32(list, 4)) * 4);
+        (0..count).any(|index| {
+            let Some(partition) = image.read_vec(at + index * 8, 8) else { return at + index * 8 + 8 > limit };
+            let start = u64::from(be32(&partition, 0)) * 4;
+            be32(&partition, 4) == 0
+                && match place(image, start + PARTITION_DATA_AT) {
+                    Some(data) => start + data + WII_SECTOR_SIZE > limit,
+                    None => start + PARTITION_DATA_AT + 4 > limit,
+                }
+        })
+    })
+}
+
+/// The image's own file, and the parts read along with it when it is split.
+pub fn files(path: &Path) -> Vec<PathBuf> {
+    let mut files = vec![path.to_path_buf()];
+    let Some(name) = path.to_str() else { return files };
+    let part = |index: u32| match name.strip_suffix(".part0.iso") {
+        Some(base) => Some(format!("{base}.part{index}.iso")),
+        None if name.to_ascii_lowercase().ends_with(".wbfs") && index < 10 => Some(format!("{}{index}", &name[..name.len() - 1])),
+        None => None,
+    };
+    files.extend((1..).map_while(part).map(PathBuf::from).take_while(|part| part.is_file()));
+    files
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backends::CUT_SHORT;
     use std::io::Write;
 
     const GAMECUBE_ID: &[u8; 6] = b"GALE01";
@@ -1489,7 +1615,7 @@ mod tests {
 
         // The files must come to the size the header gives.
         let short = written(&dir, "short.wbfs", &file[..file.len() - 512]);
-        assert_eq!(read(&short).unwrap_err(), DAMAGED);
+        assert_eq!(read(&short).unwrap_err(), WBFS_CUT_SHORT);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1630,13 +1756,117 @@ mod tests {
         // A GCZ whose block table is cut off.
         let gcz_file = gcz(&disc, 0x4000, &[]);
         let cut = written(&dir, "cut.gcz", &gcz_file[..0x30]);
-        assert_eq!(read(&cut).unwrap_err(), DAMAGED);
+        assert_eq!(read(&cut).unwrap_err(), CUT_SHORT);
         // An RVZ cut short.
         let rvz = wia_file(true, ZSTD, 0x20000, &disc, DISC_LEN as u64);
         let cut = written(&dir, "cut.rvz", &rvz[..rvz.len() - 0x10]);
         let message = read(&cut).unwrap_err();
-        assert_eq!(message, DAMAGED);
+        assert_eq!(message, CUT_SHORT);
         assert!(!message.contains(&*dir.to_string_lossy()), "no path in a message");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// What `missing_file` says of `bytes` kept under `name`.
+    fn says(dir: &Path, name: &str, bytes: &[u8]) -> Option<String> {
+        missing_file(&written(dir, name, bytes))
+    }
+
+    #[test]
+    fn a_gamecube_image_is_cut_short_only_when_a_file_in_it_is() {
+        let dir = scratch("gamecube-cut");
+        let disc = gamecube_disc();
+        // The last byte any file has.
+        let fst_size = be32(&disc, FST_SIZE_AT) as usize;
+        let fst = &disc[FST_AT..FST_AT + fst_size];
+        let files = fst.chunks_exact(FST_ENTRY).take(be32(fst, 8) as usize).filter(|entry| entry[0] == 0);
+        let end = files.map(|entry| (be32(entry, 4) + be32(entry, 8)) as usize).max().unwrap();
+        assert_eq!(says(&dir, "whole.iso", &disc), None);
+        assert_eq!(says(&dir, "trimmed.iso", &disc[..end]), None, "only the empty end is gone");
+        assert_eq!(says(&dir, "longer.gcm", &[disc.as_slice(), &[0; 99]].concat()), None);
+        assert_eq!(says(&dir, "cut.iso", &disc[..end - 1]).as_deref(), Some(CUT_SHORT));
+        assert_eq!(says(&dir, "no-table.iso", &disc[..FST_AT + 10]).as_deref(), Some(CUT_SHORT));
+        let mut nkit = disc[..end - 1].to_vec();
+        nkit[0x200..0x204].copy_from_slice(b"NKIT");
+        assert_eq!(says(&dir, "small.nkit.iso", &nkit), None);
+        // Still taken, since it may be odd and whole all the same.
+        assert!(read(&dir.join("cut.iso")).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_wii_image_is_cut_short_when_it_ends_inside_a_sector_or_before_the_game() {
+        let dir = scratch("wii-cut");
+        // A list with an update partition and the game's, whose data starts
+        // 0x20000 into it.
+        let mut disc = wii_disc(0x9_0000);
+        let mut put = |at: usize, value: u32| disc[at..at + 4].copy_from_slice(&value.to_be_bytes());
+        put(0x4_0000, 2);
+        put(0x4_0004, 0x4_0020 >> 2);
+        put(0x4_0020, 0x5_0000 >> 2);
+        put(0x4_0024, 1);
+        put(0x4_0028, 0x6_0000 >> 2);
+        put(0x6_0000 + 0x2B8, 0x2_0000 >> 2);
+        assert_eq!(says(&dir, "whole.iso", &disc), None);
+        assert_eq!(says(&dir, "trimmed.iso", &disc[..0x8_8000]), None);
+        assert_eq!(says(&dir, "inside.iso", &disc[..0x8_8000 + 700]).as_deref(), Some(CUT_SHORT));
+        for end in [0x8_0000, 0x6_0000, 0x4_0800, 0x1_0000] {
+            assert_eq!(says(&dir, "early.iso", &disc[..end]).as_deref(), Some(CUT_SHORT), "{end:x}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn each_kind_of_image_is_held_to_what_it_says_of_itself() {
+        let dir = scratch("kinds-cut");
+        let disc = gamecube_disc();
+        let block = 0x4000;
+        for (name, file) in [
+            ("game.gcz", gcz(&disc, block, &[0])),
+            ("game.wbfs", wbfs(&wii_disc(0x18000))),
+            ("game.rvz", wia_file(true, ZSTD, 0x20000, &disc, DISC_LEN as u64)),
+            ("game.wia", wia_file(false, LZMA2, 0x20_0000, &disc, DISC_LEN as u64)),
+        ] {
+            assert_eq!(says(&dir, name, &file), None, "{name}");
+            assert!(says(&dir, name, &file[..file.len() - 1]).unwrap().contains("cut short"), "{name}");
+        }
+        // Dolphin takes no .rvz longer than it says, but it isn't cut short.
+        let rvz = wia_file(true, ZSTD, 0x20000, &disc, DISC_LEN as u64);
+        assert_eq!(says(&dir, "longer.rvz", &[rvz.as_slice(), b"x"].concat()).as_deref(), Some(DAMAGED));
+
+        // A .ciso may keep its last block only as far as the disc goes.
+        let file = ciso(&disc, block, &[1]);
+        assert_eq!(says(&dir, "game.ciso", &file), None);
+        assert_eq!(says(&dir, "short-block.ciso", &file[..file.len() - 100]), None);
+        assert_eq!(says(&dir, "cut.ciso", &file[..file.len() - block]).as_deref(), Some(CUT_SHORT));
+        assert_eq!(says(&dir, "map.ciso", &file[..0x100]).as_deref(), Some(CUT_SHORT));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_with_its_program_cut_short_is_said_so() {
+        let dir = scratch("folder-cut");
+        let disc = gamecube_disc();
+        written(&dir, "sys/boot.bin", &disc[..HEADER_SIZE]);
+        let program = programs::tests::dol(&[(0x100, 0x800)]);
+        written(&dir, "sys/main.dol", &program);
+        assert_eq!(missing_file(&dir), None);
+        written(&dir, "sys/main.dol", &program[..0x500]);
+        assert!(missing_file(&dir).unwrap().contains("main.dol"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_split_image_is_read_with_all_its_parts() {
+        let dir = scratch("files");
+        let first = written(&dir, "spyro.wbfs", b"x");
+        assert_eq!(files(&first), [first.clone()]);
+        let second = written(&dir, "spyro.wbf1", b"x");
+        written(&dir, "spyro.wbf3", b"not read by Dolphin either");
+        assert_eq!(files(&first), [first, second]);
+        let first = written(&dir, "melee.part0.iso", b"x");
+        let second = written(&dir, "melee.part1.iso", b"x");
+        assert_eq!(files(&first), [first, second]);
+        assert_eq!(files(&dir), [dir.clone()]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

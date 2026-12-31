@@ -168,6 +168,37 @@ pub fn locate(image: &mut (impl Read + Seek), path: &[&str]) -> Option<Entry> {
     Some(entry)
 }
 
+/// Folders looked through for a file past the image's end. A PS3 game has a
+/// few hundred, and a broken image must not have Omoio look for ever.
+const MOST_FOLDERS: usize = 50_000;
+
+/// Whether some file or folder in the image lies past its end, which is
+/// `length` bytes in, so that part of it isn't there. The size the volume
+/// descriptor gives isn't held against an image: one with only the empty end
+/// of the disc left out is shorter than that and has every file.
+pub fn runs_past(image: &mut (impl Read + Seek), length: u64) -> bool {
+    let Some((root, block)) = root(image) else {
+        return false;
+    };
+    let past = |entry: &Entry| entry.size > 0 && entry.offset + entry.size > length;
+    if past(&root) {
+        return true;
+    }
+    let mut seen = std::collections::HashSet::from([root.offset]);
+    let mut left = vec![root];
+    while let Some(folder) = left.pop() {
+        for (_, entry) in entries(image, folder, block) {
+            if past(&entry) {
+                return true;
+            }
+            if entry.directory && seen.len() < MOST_FOLDERS && seen.insert(entry.offset) {
+                left.push(entry);
+            }
+        }
+    }
+    false
+}
+
 /// A file's bytes, when it is no larger than `limit`.
 pub fn read(image: &mut (impl Read + Seek), file: Entry, limit: u64) -> Option<Vec<u8>> {
     if file.directory || file.size > limit {
@@ -308,6 +339,30 @@ pub(crate) mod tests {
         assert_eq!(head(&mut disc, file, 3).unwrap(), b"SCE");
         let lic = locate(&mut disc, &["PS3_GAME", "LICDIR", "LIC.DAT"]).unwrap();
         assert_eq!(head(&mut disc, lic, 64).unwrap(), b"PS3LICDA", "no more than the file holds");
+    }
+
+    #[test]
+    fn an_image_is_short_only_when_a_file_in_it_runs_past_the_end() {
+        let inside = [7u8; SECTOR as usize + 100];
+        let whole = image(&[("PS3_DISC.SFB", b".SFB"), ("EMPTY", b""), ("PS3_GAME/USRDIR/LAST.BIN", &inside)]);
+        let past = |bytes: &[u8]| runs_past(&mut Cursor::new(bytes), bytes.len() as u64);
+        let end = whole.len() - (SECTOR as usize - 100);
+        assert!(!past(&whole));
+        assert!(!past(&whole[..end]), "only what fills up the last sector is gone");
+        assert!(!past(&[whole.as_slice(), &[0; 5000]].concat()));
+        assert!(past(&whole[..end - 1]));
+        assert!(past(&whole[..19 * SECTOR as usize]), "a folder's own list");
+        assert!(!past(&[0; 4096]), "no file system to say anything");
+        // A volume that says it is larger than its files, the empty end of
+        // the disc left out.
+        let mut trimmed = whole.clone();
+        trimmed[16 * SECTOR as usize + 80..][..4].copy_from_slice(&9_000_000u32.to_le_bytes());
+        assert!(!past(&trimmed));
+        // One whose folder holds itself ends all the same.
+        let mut round = whole;
+        let place = round.windows(6).position(|name| name == b"USRDIR").unwrap() - 33;
+        round[place + 2..place + 6].copy_from_slice(&18u32.to_le_bytes());
+        assert!(!past(&round));
     }
 
     #[test]
