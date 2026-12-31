@@ -6,21 +6,29 @@
 use crate::archive::extended_length;
 use crate::session::Session;
 use std::io::{ErrorKind, Read};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+use windows::Win32::Storage::FileSystem::FILE_FLAG_NO_BUFFERING;
 
 const GONE: &str = "This game's files went away while Omoio was reading them. Reconnect the drive, then check again.";
 const PLAYING: &str = "A game is running, so Omoio stopped checking. Check again once it is closed.";
 const BUSY: &str = "Omoio is already checking a game's files. Wait for it to finish.";
 
 /// What Windows answers when a drive can't give back what is on it: a failed
-/// checksum, seek or sector, a read fault, a device that isn't working, an
-/// I/O error, and a damaged file or file system (winerror.h).
-const BAD_DRIVE: [i32; 8] = [23, 25, 27, 30, 31, 1117, 1392, 1393];
+/// checksum, seek or sector, a read fault, a device that isn't working, a
+/// file whose checksum is wrong, a fault in the drive itself, an I/O error, a
+/// read that failed even after Windows tried again, and a damaged file or file
+/// system (winerror.h).
+const BAD_DRIVE: [i32; 11] = [23, 25, 27, 30, 31, 323, 483, 1117, 1127, 1392, 1393];
 
 const PIECE: usize = 4 << 20;
+
+/// The largest sector a drive has. A read past Windows' cache starts at a
+/// whole one, in the file and in memory alike.
+const SECTOR: usize = 4096;
 
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static READING: AtomicBool = AtomicBool::new(false);
@@ -38,13 +46,18 @@ impl Drop for Reading {
 /// puts down to the drive is said to be the drive's doing.
 fn why(path: &Path, error: &std::io::Error) -> String {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
+    // Asked first: a drive pulled out in the middle of a read answers as a
+    // failing one does.
+    if error.kind() == ErrorKind::NotFound || matches!(path.try_exists(), Ok(false)) {
+        return GONE.to_string();
+    }
     if error.raw_os_error().is_some_and(|code| BAD_DRIVE.contains(&code)) {
         return format!(
             "Windows couldn't read all of {name}, which is part of this game. The file is damaged or the drive is failing. \
              Copy the game from your dump again, to another drive if you can."
         );
     }
-    if error.kind() == ErrorKind::NotFound || !path.exists() {
+    if !path.exists() {
         return GONE.to_string();
     }
     format!(
@@ -74,26 +87,41 @@ fn files_in(roots: &[PathBuf], stop: &dyn Fn() -> Option<String>) -> Result<Vec<
     Ok(found)
 }
 
+/// Opens a file to be read from the drive itself. Windows keeps what was read
+/// or copied lately in memory, and a game that only came from there would say
+/// nothing of the drive. A file system that can't do that is read the usual way.
+fn open(path: &Path) -> std::io::Result<std::fs::File> {
+    let past_the_cache = std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_NO_BUFFERING.0).open(path);
+    past_the_cache.or_else(|_| std::fs::File::open(path))
+}
+
 /// Reads all of `roots` and gives how much that was. `stop` says why to stop
 /// early, and `progress` is told how much is read, of how much.
 fn read_all(roots: &[PathBuf], stop: &dyn Fn() -> Option<String>, progress: &mut dyn FnMut(u64, u64)) -> Result<u64, String> {
     let files = files_in(roots, stop)?;
     let total = files.iter().map(|(_, size)| size).sum();
-    let mut piece = vec![0; PIECE];
+    let mut memory = vec![0u8; PIECE + SECTOR];
+    let start = memory.as_ptr().align_offset(SECTOR);
+    let piece = &mut memory[start..start + PIECE];
     let mut done = 0;
     for (path, _) in &files {
-        let mut file = std::fs::File::open(path).map_err(|error| why(path, &error))?;
+        let mut file = open(path).map_err(|error| why(path, &error))?;
         loop {
             if let Some(stopped) = stop() {
                 return Err(stopped);
             }
-            match file.read(&mut piece) {
+            let read = match file.read(piece) {
                 Ok(0) => break,
-                Ok(read) => done += read as u64,
-                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Ok(read) => read,
                 Err(error) => return Err(why(path, &error)),
-            }
+            };
+            done += read as u64;
             progress(done, total);
+            // Only the end of a file comes in less than whole sectors, and
+            // Windows refuses to read on from inside one.
+            if read % SECTOR != 0 {
+                break;
+            }
         }
     }
     Ok(done)
@@ -168,6 +196,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("game").join("inside")).unwrap();
         std::fs::write(dir.join("game").join("a.bin"), vec![1; PIECE + 10]).unwrap();
         std::fs::write(dir.join("game").join("inside").join("b.bin"), [2; 100]).unwrap();
+        std::fs::write(dir.join("game").join("inside").join("sectors.bin"), [4; 2 * SECTOR]).unwrap();
         std::fs::write(dir.join("game").join("empty.txt"), b"").unwrap();
         std::fs::write(dir.join("Game.wbf1"), [3; 7]).unwrap();
         dir
@@ -176,7 +205,7 @@ mod tests {
     #[test]
     fn every_file_is_read_and_the_progress_ends_at_the_whole() {
         let dir = scratch("all");
-        let whole = PIECE as u64 + 117;
+        let whole = (PIECE + 2 * SECTOR + 117) as u64;
         let mut last = (0, 0);
         let read = read_all(&[dir.join("game"), dir.join("Game.wbf1")], &|| None, &mut |done, of| last = (done, of));
         assert_eq!(read, Ok(whole));
@@ -213,9 +242,13 @@ mod tests {
             assert!(!why(&path, &std::io::Error::from_raw_os_error(code)).contains("failing"), "{code}");
         }
         let gone = dir.join("not here");
+        // A drive pulled out, whatever Windows calls it.
+        for code in [31, 1117, 1167] {
+            assert_eq!(why(&gone, &std::io::Error::from_raw_os_error(code)), GONE);
+        }
         assert_eq!(read_all(&[gone], &|| None, &mut |_, _| {}), Err(GONE.to_string()));
 
-        let held = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 0).open(&path).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
         let said = read_all(&[path], &|| None, &mut |_, _| {}).unwrap_err();
         assert!(said.contains("wouldn't let"), "{said}");
         drop(held);
