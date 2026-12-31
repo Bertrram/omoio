@@ -873,13 +873,23 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   };
   if (game.set_up) void showVolume();
   volume.oninput = () => showLoud(Number(volume.value));
+  let saving = false;
   volume.onchange = async () => {
+    // An arrow key held down changes it faster than it is saved, and two
+    // saved at once could end on the older.
+    if (saving) return;
+    saving = true;
     try {
-      await setGameVolume(game.title_id, Number(volume.value));
+      let saved: string;
+      do {
+        saved = volume.value;
+        await setGameVolume(game.title_id, Number(saved));
+      } while (volume.value !== saved);
     } catch (err) {
       listNote.textContent = typeof err === "string" ? err : t("Couldn't change the volume. Try again.");
       void showVolume();
     }
+    saving = false;
   };
   body.querySelector<HTMLButtonElement>("#detail-sound")!.onclick = () => openHelp(SOUND, game.title_id, openSettings, () => void showVolume());
 
@@ -897,7 +907,8 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
     }
     valueOf("report").textContent = "";
     reportRow.disabled = false;
-    reportRow.focus({ preventScroll: true });
+    // Only where the wait took the focus away, not from where someone is now.
+    if (document.activeElement === document.body) reportRow.focus({ preventScroll: true });
   };
 
   // One choice for every game, so the row shows it and opens it in Settings.
