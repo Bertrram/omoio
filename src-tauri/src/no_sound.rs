@@ -181,6 +181,16 @@ fn starts_at(settings: &mut Settings, title_id: &str, place: &str, now: u8) -> O
     Some(own)
 }
 
+/// Forgets every volume that would keep this emulator down. Windows may still
+/// have it at this game's, so what the next game is given is all the way up.
+fn up_again(settings: &mut Settings, title_id: &str, emulator: &str) {
+    settings.volumes.remove(title_id);
+    let of_it = place(emulator, "");
+    for (_, before) in settings.volumes_before.iter_mut().filter(|(place, _)| place.starts_with(&of_it)) {
+        *before = LOUD.percent;
+    }
+}
+
 /// The last game looked at, by its title id.
 static LAST: Mutex<Option<(String, Sound)>> = Mutex::new(None);
 
@@ -229,6 +239,11 @@ impl Watch {
         let Some(file) = &self.settings else {
             return;
         };
+        // Another program can have the file for a moment. A device counts as
+        // set only once the settings were read.
+        if Settings::load(file).unopened {
+            return;
+        }
         // An emulator can have several open on one device.
         let mut given: HashMap<String, Option<u8>> = HashMap::new();
         listen(all, pid, &mut |device, now| {
@@ -351,12 +366,7 @@ fn answer(app: &AppHandle, title_id: &str, turn_up: bool) -> Result<Slow, String
     let pid = session.playing().filter(|playing| playing.title_id == title_id).and_then(|_| session.pid());
     let mut said = String::new();
     if turn_up {
-        // A volume too low to hear, this game's or the one kept from before
-        // it, would be back at the next start.
-        Settings::edit(&settings_path(app)?, |settings| {
-            settings.volumes.remove(title_id);
-            settings.volumes_before.retain(|place, _| !place.starts_with(&format!("{emulator} ")));
-        })?;
+        Settings::edit(&settings_path(app)?, |settings| up_again(settings, title_id, emulator))?;
         let sound = pid.map(|pid| listen(&all, pid, &mut |_, _| Some(LOUD))).filter(|sound| sound.emulator.is_some());
         said = match sound {
             Some(sound) => {
@@ -406,21 +416,20 @@ pub async fn set_game_volume(app: AppHandle, title_id: String, percent: u8) -> R
         let (backend, _) = game_and_emulator(&app, &title_id)?;
         let file = settings_path(&app)?;
         Settings::edit(&file, |settings| settings.volumes.insert(title_id.clone(), percent))?;
+        // "Turn it up", pressed before this, would go over it at the start.
+        held(&WANTED_UP).take_if(|wanted| *wanted == title_id);
         let session = app.state::<Session>();
         let running = session.playing().filter(|playing| playing.title_id == title_id).and_then(|_| session.pid());
         let (Some(pid), Some(all)) = (running, devices()) else {
             return Ok(());
         };
-        let mut found = Vec::new();
         listen(&all, pid, &mut |device, now| {
-            found.push((place(backend.name(), device), now.percent));
+            // Kept before it is changed, or `Watch` could take the new level
+            // for the old.
+            Settings::edit(&file, |settings| starts_at(settings, &title_id, &place(backend.name(), device), now.percent)).ok()?;
             Some(Level { muted: false, percent })
         });
-        Settings::edit(&file, |settings| {
-            for (place, now) in &found {
-                starts_at(settings, &title_id, place, *now);
-            }
-        })
+        Ok(())
     })
     .await?
 }
@@ -500,6 +509,18 @@ mod tests {
         assert_eq!(starts_at(&mut settings, "C", "Cemu tv", 60), None, "once, or a later change in Windows would go");
         assert_eq!(starts_at(&mut settings, "A", "Cemu tv", 60), Some(30), "still kept");
         assert_eq!(settings.volumes_before["Cemu tv"], 60);
+    }
+
+    #[test]
+    fn turned_up_is_not_left_low_for_the_next_game() {
+        let mut settings = Settings::default();
+        settings.volumes.insert("A".to_string(), 0);
+        starts_at(&mut settings, "A", "Cemu tv", 80);
+        settings.volumes_before.insert("Dolphin tv".to_string(), 40);
+        up_again(&mut settings, "A", "Cemu");
+        assert!(settings.volumes.is_empty());
+        assert_eq!(starts_at(&mut settings, "C", "Cemu tv", 0), Some(100), "Windows still has the 0");
+        assert_eq!(starts_at(&mut settings, "D", "Dolphin tv", 10), Some(40), "another emulator's is left");
     }
 
     #[test]
