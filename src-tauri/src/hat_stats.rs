@@ -553,7 +553,8 @@ mod tests {
         let data = Data::new("again");
         let from = |can_read| overview(&data.0, can_read).read_from.first().map(|from| serde_json::to_value(from).unwrap());
         let all = overview(&data.0, true).read_from.iter().map(|from| serde_json::to_value(from).unwrap()["title_id"].clone()).collect::<Vec<_>>();
-        assert_eq!(all, ["BLES02055", "WUD1", "BLES01689"], "the next one, should that not be read");
+        let every: &[&str] = if READS_FINDS { &["BLES02055", "WUD1", "BLES01860", "BLES01689"] } else { &["BLES02055", "WUD1", "BLES01689"] };
+        assert_eq!(all, every, "the next one, should that not be read");
         assert_eq!(from(false), None, "with a reader that has none to give");
         assert_eq!(from(true).unwrap()["title_id"], "BLES02055", "the newest, and the PS3's needs no copy");
         assert_eq!(from(true).unwrap()["again"], false);

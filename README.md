@@ -76,8 +76,8 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
   one adds and who wears it. Omoio takes the pictures from your copy of
   Imaginators, SuperChargers or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's
   Adventure on Wii when you open the page, and asks first if that needs a
-  temporary copy. Which you have it reads from your saves in Trap Team, and in
-  Spyro's Adventure on Wii.
+  temporary copy. Which you have it reads from your saves in Trap Team,
+  in Giants on PS3 and in Spyro's Adventure on Wii.
 - The trophies of a PS3 game, the ones you have and the ones you don't, with a
   hidden one kept secret until you press it.
 - Play time for every game, and when you last played it. The library can be

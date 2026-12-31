@@ -758,7 +758,7 @@ function drawHats(top: boolean): void {
   else if (words) parts.push(emptyState(t("No hats match \"{query}\"", { query }), t("Try a hat's name, a Skylander's, a level or a shop.")));
   else if (all.length > 0 && all.some(({ have }) => have === "unknown")) {
     const title = kept === "saved" ? t("Omoio can't tell which hats you've collected") : t("Omoio can't tell which hats you're missing");
-    parts.push(emptyState(title, t("Omoio reads it from your saves in Trap Team, and in Spyro's Adventure on Wii.")));
+    parts.push(emptyState(title, t("Omoio reads it from your saves in Trap Team, in Giants on PS3 and in Spyro's Adventure on Wii.")));
   } else if (all.length > 0 && kept === "saved") parts.push(emptyState(t("No hats collected yet"), t("Get one in the game. It shows here once the game has saved.")));
   else if (all.length > 0) parts.push(emptyState(t("No hat is missing"), t("There is nothing here you don't have.")));
   keepFocus(stage, () => stage.replaceChildren(...parts));
@@ -815,7 +815,7 @@ function drawFinds(kind: FindKind, top: boolean): void {
   else if (words) parts.push(emptyState(say.noMatch(query), say.search));
   else if (only === "saved") parts.push(emptyState(say.noneYet, t("Get one in the game. It shows here once the game has saved.")));
   else if (only === "not" && groups.some(({ had }) => had !== null)) parts.push(emptyState(say.noneMissing, t("There is nothing here you don't have.")));
-  else if (only !== "all") parts.push(emptyState(say.cantTell, t("Omoio reads it from your saves in Trap Team.")));
+  else if (only !== "all") parts.push(emptyState(say.cantTell, say.readFrom));
   keepFocus(stage, () => stage.replaceChildren(...parts));
   stage.scrollTop = top ? 0 : at;
 }

@@ -193,9 +193,9 @@ function thingsScreen(kind: Kind, from: Things, around: Around): Screen {
 
   /// What to say in place of the tiles.
   const nothing = (unknown: boolean): [string, string] => {
-    if (kept === "no" && unknown) return [say?.cantTell ?? t("Omoio can't tell which hats you're missing"), say ? t("Omoio reads it from your saves in Trap Team.") : t("Omoio reads it from your saves in Trap Team, and in Spyro's Adventure on Wii.")];
+    if (kept === "no" && unknown) return [say?.cantTell ?? t("Omoio can't tell which hats you're missing"), say?.readFrom ?? t("Omoio reads it from your saves in Trap Team, in Giants on PS3 and in Spyro's Adventure on Wii.")];
     if (kept === "no") return [say?.noneMissing ?? t("No hat is missing"), t("There is nothing here you don't have.")];
-    if (!say && unknown) return [t("Omoio can't tell which hats you've collected"), t("Omoio reads it from your saves in Trap Team, and in Spyro's Adventure on Wii.")];
+    if (!say && unknown) return [t("Omoio can't tell which hats you've collected"), t("Omoio reads it from your saves in Trap Team, in Giants on PS3 and in Spyro's Adventure on Wii.")];
     return [say?.noneYet ?? t("No hats collected yet"), t("Get one in the game. It shows here once the game has saved.")];
   };
 

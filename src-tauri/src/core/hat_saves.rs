@@ -6,9 +6,9 @@
 //! out one value after another, and checked against saves of real play: Trap
 //! Team's on the PS3 and the Wii U, where hats worn by figures turn up in the
 //! save made after, and Spyro's Adventure's on the Wii, where the one hat
-//! collected was the one a figure then wore. Giants' place on the PS3 follows
-//! from the script and fits every other value in the saves, but none of those
-//! had a hat to see, so what they say isn't used (`GIANTS_SEEN`).
+//! collected was the one a figure then wore. Giants' on the PS3 was seen on 31
+//! December 2026: hat 84 turned up in the save made after it was picked up in
+//! the first level.
 //!
 //! SWAP Force, SuperChargers and Imaginators number what is collected in an
 //! order that only the game's own files give, and Spyro's Adventure saves in
@@ -18,9 +18,9 @@
 //! places were found the same way. Trap Team's were seen in saves of one
 //! playthrough on the Wii U, where the marks only grew, in the order of the
 //! levels, and a figure wore a trinket its save has. Giants' field was seen by
-//! the three ship parts every player starts with, and no found treasure in it
-//! yet (`GIANTS_TREASURE_SEEN`). SWAP Force and SuperChargers don't tell
-//! which treasures were found.
+//! the three ship parts every player starts with, and by the first level's
+//! treasure, which turned up as 8 once it was found. SWAP Force and
+//! SuperChargers don't tell which treasures were found.
 
 use super::{figure_data::TRINKETS, figures::Game, hats};
 use std::collections::BTreeSet;
@@ -33,15 +33,6 @@ pub const MOST_BYTES: u64 = 1004;
 /// done. Giants keeps no hat of those in its save, so one that isn't marked
 /// may still be the player's.
 const FOR_FEATS: RangeInclusive<u16> = 94..=96;
-
-/// Whether a hat collected in Giants has been seen to turn up in its save.
-/// Until it has, that game's hats aren't known: were their place wrong, every
-/// one the player has would be called missing.
-const GIANTS_SEEN: bool = false;
-
-/// Whether a treasure found in Giants has been seen in its save. Until it has,
-/// those found are told and none is called missing.
-const GIANTS_TREASURE_SEEN: bool = false;
 
 /// Where Trap Team keeps its trinkets, with room for seven more than it has.
 const TRINKETS_AT: usize = 468;
@@ -177,7 +168,7 @@ pub fn all_trinkets(game: Game) -> BTreeSet<u16> {
 pub fn all_treasures(game: Game) -> BTreeSet<u16> {
     match game {
         Game::TrapTeam => LEVELS.into_iter().flatten().collect(),
-        Game::Giants if GIANTS_TREASURE_SEEN => (0..SHIP_FOUND).collect(),
+        Game::Giants => (0..SHIP_FOUND).collect(),
         _ => BTreeSet::new(),
     }
 }
@@ -197,13 +188,6 @@ pub fn finds_together(all: BTreeSet<u16>, slots: &[BTreeSet<u16>], sure: bool) -
 /// be read: with one that couldn't, a hat may be in it, so none is called
 /// missing.
 pub fn together(game: Game, slots: &[BTreeSet<u16>], sure: bool) -> Option<Collected> {
-    if game == Game::Giants && !GIANTS_SEEN {
-        return None;
-    }
-    all_slots(game, slots, sure)
-}
-
-fn all_slots(game: Game, slots: &[BTreeSet<u16>], sure: bool) -> Option<Collected> {
     let last = match game {
         Game::Spyro => 45,
         Game::Giants => 93,
@@ -353,8 +337,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn giants_says_nothing_until_a_hat_has_been_seen_in_its_save() {
-        assert_eq!(together(Game::Giants, &[hats(&[12])], true).is_some(), GIANTS_SEEN);
+    fn giants_tells_the_hat_and_the_treasure_of_its_first_level() {
+        // The bits a real save had once both were picked up.
+        let save = with_bits(Game::Giants, &[242 + 83, 40 + 8, 40 + 16, 40 + 17, 40 + 18, 59 + 16, 59 + 17, 59 + 18]);
+        assert_eq!(read(Game::Giants, &save), Some(hats(&[84])));
+        assert_eq!(treasures(Game::Giants, &save), Some(hats(&[8])));
+        let told = together(Game::Giants, &[hats(&[84])], true).unwrap();
+        assert!(told.has.contains(&84) && !told.lacks.contains(&84) && told.lacks.contains(&55));
     }
 
     #[test]
@@ -380,7 +369,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_hat_the_save_says_nothing_of_is_not_called_missing() {
-        let giants = all_slots(Game::Giants, &[hats(&[])], true).unwrap();
+        let giants = together(Game::Giants, &[hats(&[])], true).unwrap();
         assert!(giants.lacks.contains(&93));
         assert!([47, 94, 95, 96, 97].iter().all(|hat| !giants.lacks.contains(hat)));
         let trap_team = together(Game::TrapTeam, &[hats(&[95])], true).unwrap();
@@ -435,7 +424,7 @@ pub(crate) mod tests {
         assert_eq!(treasures(Game::Giants, &with_bits(Game::Giants, &[40 + 8])), None, "without them it is laid out otherwise");
         let fitted = [&start[..], &[59 + 8]].concat();
         assert_eq!(treasures(Game::Giants, &with_bits(Game::Giants, &fitted)), None, "fitted and never found");
-        assert_eq!(all_treasures(Game::Giants).is_empty(), !GIANTS_TREASURE_SEEN);
+        assert_eq!(all_treasures(Game::Giants).len(), 16);
     }
 
     #[test]

@@ -43,6 +43,8 @@ interface Words {
   noneYet: string;
   noneMissing: string;
   cantTell: string;
+  /// The games whose saves tell it.
+  readFrom: string;
 }
 
 export const FIND_WORDS: Record<FindKind, Words> = {
@@ -64,6 +66,7 @@ export const FIND_WORDS: Record<FindKind, Words> = {
     noneYet: t("No trinkets collected yet"),
     noneMissing: t("No trinket is missing"),
     cantTell: t("Omoio can't tell which trinkets you're missing"),
+    readFrom: t("Omoio reads it from your saves in Trap Team."),
   },
   treasure: {
     name: t("Legendary Treasures"),
@@ -83,6 +86,7 @@ export const FIND_WORDS: Record<FindKind, Words> = {
     noneYet: t("No treasures found yet"),
     noneMissing: t("No treasure is missing"),
     cantTell: t("Omoio can't tell which treasures you're missing"),
+    readFrom: t("Omoio reads it from your saves in Trap Team, and in Giants on PS3."),
   },
 };
 
