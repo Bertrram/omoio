@@ -152,7 +152,7 @@ const SWAP_FORCE: Hats = [
   [118, { level: "Fantasm Forest", gate: ["tech"], spot: "At Fantasm Beach, after the Missile Mauler." }],
   [119, { level: "Sheep Wreck Island", gate: ["undead"] }],
   [120, { level: "Sheep Wreck Island", zone: "sneak", zoneName: "Wool Over Their Eyes" }],
-  [121, { level: "Kaos' Fortress", gate: ["water"], spot: "After the first tank in Flooded Containments. Beat Mister Chompy inside." }],
+  [121, { level: "Kaos' Fortress", gate: ["water"], spot: "Up the steps in Flooded Containments, where the goo rises. Mister Chompy guards it." }],
   [123, { level: "Sheep Wreck Island", gate: ["fire", "undead"] }],
   [126, { level: "Tower of Time", gate: ["water", "life"] }],
   [127, { level: "Tower of Time", gate: ["tech"] }],
