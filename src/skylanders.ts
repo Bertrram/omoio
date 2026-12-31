@@ -1,6 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { HatBonuses, SkylandersGame, UsedSkylander } from "./api";
-import { centreHalf, image, node, svg } from "./menu/dom";
+import { figureLayers, node, svg } from "./menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
 import { playTimeText, whenText } from "./playTime";
 import { locale, t } from "./language";
@@ -54,10 +54,9 @@ export function skylanderPicture(figure: UsedSkylander): HTMLElement {
     spot.innerHTML = drawing;
     return spot;
   }
-  const picture = image(convertFileSrc(figure.picture));
+  const [picture] = figureLayers([convertFileSrc(figure.picture)]);
   picture.loading = "lazy";
   picture.onerror = () => (spot.innerHTML = drawing);
-  if (figure.half) centreHalf(picture, figure.half);
   spot.appendChild(picture);
   return spot;
 }

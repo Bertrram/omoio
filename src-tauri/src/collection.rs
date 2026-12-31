@@ -85,6 +85,15 @@ fn is_icon(game: Option<Game>, name: &str) -> bool {
     game == Some(Game::Spyro) && id.is_some_and(|id| (200..400).contains(&id))
 }
 
+/// The picture name of a swapper's bottom half, from its top's, which is
+/// numbered 1,000 higher. Trap Team shows a swapper by its top alone, and
+/// pictures read from it by an older reader have none for the bottoms, which
+/// stood without one in Big Picture (December 2026).
+fn bottom_of(name: &str) -> Option<String> {
+    let rest = name.strip_prefix("20").filter(|rest| rest.find('-') == Some(2))?;
+    Some(format!("10{rest}"))
+}
+
 /// Every picture read out of any of the games, by name: a figure's from the
 /// game that shows it best, and a symbol's from the newest that draws them
 /// as the older games do. Imaginators draws the elements heavier, with their
@@ -112,7 +121,11 @@ pub(crate) fn pictures(
             if is_icon(*game, name) && of_figures.contains_key(name) {
                 continue;
             }
-            of_figures.insert(name.clone(), folder.join(format!("{name}.png")));
+            let file = folder.join(format!("{name}.png"));
+            if let Some(bottom) = bottom_of(name).filter(|bottom| !names.contains(bottom)) {
+                of_figures.insert(bottom, file.clone());
+            }
+            of_figures.insert(name.clone(), file);
         }
     }
     folders.sort_by_key(|(game, ..)| game.filter(|game| *game != Game::Imaginators));
@@ -284,6 +297,23 @@ mod tests {
         assert!(is_icon(Some(Game::Spyro), "302-0000"));
         assert!(!is_icon(Some(Game::Spyro), "16-0000"));
         assert!(!is_icon(Some(Game::Giants), "205-0000"));
+    }
+
+    #[test]
+    fn a_swappers_bottom_takes_its_tops_picture_where_its_game_has_none() {
+        assert_eq!(bottom_of("2015-2402").as_deref(), Some("1015-2402"));
+        assert_eq!([bottom_of("200-0000"), bottom_of("1015-2402"), bottom_of("20-1801")], [None, None, None]);
+        let data = std::env::temp_dir().join(format!("omoio-collection-bottoms-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        for picture in ["TRAP/2015-2402", "SWAP/2004-0000", "SWAP/1004-0000"] {
+            let path = data.join(format!("figure-pictures/{picture}.png"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"").unwrap();
+        }
+        let (figures, _) = pictures(&data, &[]);
+        assert!(figures["1015-2402"].ends_with("TRAP/2015-2402.png"));
+        assert!(figures["1004-0000"].ends_with("SWAP/1004-0000.png"), "its own");
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

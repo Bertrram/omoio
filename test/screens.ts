@@ -35,6 +35,7 @@ import { after, over, start, turnNote } from "../src/coop/visitWords";
 import type { CoopState } from "../src/coop/types";
 import { stripSays } from "../src/coop/words";
 import { pressAsk } from "../src/menu/ask";
+import { figureLayers } from "../src/menu/dom";
 import { notify } from "../src/menu/notices";
 import { borrow, here, host, page as modePage, reload, turnTo, type Host, type Pick } from "../src/modes/host";
 import { arrived, claims, forgetGuest } from "../src/modes/modes";
@@ -1896,6 +1897,42 @@ test("One half put on beside a whole swapper takes that half's place when the pl
   await until(() => on.includes("Wash Buckler (Top)"), "the half on the portal");
   check(on.filter(Boolean).sort().join() === "Blast Zone (Bottom),Spyro,Wash Buckler (Top)", `what stands there: ${on}`);
   await until(() => notice().includes("Blast Zone (Top) came off."), "what made way");
+});
+
+test("A figure's picture is cut to what is drawn, and a swapper's halves alike", async () => {
+  // A picture of 100 pixels with one block drawn in it.
+  const drawnAt = (x: number, y: number, wide: number, high: number) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 100;
+    canvas.getContext("2d")!.fillRect(x, y, wide, high);
+    return canvas.toDataURL();
+  };
+  const cut = (picture: HTMLElement) => picture.style.getPropertyValue("object-view-box").match(/[\d.]+(?=%)/g)?.map((side) => Math.round(Number(side) / 10) * 10);
+  const [top, bottom] = [drawnAt(20, 10, 70, 40), drawnAt(40, 50, 20, 30)];
+  const [alone] = figureLayers([top]);
+  await until(() => cut(alone), "the cut of one half");
+  check(cut(alone)!.join() === "10,10,50,20", `a half alone: ${cut(alone)}`);
+  const both = figureLayers([bottom, top]);
+  await until(() => both.every(cut), "the cut of both");
+  check(both.every((each) => cut(each)!.join() === "10,10,20,20"), `the two together: ${both.map(cut).join(" and ")}`);
+  const paint = CanvasRenderingContext2D.prototype.drawImage;
+  let measured = 0;
+  CanvasRenderingContext2D.prototype.drawImage = () => measured++;
+  const [again] = figureLayers([top]);
+  check(Boolean(cut(again)), "one seen before waits to be read again");
+  await new Promise((loaded) => again.addEventListener("load", loaded));
+  CanvasRenderingContext2D.prototype.drawImage = paint;
+  check(measured === 0, "one seen before is measured again");
+});
+
+test("Trap Team shows a bottom half by its own picture of the top, not another game's", async () => {
+  const [own, other] = ["#own", "#other"].map((mark) => `data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==${mark}`);
+  answer("figure_pictures", () => ({ folder: "/nowhere", names: ["2004-2000"], elsewhere: { "1004-0000": other, "1015-0000": own }, to_get: false }));
+  const menu = await portalMenu("trapteam", "wiiu", "none", [saved("Blast Zone (Bottom)", 1004), saved("Wash Buckler (Bottom)", 1015)], MADE);
+  const source = (name: string) => [...menu.querySelectorAll<HTMLElement>(".portal-item")].find((tile) => tile.textContent!.includes(name))?.querySelector("img")?.getAttribute("src");
+  await until(() => source("Wash Buckler (Bottom)") === own, "another game's where this one has neither half");
+  check(!source("Blast Zone (Bottom)")?.includes("#other"), `Blast Zone's: ${source("Blast Zone (Bottom)")}`);
+  answer("figure_pictures", () => ({ folder: "", names: [], elsewhere: {}, to_get: false }));
 });
 
 test("A swapper's bottom half without a picture gets its top's", async () => {

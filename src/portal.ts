@@ -57,7 +57,7 @@ import {
   type Villain,
 } from "./api";
 import { availableTrap, fits, soldIn } from "./availableTrap";
-import { centreHalf, image, node, svg } from "./menu/dom";
+import { figureLayers, image, node, svg } from "./menu/dom";
 import { icon, lines } from "./components/icons";
 import { couldChange, couldMakeWay, pairHalves, type Half } from "./halves";
 import { ask, asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
@@ -465,8 +465,8 @@ root.addEventListener(
 /// A figure's picture, or its plain version's when its variant has none of
 /// its own, or failing that any version's: Trap Team names its pictures by
 /// the game's own variants, which Cemu's list doesn't give its Trap Masters.
-/// One this game has no picture of, such as a SWAP Force bottom half in Trap
-/// Team, gets another game's the same way. `null` when Omoio has none. A Creation Crystal's variant is
+/// One this game has no picture of, such as an item of a later game, gets
+/// another game's the same way. `null` when Omoio has none. A Creation Crystal's variant is
 /// its casing, so another variant's picture would show the wrong one.
 function pictureOf(id: number | null | undefined, variant: number | null | undefined): string | null {
   if (id == null) return null;
@@ -476,10 +476,12 @@ function pictureOf(id: number | null | undefined, variant: number | null | undef
   const plain = `${id}-0000`;
   const here = [own, plain].find((name) => pictures?.names.has(name)) ?? pictures?.firstOf.get(id);
   if (here) return fileOf(here);
-  const found = fileOf(own) ?? fileOf(plain) ?? fileOf(pictures?.firstElsewhere.get(id) ?? "");
-  // Trap Team has no picture of a swapper's bottom half. Without one from
-  // another game it gets its top's, whose id is 1,000 higher.
-  return found ?? (id >= 1000 && id <= 1015 ? pictureOf(id + 1000, variant) : null);
+  // Trap Team has no picture of a swapper's bottom half and shows the swapper
+  // by its top, whose id is 1,000 higher. Another game's would stand out among
+  // its own, and look out from behind its top.
+  const top = id >= 1000 && id <= 1015 ? id + 1000 : null;
+  if (top && pictures?.firstOf.has(top)) return pictureOf(top, variant);
+  return fileOf(own) ?? fileOf(plain) ?? fileOf(pictures?.firstElsewhere.get(id) ?? "") ?? pictureOf(top, variant);
 }
 
 /// For each figure id, the name of its picture with the lowest variant.
@@ -1181,7 +1183,7 @@ function emblem(into: HTMLElement, element: FigureElement | null, kind: FigureKi
 
 function mark(element: FigureElement | null, kind: FigureKind | null, source: string | null): HTMLElement {
   const badge = node("span", `portal-mark ${tintOf(element, kind)}`);
-  if (source) badge.appendChild(image(source));
+  if (source) badge.append(...figureLayers([source]));
   else emblem(badge, element, kind);
   return badge;
 }
@@ -1209,17 +1211,12 @@ function artless(into: HTMLElement, entry: Entry) {
 /// icon when not. A swapper is its bottom with a top laid over it: its
 /// own, or while a top is picked, that one, so each bottom shows the mix.
 function picture(entry: Entry, badge: keyof typeof BADGES | null): HTMLElement {
-  // A swapper's bottom half is numbered from 1000 and its top from 2000
-  // (`element` in src-tauri/src/core/figures.rs).
-  const id = entry.offer?.id ?? entry.figure?.id ?? 0;
-  const half = id % 1000 < 16 ? ([null, "bottom", "top"] as const)[Math.floor(id / 1000)] : null;
   const spot = node("span", `portal-art ${tintOf(entry.element, entry.kind, terrainOf(entry))}`);
   const sources = entry.swap
     ? [entry.swap.bottom, pickedTop?.top ?? entry.swap.top].map((half) => pictureOf(half.id, half.variant))
     : [pictureOf(entry.offer?.id ?? entry.figure?.id, entry.offer?.variant ?? entry.figure?.variant)];
   if (sources.every((source) => source)) {
-    const drawn = sources.map((source) => image(source!));
-    if (half && !entry.swap) centreHalf(drawn[0], half);
+    const drawn = figureLayers(sources.map((source) => source!));
     spot.append(...drawn);
     untilDrawn(spot, drawn);
   } else {

@@ -23,7 +23,7 @@ import { icon } from "../components/icons";
 import { keepFocus, place, railItem, roving, searchField, segmented, select, stageHead } from "../components/place";
 import { upgradePath } from "../components/upgradePath";
 import { openUpgrades } from "../components/upgrades";
-import { image, node, svg } from "../menu/dom";
+import { figureLayers, image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "../menu/elements";
 import { KIND_MARKS } from "../menu/kinds";
 import { playTimeText, whenText } from "../playTime";
@@ -204,23 +204,20 @@ function art(entry: Entry, className: string): HTMLElement {
     spot.innerHTML = drawing;
     return spot;
   }
-  const picture = image(convertFileSrc(entry.picture));
-  picture.loading = "lazy";
-  picture.onerror = () => {
-    picture.remove();
-    spot.insertAdjacentHTML("afterbegin", drawing);
-  };
-  spot.append(picture);
   // A swapper is a whole Skylander with its other half faint behind it. The
   // two are drawn to meet only in one and the same game's pictures.
   const other = otherHalf(entry)?.picture;
   const folder = (path: string) => path.replace(/[^\\/]+$/, "");
-  if (other && folder(other) === folder(entry.picture)) {
-    const behind = image(convertFileSrc(other));
-    behind.loading = "lazy";
-    behind.className = "fig-other";
-    spot.prepend(behind);
-  }
+  const meet = other && other !== entry.picture && folder(other) === folder(entry.picture);
+  const layers = figureLayers([...(meet ? [other] : []), entry.picture].map((path) => convertFileSrc(path)));
+  for (const layer of layers) layer.loading = "lazy";
+  const picture = layers[layers.length - 1];
+  picture.onerror = () => {
+    picture.remove();
+    spot.insertAdjacentHTML("afterbegin", drawing);
+  };
+  if (meet) layers[0].className = "fig-other";
+  spot.append(...layers);
   return spot;
 }
 

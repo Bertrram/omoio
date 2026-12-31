@@ -1,7 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { visitFigures, visitMake, visitOff, visitOffers, visitPut, type FigureKind, type OfferedFigure, type OwnFigure } from "../api";
 import { lines } from "../components/icons";
-import { centreHalf, image, node, svg } from "../menu/dom";
+import { figureLayers, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "../menu/elements";
 import { KIND_MARKS } from "../menu/kinds";
 import { matches } from "../menu/search";
@@ -281,9 +281,7 @@ export function figureMenu(
     const shape = MARKS[item.element ?? item.kind] ?? ELEMENT_MARKS.figure;
     const picture = node("span", `visit-tile-picture ${tint}`);
     if (item.picture) {
-      const art = image(convertFileSrc(item.picture));
-      if (item.half) centreHalf(art, item.half);
-      picture.append(art);
+      picture.append(...figureLayers([convertFileSrc(item.picture)]));
     } else picture.innerHTML = svg(shape);
     const name = node("span", `visit-tile-name ${tint}`);
     if (item.element) name.innerHTML = svg(shape);
