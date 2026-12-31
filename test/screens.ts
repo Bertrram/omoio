@@ -3558,6 +3558,8 @@ test("A game's volume is kept from its page and from Big Picture, and one that c
 
   answer("report_game", () => "Omoio report, A game.txt");
   const report = page.querySelector<HTMLButtonElement>("#detail-report")!;
+  // A sheet an earlier test left keeps the page out of reach.
+  document.getElementById("app")!.inert = false;
   report.focus();
   report.click();
   check(report.disabled, "one report at a time");
