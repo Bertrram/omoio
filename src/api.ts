@@ -2270,6 +2270,15 @@ export interface FigurePictures {
   elsewhere: Record<string, string>;
   /// None yet, and they can be read from this game.
   to_get: boolean;
+  /// They come without being asked for: no large copy is needed first, and
+  /// the last try didn't fail.
+  by_itself: boolean;
+  /// The large temporary copy they need, which the player has to agree to,
+  /// and the room free, in bytes.
+  copy: { need: number; free: number } | null;
+  /// Omoio can't read this game's own pictures, whatever is done.
+  unreadable: boolean;
+  title_id: string;
 }
 
 /// Without a title id, the running game's, which is how the toys' menus ask.
@@ -2431,8 +2440,8 @@ export function skylandersCollection(): Promise<SkylandersCollection> {
 }
 
 /// What asking for the pictures came to: how many were kept, or, for a game
-/// whose own files can't be read, the room in bytes that a temporary copy
-/// of it needs, and the room free, to ask the user about first.
+/// whose own files can't be read, the room in bytes that a large temporary
+/// copy of it needs, and the room free, to ask the user about first.
 export type GotPictures = { pictures: number } | { copy: { need: number; free: number } };
 
 /// Reads the figures' pictures out of the user's own copy of the game. With
@@ -2442,7 +2451,7 @@ export function getFigurePictures(titleId: string, copy = false): Promise<GotPic
 }
 
 /// Whether Omoio may do that without being asked: not beside a game, an open
-/// emulator or an install.
+/// emulator, a friend or an install.
 export function mayReadByItself(): Promise<boolean> {
   return invoke("may_read_by_itself");
 }

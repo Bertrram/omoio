@@ -1,11 +1,18 @@
 /// Games being started. Until the emulator runs, the backend knows of no
 /// game, so what must not come between Play and the game asks here.
 let underWay = 0;
+const before = new Set<() => void>();
+
+/// Calls `then` as each start begins, for work that has to make way for it.
+export function beforeStart(then: () => void): void {
+  before.add(then);
+}
 
 /// Runs what a press on Play sets off, from the checks before the start to
 /// the moment the backend knows the game as running.
 export async function whileStarting<T>(run: () => Promise<T>): Promise<T> {
   underWay += 1;
+  for (const then of before) then();
   try {
     return await run();
   } finally {

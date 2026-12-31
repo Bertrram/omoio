@@ -10,7 +10,6 @@ import {
   favouriteFigure,
   figureCharacters,
   figureCopies,
-  figurePictures,
   figures as listFigures,
   forgetPair,
   lastFigure,
@@ -68,7 +67,7 @@ import { KIND_MARKS } from "./menu/kinds";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, opener, readButtons, skipHeld, VIEW, type Hint, type Move } from "./menu/input";
 import { notice, NOTICE_SHAPES, notify, problem, type Notice } from "./menu/notices";
 import { noSpecialEditions, ownFiguresOnly, ownFiguresRow, readFigureChoices, specialEditionsRow } from "./menu/ownFigures";
-import { getPicturesLine } from "./menu/pictures";
+import { getPicturesLine, onPicturesLine, pressPicturesLine, readPictures, toPicturesLine } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { matches } from "./menu/search";
 import { columns, mostColumns, textSize } from "./menu/text";
@@ -440,7 +439,6 @@ let pictures: {
   names: Set<string>;
   firstOf: Map<number, string>;
   elsewhere: Record<string, string>;
-  toGet: boolean;
   firstElsewhere: Map<number, string>;
 } | null = null;
 /// Pictures that wouldn't load. Omoio's own drawings stand in for them until
@@ -1100,6 +1098,16 @@ function upToRow(column: number) {
   chip = Math.max(0, Math.min(column, placed().length - 1));
 }
 
+/// The same through the button that gets the pictures, where there is one.
+function upFrom(column: number) {
+  if (!toPicturesLine()) upToRow(column);
+}
+
+/// Whether the selection is on what the open tab lists.
+function onTiles(): boolean {
+  return zone === "grid" && !onPicturesLine();
+}
+
 /// Keeps the selection on something that is there. An empty portal row
 /// hands it back to the grid.
 function settle() {
@@ -1660,7 +1668,7 @@ function renderBody(): HTMLElement {
       grid.appendChild(head);
     }
     const badge = badgeOf(entry);
-    const tile = node("button", `portal-item${zone === "grid" && index === at ? " sel" : ""}${badge ? ` ${badge}` : ""}`);
+    const tile = node("button", `portal-item${onTiles() && index === at ? " sel" : ""}${badge ? ` ${badge}` : ""}`);
     const kind = classOf(entry);
     const series = entry.offer?.series ?? entry.figure?.series;
     const moves = movesOf(entry);
@@ -1872,7 +1880,7 @@ function renderTally(): HTMLElement {
 function villainTile(villain: Villain, index: number): HTMLElement {
   const state = villain.trap ? "trapped" : villain.caught ? "loose" : "none";
   const fresh = caughtNew.has(villain.id);
-  const tile = node("button", `portal-villain ${state}${zone === "grid" && index === at ? " sel" : ""}${fresh ? " new" : ""}`);
+  const tile = node("button", `portal-villain ${state}${onTiles() && index === at ? " sel" : ""}${fresh ? " new" : ""}`);
   const name = villain.name;
   tile.setAttribute(
     "aria-label",
@@ -2145,7 +2153,7 @@ function vehicleTile(entry: Entry, index: number, variant: boolean): HTMLElement
   const charged = on && superCharged().some((pair) => pair.vehicle === slotOf(entry));
   const tile = node(
     "button",
-    `portal-car${zone === "grid" && index === at ? " sel" : ""}${on ? " on" : ""}${variant ? " variant" : ""}`
+    `portal-car${onTiles() && index === at ? " sel" : ""}${on ? " on" : ""}${variant ? " variant" : ""}`
   );
   const driver = partnerOf(entry);
   const driverName = driver == null ? null : nameOfId(driver);
@@ -2405,7 +2413,7 @@ function renderCrystals(): HTMLElement {
 /// name out of the crystal.
 function crystalTile(entry: Entry, index: number): HTMLElement {
   const on = isOn(entry);
-  const tile = node("button", `portal-item${zone === "grid" && index === at ? " sel" : ""}${on ? " on" : ""}`);
+  const tile = node("button", `portal-item${onTiles() && index === at ? " sel" : ""}${on ? " on" : ""}`);
   const element = entry.element ? ELEMENT_NAMES.get(entry.element) : null;
   tile.setAttribute("aria-label", [entry.name, element && t("{element} Imaginator", { element }), on ? t("On the portal") : t("Saved ## a vehicle, crystal or Sensei you have")].filter(Boolean).join(", "));
   tile.append(picture(entry, on ? "on" : null), nameUnder(entry));
@@ -2415,7 +2423,7 @@ function crystalTile(entry: Entry, index: number): HTMLElement {
 
 /// A blank crystal of one casing, in its element's row.
 function blankTile(entry: Entry, index: number): HTMLElement {
-  const tile = node("button", `portal-blank${zone === "grid" && index === at ? " sel" : ""}`);
+  const tile = node("button", `portal-blank${onTiles() && index === at ? " sel" : ""}`);
   const element = (entry.element && ELEMENT_NAMES.get(entry.element)) ?? "";
   tile.setAttribute("aria-label", t("New {element} crystal, {casing}", { element, casing: casingWords(entry) }));
   const art = node("span", `portal-blank-art ${tintOf(entry.element, entry.kind)}`);
@@ -2508,7 +2516,7 @@ function renderSenseis(): HTMLElement {
 /// villain, its name and its element.
 function senseiTile(entry: Entry, index: number): HTMLElement {
   const on = isOn(entry);
-  const tile = node("button", `portal-sensei${zone === "grid" && index === at ? " sel" : ""}${on ? " on" : ""}`);
+  const tile = node("button", `portal-sensei${onTiles() && index === at ? " sel" : ""}${on ? " on" : ""}`);
   const element = entry.element ? (ELEMENT_NAMES.get(entry.element) ?? "") : "";
   const battle = battleOf(entry);
   const villain = classOf(entry) === "villain_sensei";
@@ -2686,7 +2694,9 @@ function renderFoot(): HTMLElement {
   const foot = node("div", "portal-foot");
   const entry = tabs[tab]?.entries[at];
   const hints: Hint[] = [];
-  if (zone === "portal") {
+  if (onPicturesLine()) {
+    hints.push(["South", t("Get pictures")]);
+  } else if (zone === "portal") {
     hints.push(["South", placed()[chip] ? t("Take off") : t("Bring back")]);
   } else if (tabs[tab]?.modes) {
     hints.push(...modes.hints());
@@ -2702,7 +2712,7 @@ function renderFoot(): HTMLElement {
     if (deletable(entry)) hints.push([HOLD, t("Hold to delete")]);
     else if (pair && !pairOn(entry)) hints.push(["North", pairWords(entry, pair.other)]);
   }
-  if (moreEntry()) hints.push(["Start", t("More"), () => press("Start")]);
+  if (!onPicturesLine() && moreEntry()) hints.push(["Start", t("More"), () => press("Start")]);
   if (!gettingPacks && !pickedTop && !searching) hints.push(...inviteHint());
   hints.push([VIEW, VIEW_WORDS, () => press(VIEW)]);
   const closing = !gettingPacks && !pickedTop && !searching;
@@ -2892,7 +2902,7 @@ function render() {
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", t("Portal"));
   const picked = isWall(tabs[tab]) && count() > 0 && pickedEntry();
-  panel.append(renderHead(), getPicturesLine(pictures?.toGet), renderTabs(), renderBody(), picked ? renderPicked(picked) : "", renderFoot());
+  panel.append(renderHead(), getPicturesLine(render), renderTabs(), renderBody(), picked ? renderPicked(picked) : "", renderFoot());
   root.replaceChildren(panel);
   fitRows();
   panel.querySelector<HTMLElement>(".portal-body")!.scrollTop = scrolled;
@@ -3015,7 +3025,7 @@ function moveGrid(move: Move) {
   else if (move === "down" && at + columns < total) at += columns;
   else if (move === "down" && Math.floor(at / columns) < lastRow) at = total - 1;
   else if (move === "up" && at >= columns) at -= columns;
-  else if (move === "up") upToRow(at);
+  else if (move === "up") upFrom(at);
   render();
 }
 
@@ -3047,7 +3057,7 @@ function moveColumns(move: Move, sizes: number[]) {
   else if (move === "right" && column < sizes.length - 1) at = first(column + 1) + Math.min(row, sizes[column + 1] - 1);
   else if (move === "down" && row + 1 < sizes[column]) at += 1;
   else if (move === "up" && row > 0) at -= 1;
-  else if (move === "up") upToRow(column);
+  else if (move === "up") upFrom(column);
   render();
 }
 
@@ -3063,7 +3073,7 @@ function moveRows(move: Move, sizes: number[]) {
   else if (move === "right" && column < sizes[row] - 1) at += 1;
   else if (move === "down" && row < sizes.length - 1) at = first(row + 1) + Math.min(column, sizes[row + 1] - 1);
   else if (move === "up" && row > 0) at = first(row - 1) + Math.min(column, sizes[row - 1] - 1);
-  else if (move === "up") upToRow(column);
+  else if (move === "up") upFrom(column);
   render();
 }
 
@@ -3088,14 +3098,17 @@ function moveDojo(move: Move) {
   else if (move === "down" && start + across < sizes.length) to(Math.min(column + across, sizes.length - 1), 0);
   else if (move === "up" && row > 0) at -= 1;
   else if (move === "up" && start > 0) to(column - across, sizes[column - across] - 1);
-  else if (move === "up") upToRow(column);
+  else if (move === "up") upFrom(column);
   render();
 }
 
 function movePortal(move: Move) {
   if (move === "left") chip -= 1;
   else if (move === "right") chip += 1;
-  else if (move === "down") zone = "grid";
+  else if (move === "down") {
+    zone = "grid";
+    toPicturesLine();
+  }
   render();
 }
 
@@ -3984,6 +3997,7 @@ function press(input: string) {
   if (input === "RT") return openSearch();
   // A pad moves through what was found while the box still has the keyboard.
   if (typing) stopTyping();
+  if (pressPicturesLine(input, render, () => upToRow(0))) return;
   const move = MOVES[input];
   if (move) {
     if (zone === "portal") return movePortal(move);
@@ -4485,16 +4499,14 @@ async function show() {
     shown = true;
     // Read again each time, since pictures can be got while the game runs.
     broken.clear();
-    pictures = await figurePictures()
-      .then((found) => ({
-        folder: found.folder,
-        names: new Set(found.names),
-        firstOf: firstPictures(found.names),
-        elsewhere: found.elsewhere,
-        toGet: found.to_get,
-        firstElsewhere: firstPictures(Object.keys(found.elsewhere)),
-      }))
-      .catch(() => null);
+    const found = await readPictures();
+    pictures = found && {
+      folder: found.folder,
+      names: new Set(found.names),
+      firstOf: firstPictures(found.names),
+      elsewhere: found.elsewhere,
+      firstElsewhere: firstPictures(Object.keys(found.elsewhere)),
+    };
     if (modes.running()) showModes();
     // Left from the game's page meanwhile.
     else if (wasOn) showOwn();

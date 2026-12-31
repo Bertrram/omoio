@@ -1,4 +1,4 @@
-import { figurePictures, getFigurePictures, onFigurePictures, stopFigurePictures, type Game } from "../api";
+import { figurePictures, getFigurePictures, onFigurePictures, stopFigurePictures, type FigurePictures, type Game, type Toy } from "../api";
 import { store } from "../state";
 import { t } from "../language";
 
@@ -9,7 +9,7 @@ export interface FigureRead {
   running: boolean;
   step: "copy" | "read";
   percent: number;
-  /// What a temporary copy would take, in bytes, when the pictures can't be
+  /// What a large temporary copy would take, in bytes, when the pictures can't be
   /// read without one.
   copy: { need: number; free: number } | null;
   said: string;
@@ -68,6 +68,41 @@ export function pauseFigures(titleId: string): void {
   void stopFigurePictures();
 }
 
+/// Said yes to a large copy in the menu over the game, which is another
+/// window. It is made once the game is closed, or when Omoio opens next.
+const copyKey = (titleId: string) => `pictures-copy-${titleId}`;
+
+export function agreeToCopy(titleId: string): void {
+  localStorage.setItem(copyKey(titleId), "yes");
+  localStorage.removeItem(stopKey(titleId));
+}
+
+export function copyAgreed(titleId: string): boolean {
+  return localStorage.getItem(copyKey(titleId)) !== null;
+}
+
+function forgetCopy(titleId: string): void {
+  localStorage.removeItem(copyKey(titleId));
+}
+
+/// What to say of a game whose own pictures Omoio can't read, whose menu
+/// works all the same. Three players had to be told where they come from
+/// (GitHub issue 48, December 2026).
+export function unreadableWords(toy: Toy | null): string {
+  return toy === "skylanders"
+    ? t("Omoio can't read the pictures from this version of the game. The menu takes them from your other Skylanders games in Omoio, and shows Omoio's own drawings where those have none.")
+    : t("Omoio can't read the pictures from this game yet. The menu shows Omoio's own drawings.");
+}
+
+/// What a game's page says of its pictures while none are there and nothing
+/// has been asked for.
+export function picturesWords(titleId: string, { by_itself, unreadable }: FigurePictures): string {
+  // The reader knows the game, or its page would have no button.
+  if (unreadable) return t("Pictures can't be read from an encrypted PS3 disc image. A decrypted image or the game's folder gives them.");
+  if (copyAgreed(titleId)) return t("Omoio makes the copy and gets the pictures once no game or emulator is open.");
+  return by_itself && !wasStopped(titleId) ? t("Omoio gets them by itself while no game or emulator is open.") : "";
+}
+
 /// Whether a button offers to make the copy.
 export function copyOffered({ copy }: FigureRead): boolean {
   return copy !== null && copy.free >= copy.need;
@@ -95,13 +130,14 @@ export function followRead(el: HTMLElement, draw: () => void): void {
 const offered = (titleId: string) => `pictures-offered-${titleId}`;
 const OFFERED_AT_IMPORT = offered("first");
 
-/// Whether a game's menu would open without the pictures it could have. A
-/// game on the player's own portal has no menu.
+/// Whether a game's menu would open without the pictures it could have, which
+/// take a large copy first. The others come by themselves
+/// (picturesByItself.ts). A game on the player's own portal has no menu.
 export async function picturesToOffer(game: Game): Promise<boolean> {
   if (!game.toy_menu || !game.figure_pictures || figureRead(game.title_id).running) return false;
   if (localStorage.getItem(offered(game.title_id))) return false;
   const found = await figurePictures(game.title_id).catch(() => null);
-  return found?.to_get ?? false;
+  return found?.copy != null && !copyAgreed(game.title_id);
 }
 
 export function picturesAnswered(titleId: string): void {
@@ -147,16 +183,20 @@ export async function readFigures(titleId: string, copy = false): Promise<void> 
     // anything to stop.
     if (wasStopped(titleId) || paused.has(titleId)) void stopFigurePictures();
   });
+  let ended = true;
   try {
     const got = await getFigurePictures(titleId, copy);
     change("pictures" in got ? { got: got.pictures } : { copy: got.copy });
     if ("pictures" in got) for (const reader of readers) reader();
   } catch (err) {
     if (paused.has(titleId)) {
+      ended = false;
       reads.delete(titleId);
       tellReads();
     } else change({ said: typeof err === "string" ? err : t("Couldn't read the pictures. Try again.") });
   } finally {
+    // One that made way for a game is still to do.
+    if (copy && ended) forgetCopy(titleId);
     paused.delete(titleId);
     void unlisten.then((stop) => stop());
   }

@@ -26,7 +26,7 @@ import { node, svg } from "./menu/dom";
 import { bumper, drive, hintRow, HOLD, keyHeld, MOVES, named, openedBy, readButtons, skipHeld, VIEW, type Hint, type Move } from "./menu/input";
 import { followFriends, inviteHint, lookForFriends, openInvite } from "./menu/invite";
 import { notice, notify, problem, type Notice } from "./menu/notices";
-import { drawPiece, getPicturesLine, pictureOf, readPictures } from "./menu/pictures";
+import { drawPiece, getPicturesLine, onPicturesLine, pictureOf, pressPicturesLine, readPictures, toPicturesLine } from "./menu/pictures";
 import { attachRename, pressRename, renaming, startRename, stopRename } from "./menu/rename";
 import { columns, mostColumns } from "./menu/text";
 import { act, acting, inTurn } from "./menu/turns";
@@ -429,7 +429,7 @@ function renderPlaceHead(): HTMLElement {
 
 function renderTile(entry: Entry, index: number): HTMLElement {
   const spot = placeOf(entry);
-  const tile = node("button", `portal-item${index === at ? " sel" : ""}${spot >= 0 ? " on" : ""}`);
+  const tile = node("button", `portal-item${index === at && !onPicturesLine() ? " sel" : ""}${spot >= 0 ? " on" : ""}`);
   const art = node("span", `portal-art ${tint(entry.piece)}`);
   drawPiece(art, pictureOf(numberOf(entry)), shapeOf(entry.piece));
   if (spot >= 0) {
@@ -481,7 +481,8 @@ function renderFoot(): HTMLElement {
   const foot = node("div", "portal-foot");
   const entry = selected();
   const hints: Hint[] = [];
-  if (entry) hints.push(["South", t("Put on")]);
+  if (onPicturesLine()) hints.push(["South", t("Get pictures")]);
+  else if (entry) hints.push(["South", t("Put on")]);
   if (places[place]) hints.push(["West", t("Take off")]);
   if (deletable(entry)) hints.push(["Start", t("Rename")], [HOLD, t("Hold to delete")]);
   hints.push(...inviteHint(), [VIEW, VIEW_WORDS, () => press(VIEW)]);
@@ -516,7 +517,7 @@ function render() {
   panel.setAttribute("aria-label", "Infinity Base");
   const body = node("div", "toy-body");
   body.append(renderBase(), renderList());
-  panel.append(renderHead(), getPicturesLine(), body, renderFoot());
+  panel.append(renderHead(), getPicturesLine(render), body, renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".toy-list")!.scrollTop = scrolled;
   panel.querySelector(".portal-item.sel")?.scrollIntoView({ block: "nearest" });
@@ -548,6 +549,7 @@ function moveList(move: Move) {
   else if (move === "right" && column < sizes[row] - 1) at += 1;
   else if (move === "down" && row < sizes.length - 1) at = first(row + 1) + Math.min(column, sizes[row + 1] - 1);
   else if (move === "up" && row > 0) at = first(row - 1) + Math.min(column, sizes[row - 1] - 1);
+  else if (move === "up") toPicturesLine();
   render();
 }
 
@@ -732,6 +734,7 @@ function press(input: string) {
   // Anything else pressed lets go of a figure being held to delete it.
   if (holding && input !== "North") stopHold();
   if (input === VIEW) return void openView([], render);
+  if (pressPicturesLine(input, render)) return;
   const move = MOVES[input];
   if (move) return moveList(move);
   if (input === "LB") return showPlace(place - 1);

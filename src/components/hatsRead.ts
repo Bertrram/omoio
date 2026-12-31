@@ -1,8 +1,9 @@
-import { EMULATOR_OF, mayReadByItself, type Game, type SkylanderHats } from "../api";
+import { EMULATOR_OF, type Game, type SkylanderHats } from "../api";
 import { node } from "../menu/dom";
 import { store } from "../state";
 import { said, t } from "../language";
-import { anyReading, copyOffered, figureRead, followRead, gigabytes, pauseFigures, readFigures, stopFigures, tellReads, wasStopped, wasTried, type FigureRead } from "./figureRead";
+import { copyOffered, figureRead, followRead, gigabytes, readFigures, stopFigures, tellReads, wasStopped, wasTried, type FigureRead } from "./figureRead";
+import { mayReadNow, readAlone } from "./readAlone";
 
 /// Gets the hats' pictures by itself while the Skylanders page is open, one
 /// game at a time, and says on the page how that goes. The same read brings
@@ -10,8 +11,6 @@ import { anyReading, copyOffered, figureRead, followRead, gigabytes, pauseFigure
 
 type Source = SkylanderHats["read_from"][number];
 
-/// The read that wasn't asked for.
-let own: string | null = null;
 /// The player pressed Stop, so nothing else starts by itself either until
 /// they ask for one or open Omoio again.
 let halted = false;
@@ -40,7 +39,7 @@ function setWaiting(now: boolean): void {
 
 /// Reads the first of the games `sources` names, and the next should that one
 /// not be read. Once one has been, the page looks again and asks anew. A game
-/// that needs a copy is only asked how large.
+/// that needs a large copy is only asked how large.
 export async function readHatsByItself(sources: () => Source[]): Promise<void> {
   again = true;
   if (busy) return;
@@ -50,7 +49,7 @@ export async function readHatsByItself(sources: () => Source[]): Promise<void> {
     while (again) {
       again = false;
       for (let next = dueIn(sources()); next && onPage(); next = dueIn(sources())) {
-        const free = !anyReading() && (await mayReadByItself().catch(() => false));
+        const free = await mayReadNow();
         setWaiting(!free);
         if (!free) {
           later = window.setTimeout(() => void readHatsByItself(sources), LOOK_AGAIN_MS);
@@ -59,9 +58,7 @@ export async function readHatsByItself(sources: () => Source[]): Promise<void> {
         const id = next.title_id;
         // Stop can be pressed, or the page left, during the look.
         if (wasStopped(id) || !onPage()) continue;
-        own = id;
-        await readFigures(id);
-        own = null;
+        await readAlone(id);
         halted ||= wasStopped(id);
         if (figureRead(id).got !== null) break;
       }
@@ -70,12 +67,6 @@ export async function readHatsByItself(sources: () => Source[]): Promise<void> {
     busy = false;
   }
 }
-
-// A read that wasn't asked for gives way to a game, and starts over after it.
-store.subscribe(({ playing }) => {
-  if (!playing || !own) return;
-  pauseFigures(own);
-});
 
 /// Being read, or about to be.
 const taking = (source: Source) => figureRead(source.title_id).running || (dueIn([source]) !== undefined && !waiting && onPage());
