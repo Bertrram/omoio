@@ -3326,9 +3326,6 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
 .pad-callout.below .pad-place {
   min-width: 0;
 }
-.pad-word {
-  white-space: nowrap;
-}
 .pad-console {
   margin-right: 1px;
   color: var(--dim);

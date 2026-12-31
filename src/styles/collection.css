@@ -185,7 +185,7 @@
   }
   .collection .stage-h {
     flex-wrap: wrap;
-    row-gap: 0;
+    row-gap: var(--s2);
   }
   .collection .stage-h .view-sub {
     order: 1;
