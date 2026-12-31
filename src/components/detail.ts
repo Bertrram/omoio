@@ -34,7 +34,8 @@ import {
 } from "../api";
 import { addListing } from "./addListing";
 import { fitCovers, pictureOf, placeholderArt, showBehind } from "./art";
-import { copyOffered, figureRead, followRead, gigabytes, picturesWords, readFigures, stopFigures, unreadableWords } from "./figureRead";
+import { copyOffered, figureRead, followRead, gigabytes, readFigures, stopFigures } from "./figureRead";
+import { picturesWords, unreadableWords } from "./pictureChoices";
 import { icon, type IconName } from "./icons";
 import { openHost } from "../coop/screen";
 import { PLAY_WITH } from "../coop/words";

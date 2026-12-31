@@ -540,6 +540,10 @@ pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Ga
 }
 
 fn get_from(app: &AppHandle, backend: &'static dyn EmulatorBackend, game: &Game, reader: &Path, folder: &Path, copy: bool) -> Result<Got, String> {
+    // While the reader came down.
+    if CANCEL.load(Ordering::Relaxed) {
+        return Err(STOPPED.to_string());
+    }
     if let Some(found) = backend.readable_copy(app, game, &|path| title_of(reader, path)) {
         return read(app, reader, game, &found, folder).map(Got::Pictures);
     }

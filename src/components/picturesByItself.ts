@@ -1,6 +1,7 @@
 import { figurePictures } from "../api";
 import { store } from "../state";
-import { copyAgreed, figureRead, wasStopped, wasTried } from "./figureRead";
+import { figureRead, wasTried } from "./figureRead";
+import { copyAgreed, wasStopped } from "./pictureChoices";
 import { mayReadNow, readAlone } from "./readAlone";
 
 /// Gets the figures' pictures of every game in the library that has none yet,
@@ -57,7 +58,8 @@ async function look(): Promise<void> {
   }
 }
 
-export function getPicturesByThemselves(): void {
+/// `soon` is how long after Omoio opens, or a game ends, the first look is.
+export function getPicturesByThemselves(soon = FIRST_LOOK_MS): void {
   let games: unknown;
   let playing = false;
   store.subscribe((now) => {
@@ -65,6 +67,6 @@ export function getPicturesByThemselves(): void {
     if (!ended && now.games === games) return void (playing = Boolean(now.playing));
     games = now.games;
     playing = Boolean(now.playing);
-    if (!playing) lookIn(FIRST_LOOK_MS);
+    if (!playing) lookIn(soon);
   });
 }

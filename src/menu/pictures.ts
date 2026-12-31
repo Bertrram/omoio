@@ -1,6 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { figurePictures, type FigurePictures } from "../api";
-import { agreeToCopy, copyAgreed, gigabytes, unreadableWords, wasStopped } from "../components/figureRead";
+import { figurePictures, type FigurePictures, type Toy } from "../api";
+import { agreeToCopy, copyAgreed, gigabytes, unreadableWords, wasStopped } from "../components/pictureChoices";
 import { image, node } from "./dom";
 import { MOVES } from "./input";
 import { t } from "../language";
@@ -37,7 +37,7 @@ function offersCopy(): boolean {
   return Boolean(known?.copy && known.copy.free >= known.copy.need && !copyAgreed(known.title_id));
 }
 
-function lineWords({ title_id: id, copy, by_itself, to_get, unreadable, elsewhere }: FigurePictures): string {
+function lineWords({ title_id: id, copy, by_itself, to_get }: FigurePictures): string {
   if (copy && copyAgreed(id)) return t("Omoio gets the game's own pictures once you close the game.");
   if (copy) {
     const [need, free] = [gigabytes(copy.need), gigabytes(copy.free)];
@@ -47,15 +47,20 @@ function lineWords({ title_id: id, copy, by_itself, to_get, unreadable, elsewher
   }
   if (by_itself && !wasStopped(id)) return t("The game's own pictures aren't here yet. Omoio gets them by itself once you close the game.");
   if (to_get) return t("The game's own pictures aren't here yet. To get them, close the game and press Get pictures on its page in Omoio.");
-  // Said only while there are none to take from another game either.
+  return "";
+}
+
+/// Where a Skylanders game whose own pictures can't be read has them from,
+/// said only while no other game has given any.
+function whereFrom({ unreadable, elsewhere }: FigurePictures): string {
   return unreadable && !Object.keys(elsewhere).some((name) => /^\d/.test(name)) ? unreadableWords("skylanders") : "";
 }
 
 /// The line under a menu's title while the game has no pictures yet, saying
 /// how they come, with a button where they wait for the player's yes. Pressed
 /// with the mouse here, and with the pad or keys through `pressPicturesLine`.
-export function getPicturesLine(render: () => void): HTMLElement | "" {
-  const words = known && lineWords(known);
+export function getPicturesLine(render: () => void, toy: Toy): HTMLElement | "" {
+  const words = known && (lineWords(known) || (toy === "skylanders" ? whereFrom(known) : ""));
   if (!words) return "";
   const line = node("div", "portal-get-pictures");
   line.append(node("p", "", words));

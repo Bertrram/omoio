@@ -19,6 +19,7 @@ import { startUpdateChecks, updateControls } from "../src/components/omoioUpdate
 import { watchForRealPortal } from "../src/components/realPortal";
 import { aboutStartingOver, openSaves } from "../src/components/savesSheet";
 import { readFigures } from "../src/components/figureRead";
+import { getPicturesByThemselves } from "../src/components/picturesByItself";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPacks } from "../src/components/packsSheet";
 import { renderPlayingBar } from "../src/components/playingBar";
@@ -3430,6 +3431,91 @@ test("A game whose drive comes back is no longer Offline, without a restart", as
   } finally {
     performance.now = clock;
     store.setBigPicture({ on: false, suspended: false });
+    store.setGames([]);
+  }
+});
+
+test("The portal menu offers the copy its pictures need, by keyboard, and it waits for the game to close", async () => {
+  const large = { need: 18 * 2 ** 30, free: 60 * 2 ** 30 };
+  const found = { folder: "", names: [], elsewhere: {}, to_get: true, by_itself: false, copy: large, unreadable: false, title_id: "PICT1" };
+  const key = (name: string) => document.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  const line = (menu: HTMLElement) => menu.querySelector<HTMLElement>(".portal-get-pictures");
+  const spyro = { name: "Spyro", path: "C:/Spyro.sky", id: 16, variant: 0, kind: "character", element: "magic", brought: false } as const;
+  answer("figure_pictures", () => found);
+  const menu = await portalMenu("swapforce", "wiiu", "none", [spyro], MADE);
+  await until(() => line(menu)?.textContent!.includes("18 GB"), "the offer");
+  check(!menu.querySelector(".portal-get-pictures .sel") && menu.querySelector(".portal-item.sel") !== null, "it starts on a figure");
+  key("ArrowUp");
+  check(menu.querySelector(".portal-get-pictures .sel") !== null && !menu.querySelector(".portal-item.sel"), "up goes to the button, and only there");
+  key("ArrowDown");
+  check(menu.querySelector(".portal-item.sel") !== null, "and down comes back");
+  key("ArrowUp");
+  key("Enter");
+  check(localStorage.getItem("pictures-copy-PICT1") === "yes" && !line(menu)!.querySelector("button"), "said yes to");
+  check(line(menu)!.textContent!.includes("once you close the game") && !called.includes("get_figure_pictures"), line(menu)!.textContent!);
+  localStorage.removeItem("pictures-copy-PICT1");
+
+  answer("figure_pictures", () => ({ ...found, copy: { ...large, free: 2 ** 30 } }));
+  await portalMenu("swapforce", "wiiu", "none", [spyro], MADE);
+  await until(() => line(menu)?.textContent!.includes("only 1 GB is free"), "no room for it");
+  check(!line(menu)!.querySelector("button"), "nothing to press then");
+
+  answer("figure_pictures", () => ({ ...found, copy: null, to_get: false, unreadable: true }));
+  await portalMenu("giants", "wii", "none", [spyro], MADE);
+  await until(() => line(menu)?.textContent!.includes("your other Skylanders games"), "where they come from");
+  answer("figure_pictures", () => ({ ...found, copy: null, to_get: false, unreadable: true, elsewhere: { "16-0000": "s.png" } }));
+  await portalMenu("giants", "wii", "none", [spyro], MADE);
+  await until(() => !line(menu), "nothing to say once another game gives them");
+  answer("figure_pictures", () => ({ ...found, copy: null, to_get: false }));
+});
+
+test("Figure pictures come by themselves, give way to a game, and take no large copy unasked", async () => {
+  const game = (id: string) => ({ ...OWNED, title_id: id, toy: "skylanders", toy_menu: true, figure_pictures: true, set_up: true, available: true }) as Game;
+  const ways: Record<string, object> = {
+    AUTO1: { to_get: true, by_itself: true, copy: null },
+    AUTO2: { to_get: true, by_itself: false, copy: { need: 2 ** 34, free: 2 ** 36 } },
+    AUTO3: { to_get: false, by_itself: false, copy: null },
+    AUTO4: { to_get: true, by_itself: false, copy: null },
+  };
+  answer("figure_pictures", ({ titleId }) => ({ folder: "", names: [], elsewhere: {}, unreadable: false, title_id: titleId, ...ways[titleId] }));
+  answer("list_games", () => store.get().games);
+  const read = reading();
+  const asked: { titleId: string; copy: boolean }[] = [];
+  answer("get_figure_pictures", (args) => {
+    asked.push(args as (typeof asked)[number]);
+    return new Promise((resolve, reject) => Object.assign(read, { end: resolve, fail: reject }));
+  });
+  getPicturesByThemselves(0);
+  try {
+    store.setGames(["AUTO4", "AUTO2", "AUTO3", "AUTO1"].map(game));
+    await until(() => asked.length === 1, "the read");
+    check(asked[0].titleId === "AUTO1" && !asked[0].copy, JSON.stringify(asked));
+
+    // Play is pressed: the read stops before the game is there.
+    let started!: () => void;
+    const start = whileStarting(() => new Promise<void>((resolve) => (started = resolve)));
+    check(called.includes("stop_figure_pictures"), "it gives way as Play is pressed");
+    await settle();
+    store.setPlaying({ title_id: "X", title: "A game", console: "ps3" });
+    started();
+    await start;
+    await settle();
+    check(asked.length === 1, "not beside the game");
+    // Said yes to in the menu over it.
+    localStorage.setItem("pictures-copy-AUTO2", "yes");
+    store.setPlaying(null);
+    await until(() => asked.length === 2, "after the game");
+    check(asked[1].titleId === "AUTO2" && asked[1].copy, JSON.stringify(asked));
+    read.end({ pictures: 9 });
+    await until(() => asked.length === 3, "the one that made way");
+    check(asked[2].titleId === "AUTO1" && localStorage.getItem("pictures-copy-AUTO2") === null, JSON.stringify(asked));
+    read.fail("Couldn't read the pictures out of the game.");
+    await settle();
+    store.setGames(["AUTO4", "AUTO2", "AUTO3", "AUTO1"].map(game));
+    await settle();
+    check(asked.length === 3, "no game again");
+  } finally {
+    store.setPlaying(null);
     store.setGames([]);
   }
 });

@@ -44,7 +44,8 @@ import {
 } from "../api";
 import { toyGuide, toyGuideDue, toyGuideRead } from "../components/toyGuide";
 import { fitCovers, placeholderArt, tint } from "../components/art";
-import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, picturesWords, readFigures, stopFigures, unreadableWords } from "../components/figureRead";
+import { copyOffered, figureRead, followRead, gigabytes, picturesAnswered, picturesToOffer, readFigures, stopFigures } from "../components/figureRead";
+import { picturesWords, unreadableWords } from "../components/pictureChoices";
 import { firmwareIs, firmwareSays, followFirmware, getFirmware, getFirmwareSays, stopLooking } from "../components/firmware";
 import { icon, type IconName, MARK } from "../components/icons";
 import { hasTrophies, trophyProgress } from "../trophies";

@@ -882,7 +882,7 @@ function render() {
   panel.setAttribute("aria-label", "Toy Pad");
   const body = node("div", "toy-body");
   body.append(renderToyPad(), renderList());
-  panel.append(renderHead(), getPicturesLine(render), body, renderFoot());
+  panel.append(renderHead(), getPicturesLine(render, "toypad"), body, renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".toy-list")!.scrollTop = scrolled;
   if (!lifted) panel.querySelector(".portal-item.sel")?.scrollIntoView({ block: "nearest" });

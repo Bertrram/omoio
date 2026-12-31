@@ -2902,7 +2902,7 @@ function render() {
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", t("Portal"));
   const picked = isWall(tabs[tab]) && count() > 0 && pickedEntry();
-  panel.append(renderHead(), getPicturesLine(render), renderTabs(), renderBody(), picked ? renderPicked(picked) : "", renderFoot());
+  panel.append(renderHead(), getPicturesLine(render, "skylanders"), renderTabs(), renderBody(), picked ? renderPicked(picked) : "", renderFoot());
   root.replaceChildren(panel);
   fitRows();
   panel.querySelector<HTMLElement>(".portal-body")!.scrollTop = scrolled;

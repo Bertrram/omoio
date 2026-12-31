@@ -108,6 +108,7 @@ body {
 .portal-get-pictures {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 20px;
   padding: 0 var(--side) 14px;
   color: var(--mute);

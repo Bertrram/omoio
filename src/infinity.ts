@@ -517,7 +517,7 @@ function render() {
   panel.setAttribute("aria-label", "Infinity Base");
   const body = node("div", "toy-body");
   body.append(renderBase(), renderList());
-  panel.append(renderHead(), getPicturesLine(render), body, renderFoot());
+  panel.append(renderHead(), getPicturesLine(render, "infinity"), body, renderFoot());
   root.replaceChildren(panel);
   panel.querySelector<HTMLElement>(".toy-list")!.scrollTop = scrolled;
   panel.querySelector(".portal-item.sel")?.scrollIntoView({ block: "nearest" });
