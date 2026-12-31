@@ -806,16 +806,6 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Copies figure files the user picked into the figures folder (`add_one`).
-/// One added before and played since isn't copied in again as it was. A figure Omoio lent for a duel is turned away, and nothing is added then.
-/// Returns how many were added.
-pub fn add(app: &AppHandle, paths: &[String]) -> Result<usize, String> {
-    paths.iter().try_for_each(|path| crate::duel_loans::turn_away(Path::new(path)))?;
-    let data = data_dir(app)?;
-    let figures = paths.iter().map(Path::new).filter(|path| is_figure(path));
-    figures.map(|figure| add_one(&data, figure, false).map(usize::from)).sum()
-}
-
 /// Copies one figure file into the figures folder in `data`, Omoio's own
 /// folder, and a Disney Infinity figure or a LEGO Dimensions tag into its
 /// toy's own folder inside it, told by its size (`toy_menu::toy_of_file`), so

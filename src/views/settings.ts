@@ -268,7 +268,8 @@ async function toysPage(): Promise<HTMLElement[]> {
       try {
         const added = await addFigures(paths);
         count.textContent = counted((await figures()).length);
-        toys.say(added < paths.length ? t("Some were already there.") : "");
+        const left = added.find((one) => one.is === "left");
+        toys.say(left ? `${left.file}: ${left.said}` : added.some((one) => one.is === "there") ? t("Some were already there.") : "");
       } catch (err) {
         toys.say(typeof err === "string" ? err : t("Couldn't add those files."));
       }

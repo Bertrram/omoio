@@ -14,6 +14,8 @@ mod dsu;
 mod duel_loans;
 pub mod core;
 mod event_log;
+mod figure_add;
+mod figure_change;
 mod figure_notes;
 mod hardware;
 mod hat_stats;
@@ -412,7 +414,10 @@ pub fn run() {
             commands::figures,
             commands::villains,
             commands::run_traps,
-            commands::add_figures,
+            figure_add::add_figures,
+            figure_add::dropped_figures,
+            figure_change::figure_change,
+            figure_change::change_figure,
             commands::delete_figure,
             commands::figure_copies,
             commands::restore_figure,

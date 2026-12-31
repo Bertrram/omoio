@@ -3535,12 +3535,6 @@ pub async fn run_traps(app: AppHandle) -> Vec<crate::portal_menu::Figure> {
     crate::portal_menu::run_traps(&app)
 }
 
-/// Copies figure files the user picked into Omoio's figures folder.
-#[tauri::command]
-pub fn add_figures(app: AppHandle, paths: Vec<String>) -> Result<usize, String> {
-    crate::portal_menu::add(&app, &paths)
-}
-
 /// Moves one of the user's saved figures to the Recycle Bin.
 #[tauri::command]
 pub fn delete_figure(app: AppHandle, path: String) -> Result<(), String> {

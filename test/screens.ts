@@ -2904,7 +2904,7 @@ const NO_BONUS = { critical: 0, armor: 0, speed: 0, elemental: 0 };
 /// A Skylander with a hat on, saved as `name`.
 function wearing(name: string, id: number, more: Partial<UsedSkylander>): UsedSkylander {
   return {
-    name, id, variant: 0, element: "fire", kind: "character", class: null, half: null, picture: null, symbol: null,
+    name, file: `C:/figures/${name}.sky`, id, variant: 0, element: "fire", kind: "character", class: null, half: null, picture: null, symbol: null,
     seconds: 600, level: 3, experience: 900, gold: 10, path: null, upgrades: null, nickname: null, hat: null, hat_id: null,
     hat_does: null, hat_picture: null, hero_points: null, last_used: null, ...more,
   };
