@@ -491,6 +491,16 @@ fn take(pad: RawFd, take: bool) -> io::Result<()> {
     if done < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
+/// Keeps the pads gilrs has open from the programs Omoio starts. One that got
+/// them along held a pad with Omoio, which was then Omoio's alone until that
+/// program ended, even after Omoio had closed it (`man 2 fork`).
+pub fn hand_on_nothing() {
+    for (_, fd) in opened() {
+        // SAFETY: takes numbers, and sets the one flag there is (`man 2 fcntl`).
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+}
+
 /// The devices in /dev/input this program has open, by their numbers.
 fn opened() -> Vec<(u32, RawFd)> {
     let all = std::fs::read_dir("/proc/self/fd").into_iter().flatten().flatten();

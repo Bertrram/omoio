@@ -133,7 +133,7 @@ pub(super) fn within(limit: Duration, seen: impl Fn() -> bool) -> bool {
         if seen() {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(50));
     }
     false
 }

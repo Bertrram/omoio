@@ -864,11 +864,14 @@ fn watch() {
                 let more = MORE_MAPPINGS;
                 #[cfg(not(windows))]
                 let more = &format!("{MORE_MAPPINGS}\n{}", crate::linux::evdev::look());
-                gilrs::GilrsBuilder::new()
+                let started = gilrs::GilrsBuilder::new()
                     .with_force_feedback(false)
                     .add_mappings(more)
                     .build()
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| e.to_string());
+                #[cfg(not(windows))]
+                crate::linux::evdev::hand_on_nothing();
+                started
             };
             // Without gilrs, XInput pads and the pads read over HID are
             // still listed, and it is tried again whenever `rescan` asks.
