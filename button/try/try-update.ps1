@@ -84,7 +84,7 @@ function Start-AndWait($program = $app) {
   Wait-ForPage
   $null = Look @('js=document.querySelector("#whats-new-done")?.click()')
   foreach ($turn in 1..150) {
-    $card = Look @('js=(() => { const c = document.querySelector(".omoio-update"); return c && !c.hidden && c.offsetParent !== undefined && c.querySelector(".omoio-update-h").textContent || "" })()') | Select-Object -First 1
+    $card = Look @('js=(() => { const c = document.querySelector(".omoio-update:not(.language-offer):not(.real-portal):not(.support-offer)"); return c && !c.hidden && c.offsetParent !== undefined && c.querySelector(".omoio-update-h").textContent || "" })()') | Select-Object -First 1
     if ($card -like 'Omoio*ready') { "the card: '$card', $([int]((Get-Date) - $from).TotalSeconds) s after the start"; return }
     Start-Sleep 1
   }
@@ -100,7 +100,7 @@ function Keep-Before {
 }
 # Presses, then watches until the new Omoio is up, a box asks something, or
 # nothing has moved for a while.
-function Press($name, $steps = @('click=.omoio-update button.solid'), $most = 90) {
+function Press($name, $steps = @('click=.omoio-update:not(.language-offer):not(.real-portal):not(.support-offer) button.solid'), $most = 90) {
   Save-Screen "$name-1-before"
   $script:lines = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
   $script:watch = [Watch]::new()
@@ -238,7 +238,7 @@ switch ($Case) {
     Start-AndWait
     Look @('invoke=launch_game:{"titleId":"BLES99901"}', 'wait=3000', 'invoke=playing_game')
     Save-Screen 'game-1-started'
-    "the card is hidden: $(Look @('js=document.querySelector(".omoio-update").hidden'))"
+    "the card is hidden: $(Look @('js=document.querySelector(".omoio-update:not(.language-offer):not(.real-portal):not(.support-offer)").hidden'))"
     Look @('js=document.querySelector("[data-view=settings]").click()', 'wait=2500')
     $said = 'js=[...document.querySelectorAll(".update-said")].map((e) => e.textContent + " | " + e.parentElement.querySelector(".small-btn").textContent).join()'
     Look @($said)
@@ -368,7 +368,7 @@ ConvertFrom-CIPolicy '$root\code\p.xml' "$root\code\`$id.cip" | Out-Null
     $try = try { Start-Process $new -ArgumentList '/?' -PassThru -ErrorAction Stop | Stop-Process -Force; 'it runs' } catch { "$_" }
     "started by hand: $try"
     if ($try -eq 'it runs') { throw 'the installer is not blocked, so this shows nothing' }
-    Press 'blocked' @('click=.omoio-update button.solid') 25
+    Press 'blocked' @('click=.omoio-update:not(.language-offer):not(.real-portal):not(.support-offer) button.solid') 25
     Save-Screen 'blocked-3'
     $box = Get-Box
     if ($box) { Read-Box $box }
