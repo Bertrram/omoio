@@ -28,16 +28,16 @@
 //! earlier build of Omoio's, is replaced by it, as by any newer release.
 //!
 //! `NEXT` has the same additions on Cemu's main branch as of 22 December 2026
-//! (branch omoio-on-upstream, tag v2.6-7, commit e5d63725), which draws with
+//! (branch omoio-on-upstream, tag v2.6-7, commit 78d19f73), which draws with
 //! less work for the processor. Omoio's builds of that branch start at
 //! `FIRST_FROM_MAIN`, and what else is different in them for Omoio is in
 //! `fit_to_main` (mod.rs) and sdl.rs. Players could choose the first of them,
 //! `FASTER` (v2.6-6, commit 0d97888b), from 0.6.0 on. `NEXT` differs from it
-//! in two things: it ends at once after a crash, and it mends a race in the
-//! animation code of a game that closed Skylanders SuperChargers as a level
-//! loaded (rpl_game_faults.cpp). They all unpack over one another and
-//! share `portable`, so going from one to another keeps saves, keys and
-//! settings.
+//! in three things: it ends at once after a crash, and it mends two faults
+//! in Skylanders SuperChargers itself (rpl_game_faults.cpp), a race that
+//! closed the game as a level loaded and a clock that lost time in slow
+//! motion. They all unpack over one another and share `portable`, so going
+//! from one to another keeps saves, keys and settings.
 //!
 //! Each download is a fixed file, so it is checked against the SHA-256 it had
 //! when it was built or published or, for Cemu's own, when Omoio
@@ -67,7 +67,7 @@ pub const NEXT: Release = Release {
     tag: "v2.6-7",
     download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-7/cemu-2.6-7-windows-x64.zip",
     file: "cemu-2.6-7-windows-x64.zip",
-    sha256: "1d1b62aa0776131fef33b7a0111bcee142256e58c9fd4e4f3b64638fed98f4e7",
+    sha256: "9d09952f60dcf0efe14592a360389f18912a0b343a015d2c9e8295637968d9e3",
 };
 
 /// What everyone got until `NEXT`.
