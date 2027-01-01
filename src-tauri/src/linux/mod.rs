@@ -13,6 +13,8 @@ pub mod cemu_windows;
 pub mod evdev;
 pub mod hardware;
 #[cfg(test)]
+mod pads_proof;
+#[cfg(test)]
 mod proof;
 pub mod x11;
 
