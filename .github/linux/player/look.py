@@ -14,7 +14,8 @@ def read(picture):
     wide, high = grey.size
     found = []
     # Omoio has light words on dark, and an emulator or a file window may not.
-    for way in (ImageOps.invert(grey), grey):
+    # White words on a button in colour are only told from it as white.
+    for way in (ImageOps.invert(grey), grey, grey.point(lambda light: 0 if light > 200 else 255)):
         way.resize((wide * 2, high * 2), Image.LANCZOS).save("/tmp/look.png")
         said = subprocess.run(["tesseract", "/tmp/look.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout
         for line in said.splitlines()[1:]:
