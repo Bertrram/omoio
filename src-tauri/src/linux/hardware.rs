@@ -84,7 +84,9 @@ pub fn detect_display(_device: Option<&str>) -> Option<DisplayInfo> {
         if said(screen.join("status"))? != "connected" {
             return None;
         }
-        let (width, height) = size(said(screen.join("modes"))?.lines().next()?)?;
+        let (one, other) = size(said(screen.join("modes"))?.lines().next()?)?;
+        // The Steam Deck's own is a tall one that lies down, 800x1280.
+        let (width, height) = (one.max(other), one.min(other));
         Some(DisplayInfo { width, height, refresh_hz: 0 })
     })
 }

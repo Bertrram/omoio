@@ -88,6 +88,22 @@ pub fn mind_nvidia() {
     }
 }
 
+/// Which Linux this is, for a report and Omoio's log: the desktop and the
+/// graphics driver decide most of what can go wrong here.
+pub fn system_line() -> String {
+    let set = |name: &str| std::env::var(name).unwrap_or_else(|_| "not set".into());
+    let nvidia = std::fs::read_to_string("/sys/module/nvidia/version").map(|version| format!(", NVIDIA's driver {}", version.trim()));
+    format!(
+        "Linux: {}, kernel {}, desktop {} on {}{}{}",
+        sysinfo::System::long_os_version().unwrap_or_else(|| "unknown".into()),
+        sysinfo::System::kernel_version().unwrap_or_else(|| "unknown".into()),
+        set("XDG_CURRENT_DESKTOP"),
+        set("XDG_SESSION_TYPE"),
+        if in_gamescope() { ", in gamescope" } else { "" },
+        nvidia.unwrap_or_default()
+    )
+}
+
 /// Takes that choice out of what another program gets, which has its own.
 fn without_own_choice(command: &mut std::process::Command) {
     if CHOSE_X11.load(Ordering::Relaxed) {

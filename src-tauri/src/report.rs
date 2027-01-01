@@ -35,11 +35,7 @@ fn compose(app: &AppHandle, title_id: Option<&str>, session: Option<&Session>) -
     }
     lines.extend([
         format!("Omoio: {}", env!("CARGO_PKG_VERSION")),
-        format!(
-            "Windows: {}, build {}",
-            sysinfo::System::long_os_version().unwrap_or_else(|| "unknown".into()),
-            sysinfo::System::kernel_version().unwrap_or_else(|| "unknown".into())
-        ),
+        system_line(),
         format!("Processor: {}, {} threads", hardware.cpu.brand, hardware.cpu.logical_cores),
         format!("Memory: {} GB", gb(hardware.memory.total_bytes)),
         match &hardware.gpu {
@@ -184,6 +180,18 @@ pub fn start_line(app: &AppHandle, backend: &dyn crate::backends::EmulatorBacken
     parts.join(". ")
 }
 
+#[cfg(windows)]
+fn system_line() -> String {
+    format!(
+        "Windows: {}, build {}",
+        sysinfo::System::long_os_version().unwrap_or_else(|| "unknown".into()),
+        sysinfo::System::kernel_version().unwrap_or_else(|| "unknown".into())
+    )
+}
+
+#[cfg(not(windows))]
+use crate::linux::system_line;
+
 fn read(log: &Path) -> String {
     crate::core::files::read_ends(log, HALF as u64).unwrap_or_else(|_| "This log isn't there any more.".into())
 }
@@ -221,6 +229,8 @@ fn mine(app: &AppHandle) -> Mine {
     // Too short to be told from other words, or RPCS3's own name for its
     // user (its log says "user" throughout).
     names.retain(|name| name.chars().count() > 1 && !name.eq_ignore_ascii_case("user"));
+    // Nor the one every Steam Deck has, which is in its controller's name too.
+    names.retain(|name| cfg!(windows) || name != "deck");
     // The longest first, so a name inside another doesn't leave the rest.
     names.sort_by_key(|name| std::cmp::Reverse(name.len()));
     names.dedup();

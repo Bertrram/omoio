@@ -50,6 +50,8 @@ pub fn starting<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("starting")
         .setup(|_, _| {
             line(&format!("Omoio {} starting", env!("CARGO_PKG_VERSION")));
+            #[cfg(not(windows))]
+            line(&crate::linux::system_line());
             Ok(())
         })
         .build()
