@@ -3516,6 +3516,60 @@ body:has(.omoio-update:not(.language-offer, [hidden])) .language-offer {
   flex: none;
 }
 
+/* ---------- the buttons of one game ---------- */
+/* Whose buttons, and on which controller. */
+.act-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.act-who:empty {
+  display: none;
+}
+.acts {
+  margin-top: var(--s3);
+}
+.acts .key-row {
+  gap: var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+.acts .key-place {
+  min-height: 46px;
+  margin: 1px 0;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r);
+}
+/* Moving on a controller, which is only told. */
+.acts div.key-place,
+.acts div.key-place:hover {
+  background: none;
+}
+.acts .pad-choose {
+  flex: none;
+}
+.act-words {
+  min-width: 0;
+}
+.act-name {
+  display: block;
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.act-under {
+  display: block;
+  color: var(--mute);
+}
+/* What the last change did here, beside Undo. */
+.act-under.told {
+  color: var(--ink);
+}
+.act-sign {
+  display: block;
+  flex: none;
+  height: 32px;
+}
+
 /* Drawn flat, as the line icons are: one fill, lit a little from above, and
    lines of two weights. The lengths are the drawing's own, in millimetres of
    a real pad. */

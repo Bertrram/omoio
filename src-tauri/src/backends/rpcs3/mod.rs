@@ -534,6 +534,7 @@ impl super::EmulatorBackend for Rpcs3 {
             // RPCS3's keyboard handler puts the mouse moving on a stick
             // (controllers.rs).
             mouse_aims: true,
+            actions: false,
             // RPCS3 always emulates one Infinity Base and one Toy Pad,
             // unless a real one is plugged in (`get_num_emu_devices`,
             // Emu/Io/Infinity.cpp lines 380 to 383 and Emu/Io/Dimensions.cpp

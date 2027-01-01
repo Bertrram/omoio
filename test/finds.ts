@@ -100,6 +100,7 @@ async function onTv(given: Given, picked = "") {
     ask: () => {},
     pick: async () => picked,
     record: async () => null,
+    recordKey: async () => null,
     close: (screen) => (stack.splice(stack.indexOf(screen), 1), draw()),
     say: () => {},
     resize: () => {},

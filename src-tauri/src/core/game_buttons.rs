@@ -35,6 +35,8 @@ pub struct Action {
 /// A game whose actions Omoio knows.
 #[derive(Debug, PartialEq)]
 pub struct Actions {
+    /// How many can play it at once.
+    pub players: usize,
     pub list: &'static [Action],
     /// Buttons the game listens to that do the same as an action above, by
     /// place and by what the console calls them. They go on working, and one
@@ -49,6 +51,15 @@ impl Actions {
 
     fn is_live(&self, place: &str) -> bool {
         self.on(place).is_some() || self.beside.iter().any(|(beside, _)| *beside == place)
+    }
+
+    /// That `place` has `inputs` now, or nothing when the game doesn't listen
+    /// to it.
+    fn moved(&self, place: &str, inputs: Vec<String>) -> Option<Moved> {
+        let action = self.on(place);
+        let beside = self.beside.iter().find(|(beside, _)| *beside == place).map(|(_, button)| *button);
+        let button = action.map(|action| action.button).or(beside)?;
+        Some(Moved { place: place.to_string(), action: action.map(|action| action.id), button, inputs })
     }
 }
 
@@ -248,15 +259,32 @@ pub fn pick(
             return Err("Something else in the game has only that button. Give it another one first.".to_string());
         }
         next.insert(other.to_string(), left.join(" "));
-        let action = actions.on(other);
-        let beside = actions.beside.iter().find(|(beside, _)| *beside == other).map(|(_, button)| *button);
-        if let Some(button) = action.map(|action| action.button).or(beside) {
-            moved.push(Moved { place: other.to_string(), action: action.map(|action| action.id), button, inputs: left });
-        }
+        moved.extend(actions.moved(other, left));
     }
     next.insert(place.to_string(), wanted.join(" "));
     next.retain(|place, input| layout.input(place) != input);
     Ok((next, moved))
+}
+
+/// Puts the action at `place` back on what the player's layout has for it.
+/// Whatever was given one of those buttons goes back with it, so no button
+/// does two things.
+pub fn put_back(actions: &Actions, layout: &Player, picked: &Picked, place: &str) -> Result<(Picked, Vec<Moved>), String> {
+    let action = actions.on(place).ok_or(NOT_A_BUTTON)?;
+    let mut left = picked.clone();
+    let mut back: Vec<String> = action.places.iter().map(|place| place.to_string()).collect();
+    let mut at = 0;
+    while let Some(place) = back.get(at).cloned() {
+        at += 1;
+        left.remove(&place);
+        let needed = inputs(layout, &place);
+        let now = with(layout, &left);
+        let holds = |other: &&String| inputs(&now, other).iter().any(|input| needed.contains(input)) && !back.contains(other);
+        let also: Vec<String> = left.keys().filter(holds).cloned().collect();
+        back.extend(also);
+    }
+    let of_layout = |place: &String| actions.moved(place, inputs(layout, place).into_iter().map(str::to_string).collect());
+    Ok((left, back[action.places.len()..].iter().filter_map(of_layout).collect()))
 }
 
 /// The name of the symbol (button_symbols.rs) for `input` on a controller of
@@ -403,6 +431,7 @@ mod tests {
     use super::*;
 
     const ACTIONS: Actions = Actions {
+        players: 2,
         list: &[
             Action { id: "attack1", name: "Attack 1", button: "Y", places: &["West"] },
             Action { id: "attack2", name: "Attack 2 and confirm", button: "A", places: &["East"] },
@@ -498,6 +527,34 @@ mod tests {
         let before = Player::with_buttons(pad("xbox"), picks(&[("RT", "RB"), ("RB", "RT")]));
         let (picked, _) = pick(&ACTIONS, &before, &Picked::new(), "RT", "RT").unwrap();
         assert_eq!(with(&before, &picked), Player::on(pad("xbox")));
+    }
+
+    #[test]
+    fn one_action_goes_back_and_takes_with_it_what_has_its_button() {
+        // Three that went round: interact on E, attack 2 on F, attack 1 on G.
+        let layout = Player::with_buttons(Pad::keyboard(), picks(&[("RT", "KeyG"), ("East", "KeyE"), ("West", "KeyF"), ("North", "KeyR")]));
+        let round = picks(&[("RT", "KeyE"), ("East", "KeyF"), ("West", "KeyG"), ("LS Y+", "KeyT")]);
+        let (left, moved) = put_back(&ACTIONS, &layout, &round, "RT").unwrap();
+        assert_eq!(left, picks(&[("LS Y+", "KeyT")]));
+        let back: Vec<_> = moved.iter().map(|moved| (moved.action, moved.inputs[0].as_str())).collect();
+        assert_eq!(back, [(Some("attack1"), "KeyF"), (Some("attack2"), "KeyE")]);
+
+        // One nobody needs goes back alone, and a stick goes back whole.
+        let (left, moved) = put_back(&ACTIONS, &layout, &picks(&[("RT", "KeyT"), ("East", "KeyY")]), "RT").unwrap();
+        assert_eq!((left, moved.len()), (picks(&[("East", "KeyY")]), 0));
+        let arrows = picks(&[("LS Y+", "ArrowUp"), ("LS X-", "ArrowLeft"), ("RT", "KeyW")]);
+        let (left, moved) = put_back(&ACTIONS, &layout, &arrows, "LS Y+").unwrap();
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(moved.len(), 1, "interact had W");
+        assert!(put_back(&ACTIONS, &layout, &arrows, "LB").is_err());
+    }
+
+    #[test]
+    fn what_was_not_picked_follows_the_layout_when_that_changes_later() {
+        let (picked, _) = pick(&ACTIONS, &Player::on(pad("xbox")), &Picked::new(), "RT", "LS").unwrap();
+        let later = Player::with_buttons(pad("xbox"), picks(&[("West", "North"), ("North", "West")]));
+        let now = with(&later, &picked);
+        assert_eq!((now.input("RT"), now.input("West"), now.input("North")), ("LS", "North", "West"));
     }
 
     #[test]

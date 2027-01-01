@@ -383,6 +383,7 @@ function bigPictureKit(): { kit: Kit; said: string[]; show(screen: Screen): HTML
     ask: () => {},
     pick: async () => null,
     record: async () => null,
+    recordKey: async () => null,
     say: (text) => void said.push(text),
     resize: () => {},
   };

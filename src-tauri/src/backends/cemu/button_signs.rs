@@ -101,6 +101,7 @@ const SIGN_ZR: u64 = 0x9f88_4c75_54ec_f5c5;
 const TRAP_TEAM: Game = Game {
     title_ids: &["0005000010181f00", "000500001017c600"],
     actions: Actions {
+        players: 2,
         list: &[
             Action { id: "attack1", name: "Attack 1", button: "Y", places: &["West"] },
             Action { id: "attack2", name: "Attack 2 and confirm", button: "A", places: &["East"] },
@@ -786,7 +787,7 @@ mod tests {
         let (of_title, of_sign) = (gx2::fingerprint(&title.image), gx2::fingerprint(&sign.image));
         let game: &Game = Box::leak(Box::new(Game {
             title_ids: &[],
-            actions: Actions { list: &[], beside: &[] },
+            actions: Actions { players: 2, list: &[], beside: &[] },
             pictures: Box::leak(Box::new([
                 Known { fingerprint: of_title, width: 43, height: 43, format: gx2::BC3, levels: 1 },
                 Known { fingerprint: of_sign, width: 128, height: 128, format: gx2::BC1, levels: 3 },

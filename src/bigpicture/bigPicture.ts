@@ -74,6 +74,9 @@ import { h, navButton, type Choice, type Kit, type Question, type Screen, type S
 import { skylandersScreen } from "./skylanders";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen, trophiesScreen, type Category } from "./settings";
 import { helpScreen } from "./slow";
+import { gameButtonsScreen } from "./gameButtons";
+import { GAME_BUTTONS } from "../components/gameButtons";
+import { waitForKey } from "../components/waitForPress";
 import { PICTURE_AND_RATE, pictureAndRate } from "../components/gameSettingsSheet";
 import { SLOW, SOUND } from "../components/slowSheet";
 import { locale, parts, plural, said, saidAs, t } from "../language";
@@ -94,7 +97,7 @@ interface Modal {
   /// The key highlighted before it opened, to go back to.
   returnTo?: string;
   /// Recording a button: every press belongs to it.
-  capture?: boolean;
+  capture?: Source;
   /// The running game it is about.
   about?: string;
 }
@@ -315,9 +318,9 @@ function pressed(down: boolean): void {
 
 function act(action: Action, from: Source): void {
   if (modal?.capture) {
-    // Every press belongs to the button being recorded. The keyboard can
-    // still back out, since it has no button to record.
-    if (from === "keyboard" && action === "back") modal.cancel();
+    // Every press belongs to the button being recorded. The one that has no
+    // button to record can still back out.
+    if (from !== modal.capture && action === "back") modal.cancel();
     return;
   }
   if (from !== source) {
@@ -1008,16 +1011,55 @@ function dialogText(text: string): HTMLElement {
   return box;
 }
 
+/// What a wait for a press says, with the time left running down once it is
+/// on the screen.
+function recordCard(title: string, text: string): { card: HTMLElement; words: HTMLElement; run(): void } {
+  const card = h("div", "bp-dialog-card");
+  card.setAttribute("role", "alertdialog");
+  card.setAttribute("aria-label", title);
+  const words = h("div", "bp-dialog-text", text);
+  words.setAttribute("role", "status");
+  const bar = h("div", "bp-record");
+  bar.append(h("span", "bp-record-fill"));
+  card.append(h("div", "bp-dialog-title", title), words, bar);
+  const run = () => {
+    bar.classList.remove("run");
+    // Laid out full first, so the time left runs down from there.
+    void bar.offsetWidth;
+    bar.classList.add("run");
+  };
+  return { card, words, run };
+}
+
+function recordKey(title: string, text: string, keys: string[], refused: [string, string][]): Promise<string | null> {
+  return new Promise((resolve) => {
+    const { card, words, run } = recordCard(title, text);
+    const finish = (input: string | null) => {
+      stop();
+      closeModal();
+      resolve(input);
+    };
+    openModal(card, { cancel: () => finish(null), capture: "keyboard" });
+    run();
+    const stop = waitForKey({
+      area: root,
+      keys,
+      refused,
+      took: finish,
+      refuses(why) {
+        words.textContent = why ? said(why) : t("That key belongs to Windows or the emulators, so it can't be a button.");
+        run();
+      },
+      over: () => finish(null),
+    });
+  });
+}
+
 /// Waits a few seconds for a press on `device`, or on any pad. A stick
 /// pushed a little is not a press, so a pad resting off centre never records.
 function record(title: string, text: string, device?: string): Promise<string | null> {
   return new Promise((resolve) => {
-    const card = h("div", "bp-dialog-card");
-    card.setAttribute("role", "alertdialog");
-    card.setAttribute("aria-label", title);
-    const bar = h("div", "bp-record");
-    bar.append(h("span", "bp-record-fill"));
-    card.append(h("div", "bp-dialog-title", title), h("div", "bp-dialog-text", text), bar);
+    const { card, run } = recordCard(title, text);
     let done = false;
     const finish = (input: string | null) => {
       if (done) return;
@@ -1025,10 +1067,8 @@ function record(title: string, text: string, device?: string): Promise<string | 
       closeModal();
       resolve(input);
     };
-    openModal(card, { cancel: () => finish(null), capture: true });
-    // Laid out full first, so the time left runs down from there.
-    void bar.offsetWidth;
-    bar.classList.add("run");
+    openModal(card, { cancel: () => finish(null), capture: "pad" });
+    run();
     const held = async (): Promise<string[]> =>
       (device ? await padInput(device).catch(() => null) : await padsHeld().catch(() => null)) ?? [];
     void (async () => {
@@ -1055,6 +1095,7 @@ const kit: Kit = {
   ask,
   pick,
   record,
+  recordKey,
   say,
   resize: (size) => {
     root.dataset.text = size;
@@ -1603,6 +1644,7 @@ function gamePage(titleId: string, section: Section): Screen {
       const offers: [boolean, string, string, () => Screen][] = [
         [game.features.settings, "picture", PICTURE_AND_RATE, () => gameOptionsScreen(kit, game, section, "picture")],
         [game.features.settings, "settings", t("Settings"), () => gameOptionsScreen(kit, game, section)],
+        [game.features.actions, "buttons", GAME_BUTTONS, () => gameButtonsScreen(kit, game, section)],
         [game.features.settings, "slow", SLOW.title, () => helpScreen(SLOW, kit, game, section, openGame)],
         // Windows has a volume for every emulator.
         [true, "sound", SOUND.title, () => helpScreen(SOUND, kit, game, section, openGame)],

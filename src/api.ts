@@ -128,6 +128,9 @@ export interface Game {
     quiet_behind: boolean;
     /// Someone on the keyboard and mouse aims with the mouse in this game.
     mouse_aims: boolean;
+    /// What the player does in this game is known, so each thing can be given
+    /// a button of its own (`gameButtons`).
+    actions: boolean;
   };
   /// Whether the portal menu works in this game. Omoio's own rule, so the
   /// interface never guesses it from the title.
@@ -1775,6 +1778,97 @@ export function undoControllers(players: PlayerSetup[]): Promise<void> {
 
 export function forgetController(titleId: string): Promise<void> {
   return invoke("forget_controller", { titleId });
+}
+
+/// The drawing of a button, the same as the game shows, as a whole SVG file
+/// 64 high.
+export interface ButtonSign {
+  name: string;
+  svg: string;
+}
+
+/// One thing a player does in a game, and what they press for it.
+export interface GameAction {
+  id: string;
+  /// English, for `said`.
+  name: string;
+  /// One for a button, or the four ways of a stick. `inputs` are what the
+  /// player presses, the first being the one the game shows, with a sign for
+  /// each. `changed` is whether it was picked for this game.
+  at: { place: string; inputs: string[]; signs: ButtonSign[]; changed: boolean }[];
+  /// The one sign the game shows for it, null while nothing is on it.
+  sign: ButtonSign | null;
+  /// It can't be changed, as moving on a controller.
+  fixed: boolean;
+}
+
+/// Whether a game shows the player's buttons, and why not.
+export interface GamePictures {
+  on: boolean;
+  why: "first_start" | "off" | "emulator" | "edition" | "no_controller" | null;
+}
+
+/// What a player presses in one game (src-tauri/src/game_buttons.rs).
+export interface GameButtons {
+  player: number;
+  /// Everyone who would play now, by number.
+  players: number[];
+  /// The controller these are for, one of `devices`, which has one of each
+  /// kind.
+  pad: Pad;
+  devices: Pad[];
+  /// The controller this player would start with.
+  plays_with: Pad;
+  actions: GameAction[];
+  /// Whether anything was picked for this game.
+  changed: boolean;
+  /// Everything a button can be changed to.
+  choices: { input: string; sign: ButtonSign }[];
+  /// Keys that can't be picked, each with why.
+  refused: [string, string][];
+  pictures: GamePictures;
+  running: boolean;
+}
+
+/// What takes a change back, given to `undoGameButtons` as it came.
+export type UndoButtons = { player: number };
+
+export interface ButtonsChanged {
+  buttons: GameButtons;
+  /// What gave up a button, and has these inputs now. `action` is null for a
+  /// button of the console's that is none of the game's actions.
+  moved: { action: string | null; button: string; inputs: string[] }[];
+  undo: UndoButtons;
+}
+
+/// `number` is the player, from 1, and `device` one of their `devices`, or
+/// null for the one they would start with. Null for a game whose actions
+/// Omoio doesn't know.
+export function gameButtons(titleId: string, number: number, device: string | null): Promise<GameButtons | null> {
+  return invoke("game_buttons", { titleId, number, device });
+}
+
+/// A button that is in use swaps.
+export function setGameButton(titleId: string, number: number, device: string | null, place: string, input: string): Promise<ButtonsChanged> {
+  return invoke("set_game_button", { titleId, number, device, place, input });
+}
+
+/// Puts the action at `place` back on the controller settings.
+export function resetGameButton(titleId: string, number: number, device: string | null, place: string): Promise<ButtonsChanged> {
+  return invoke("reset_game_button", { titleId, number, device, place });
+}
+
+export function resetGameButtons(titleId: string, number: number, device: string | null): Promise<ButtonsChanged> {
+  return invoke("reset_game_buttons", { titleId, number, device });
+}
+
+export function undoGameButtons(titleId: string, device: string | null, undo: UndoButtons): Promise<GameButtons> {
+  return invoke("undo_game_buttons", { titleId, device, undo });
+}
+
+/// Whether the game shows the player's buttons in place of its own.
+export function showGameButtons(titleId: string, number: number, device: string | null, on: boolean): Promise<GameButtons> {
+  return invoke("show_game_buttons", { titleId, number, device, on });
 }
 
 /// What is held on a pad right now, by SDL name, or null when it does not

@@ -5,10 +5,10 @@
 
 use crate::core::button_symbols;
 use crate::core::game_buttons::{
-    choices, inputs, pick, stick_symbol_name, symbol_name, with, Action, Actions, AllKept, ButtonPictures, Kept, Moved, Picked,
+    choices, inputs, pick, put_back, stick_symbol_name, symbol_name, with, Action, Actions, AllKept, ButtonPictures, Kept, Moved, Picked,
 };
 use crate::core::keys;
-use crate::core::pad_layout::{Pad, Player};
+use crate::core::pad_layout::{self, Pad, Player};
 use crate::core::settings::Settings;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -180,7 +180,14 @@ fn pictures(wanted: bool, has_controller: bool, next: ButtonPictures) -> Picture
 pub struct GameButtons {
     /// The player shown, from 1.
     player: usize,
+    /// The numbers of everyone who would play now.
+    players: Vec<usize>,
+    /// The controller these buttons are for.
     pad: Pad,
+    /// One of each kind there is to look at, `pad` among them.
+    devices: Vec<Pad>,
+    /// The controller this player would start with.
+    plays_with: Pad,
     /// The kind of controller the signs are drawn as.
     shown_as: String,
     actions: Vec<ActionView>,
@@ -215,21 +222,62 @@ pub struct Changed {
 struct Found {
     actions: &'static Actions,
     next: ButtonPictures,
-    /// The player on their layout alone.
+    /// The numbers of everyone who would play now.
+    players: Vec<usize>,
+    /// Whether player 1, whose buttons the game shows, has a controller.
+    first: bool,
+    devices: Vec<Pad>,
+    plays_with: Pad,
+    /// The player on their layout alone, on the controller asked for.
     layout: Player,
     kept: Kept,
 }
 
+/// One of each kind of controller, since what is picked is kept by kind: the
+/// keyboard, the player's own, and what else is plugged in.
+fn kinds(own: &Pad, plugged_in: Vec<Pad>) -> Vec<Pad> {
+    let mut kinds = vec![Pad::keyboard()];
+    for pad in [own.clone()].into_iter().filter(|pad| !pad.is_none()).chain(plugged_in) {
+        if !kinds.iter().any(|known| known.family == pad.family) {
+            kinds.push(pad);
+        }
+    }
+    kinds
+}
+
+/// Player `at` as they would be if they were given `pad` on the Controllers
+/// page, where another player's buttons can come with it.
+fn given(mut players: Vec<Player>, at: usize, pad: Pad) -> Player {
+    let buttons = players[at].all_buttons();
+    pad_layout::give(&mut players, at, Player::with_buttons(pad, buttons));
+    players.swap_remove(at)
+}
+
 impl Found {
-    fn of(app: &AppHandle, title_id: &str, number: usize) -> Result<Option<Found>, String> {
+    /// `device` is which of the player's controllers to look at, or none for
+    /// the one they would start with.
+    fn of(app: &AppHandle, title_id: &str, number: usize, device: Option<&str>) -> Result<Option<Found>, String> {
         let (backend, game) = crate::commands::game_and_emulator(app, title_id)?;
         let Some(actions) = backend.game_actions(app, &game) else {
             return Ok(None);
         };
         let players = crate::controllers::without_picked(app, title_id);
-        let layout = number.checked_sub(1).and_then(|at| players.into_iter().nth(at)).ok_or(NO_CONTROLLER)?;
+        let at = number.checked_sub(1).filter(|at| *at < players.len()).ok_or(NO_CONTROLLER)?;
         let next = backend.button_pictures(app, &game).unwrap_or(ButtonPictures::OtherEmulator);
-        Ok(Some(Found { actions, next, layout, kept: load(app)?.of(title_id) }))
+        let connected = crate::pads::connected();
+        let is_in = |pad: &Pad| pad.is_keyboard() || connected.iter().any(|each| each.device == pad.device);
+        let playing = |(at, player): (usize, &Player)| (at == 0 || is_in(&player.pad)).then_some(at + 1);
+        let numbers = players.iter().enumerate().take(actions.players).filter_map(playing).collect();
+        let first = players.first().is_some_and(|first| !first.pad.is_none());
+        let plays_with = players[at].pad.clone();
+        let devices = kinds(&plays_with, crate::pads::seatable(&crate::pads::awake(&connected)));
+        let asked = devices.iter().find(|pad| Some(pad.device.as_str()) == device).or(devices.first().filter(|_| plays_with.is_none()));
+        let layout = match asked.filter(|pad| pad.device != plays_with.device) {
+            Some(pad) => given(players, at, pad.clone()),
+            None => players[at].clone(),
+        };
+        let kept = load(app)?.of(title_id);
+        Ok(Some(Found { actions, next, players: numbers, first, devices, plays_with, layout, kept }))
     }
 
     fn picked(&self, number: usize) -> Picked {
@@ -261,81 +309,99 @@ fn action_view(action: &'static Action, now: &Player, picked: &Picked, family: &
     ActionView { action, sign: sign.map(Sign::of), fixed: choices(&now.pad, action.places[0]).is_empty(), at }
 }
 
-fn view(app: &AppHandle, title_id: &str, number: usize, found: &Found) -> GameButtons {
+fn view(app: &AppHandle, title_id: &str, number: usize, found: Found) -> GameButtons {
     let picked = found.picked(number);
     let now = with(&found.layout, &picked);
     let family = shown_as(app, &now.pad);
-    let first = match number {
-        1 => Some(now.pad.clone()),
-        _ => crate::controllers::without_picked(app, title_id).into_iter().next().map(|first| first.pad),
-    };
-    let none = now.pad.is_none();
     GameButtons {
         player: number,
+        players: found.players,
         actions: found.actions.list.iter().map(|action| action_view(action, &now, &picked, &family)).collect(),
         changed: !picked.is_empty(),
-        choices: if none { Vec::new() } else { choices(&now.pad, "South") }
+        choices: choices(&now.pad, "South")
             .into_iter()
             .map(|input| Choice { input, sign: Sign::of(symbol_name(&family, input, &prints)) })
             .collect(),
         refused: if now.pad.is_keyboard() { keys::REFUSED.to_vec() } else { Vec::new() },
-        pictures: pictures(!found.kept.own_pictures, first.is_some_and(|pad| !pad.is_none()), found.next),
+        pictures: pictures(!found.kept.own_pictures, found.first, found.next),
         running: crate::commands::playing_game(app.clone()).is_some_and(|playing| playing.title_id == title_id),
         pad: now.pad,
+        devices: found.devices,
+        plays_with: found.plays_with,
         shown_as: family,
     }
 }
 
-fn viewed(app: &AppHandle, title_id: &str, number: usize) -> Result<GameButtons, String> {
-    let found = Found::of(app, title_id, number)?.ok_or(NO_ACTIONS)?;
-    Ok(view(app, title_id, number, &found))
+fn viewed(app: &AppHandle, title_id: &str, number: usize, device: Option<&str>) -> Result<GameButtons, String> {
+    let found = Found::of(app, title_id, number, device)?.ok_or(NO_ACTIONS)?;
+    Ok(view(app, title_id, number, found))
+}
+
+/// Keeps what `make` makes of what this player has picked.
+fn repick(
+    app: &AppHandle,
+    title_id: &str,
+    number: usize,
+    device: Option<&str>,
+    make: impl FnOnce(&Found, &Picked) -> Result<(Picked, Vec<Moved>), String>,
+) -> Result<Changed, String> {
+    let found = Found::of(app, title_id, number, device)?.ok_or(NO_ACTIONS)?;
+    let undo = found.undo(number);
+    let (picked, moved) = make(&found, &undo.picked)?;
+    change(app, title_id, |kept| kept.pick(number, &undo.family, picked))?;
+    Ok(Changed { buttons: viewed(app, title_id, number, device)?, moved, undo })
 }
 
 /// A game's actions with the buttons player `number`, from 1, has for them,
-/// or nothing for a game whose actions Omoio doesn't know.
+/// or nothing for a game whose actions Omoio doesn't know. `device` is which
+/// of their controllers, or none for the one they would start with.
 #[tauri::command(async)]
-pub fn game_buttons(app: AppHandle, title_id: String, number: usize) -> Result<Option<GameButtons>, String> {
-    Ok(Found::of(&app, &title_id, number)?.map(|found| view(&app, &title_id, number, &found)))
+pub fn game_buttons(app: AppHandle, title_id: String, number: usize, device: Option<String>) -> Result<Option<GameButtons>, String> {
+    Ok(Found::of(&app, &title_id, number, device.as_deref())?.map(|found| view(&app, &title_id, number, found)))
 }
 
 /// Gives the action at `place` the button `input`. One already in use swaps.
 #[tauri::command(async)]
-pub fn set_game_button(app: AppHandle, title_id: String, number: usize, place: String, input: String) -> Result<Changed, String> {
-    let found = Found::of(&app, &title_id, number)?.ok_or(NO_ACTIONS)?;
-    if found.layout.pad.is_none() {
-        return Err(NO_CONTROLLER.to_string());
-    }
-    let undo = found.undo(number);
-    let (picked, moved) = pick(found.actions, &found.layout, &undo.picked, &place, &input)?;
-    change(&app, &title_id, |kept| kept.pick(number, &undo.family, picked))?;
-    Ok(Changed { buttons: viewed(&app, &title_id, number)?, moved, undo })
+pub fn set_game_button(
+    app: AppHandle,
+    title_id: String,
+    number: usize,
+    device: Option<String>,
+    place: String,
+    input: String,
+) -> Result<Changed, String> {
+    repick(&app, &title_id, number, device.as_deref(), |found, picked| pick(found.actions, &found.layout, picked, &place, &input))
 }
 
-/// Takes away everything this player picked for this game on the controller
-/// they have now, so they are back on their own layout.
+/// Puts the action at `place` back on the player's own layout.
 #[tauri::command(async)]
-pub fn reset_game_buttons(app: AppHandle, title_id: String, number: usize) -> Result<Changed, String> {
-    let undo = Found::of(&app, &title_id, number)?.ok_or(NO_ACTIONS)?.undo(number);
-    change(&app, &title_id, |kept| kept.pick(number, &undo.family, Picked::new()))?;
-    Ok(Changed { buttons: viewed(&app, &title_id, number)?, moved: Vec::new(), undo })
+pub fn reset_game_button(app: AppHandle, title_id: String, number: usize, device: Option<String>, place: String) -> Result<Changed, String> {
+    repick(&app, &title_id, number, device.as_deref(), |found, picked| put_back(found.actions, &found.layout, picked, &place))
+}
+
+/// Takes away everything this player picked for this game on that controller,
+/// so they are back on their own layout.
+#[tauri::command(async)]
+pub fn reset_game_buttons(app: AppHandle, title_id: String, number: usize, device: Option<String>) -> Result<Changed, String> {
+    repick(&app, &title_id, number, device.as_deref(), |_, _| Ok((Picked::new(), Vec::new())))
 }
 
 /// Puts back what a change gave as its `undo`.
 #[tauri::command(async)]
-pub fn undo_game_buttons(app: AppHandle, title_id: String, undo: Undo) -> Result<GameButtons, String> {
-    if !(1..=crate::core::pad_layout::PLAYERS).contains(&undo.player) {
+pub fn undo_game_buttons(app: AppHandle, title_id: String, device: Option<String>, undo: Undo) -> Result<GameButtons, String> {
+    if !(1..=pad_layout::PLAYERS).contains(&undo.player) {
         return Err(NO_CONTROLLER.to_string());
     }
     let number = undo.player;
     change(&app, &title_id, |kept| kept.pick(number, &undo.family, undo.picked))?;
-    viewed(&app, &title_id, number)
+    viewed(&app, &title_id, number, device.as_deref())
 }
 
 /// "Show my buttons in the game", for this game.
 #[tauri::command(async)]
-pub fn show_game_buttons(app: AppHandle, title_id: String, number: usize, on: bool) -> Result<GameButtons, String> {
+pub fn show_game_buttons(app: AppHandle, title_id: String, number: usize, device: Option<String>, on: bool) -> Result<GameButtons, String> {
     change(&app, &title_id, |kept| kept.own_pictures = !on)?;
-    viewed(&app, &title_id, number)
+    viewed(&app, &title_id, number, device.as_deref())
 }
 
 #[cfg(test)]
@@ -355,6 +421,24 @@ mod tests {
         assert_eq!(says(true, true, ButtonPictures::OtherEdition), (false, Some(Why::Edition)));
         assert_eq!(says(false, true, ButtonPictures::Yours), (false, Some(Why::Off)));
         assert_eq!(says(true, false, ButtonPictures::Yours), (false, Some(Why::NoController)));
+    }
+
+    #[test]
+    fn a_controller_looked_at_has_the_buttons_it_would_be_given_with() {
+        let xbox = crate::pads::xinput_slot(0);
+        let keys = Player::with_buttons(Pad::keyboard(), BTreeMap::from([("RT".to_string(), "KeyT".to_string())]));
+        let swapped = Player::with_buttons(xbox.clone(), BTreeMap::from([("South".to_string(), "East".to_string())]));
+        // Player 2's pad comes with player 2's buttons, and a pad nobody has
+        // comes as it is.
+        assert_eq!(given(vec![keys.clone(), swapped.clone()], 0, xbox.clone()).input("South"), "East");
+        assert_eq!(given(vec![keys.clone()], 0, xbox.clone()), Player::on(xbox.clone()));
+        assert_eq!(given(vec![swapped, keys], 0, Pad::keyboard()).input("RT"), "KeyT");
+
+        let other = crate::pads::xinput_slot(1);
+        let listed = kinds(&Pad::keyboard(), vec![xbox.clone(), other.clone()]);
+        assert_eq!(listed, [Pad::keyboard(), xbox.clone()], "two of a kind are one");
+        assert_eq!(kinds(&other, vec![xbox]), [Pad::keyboard(), other], "the player's own before another of its kind");
+        assert_eq!(kinds(&Pad::none(), Vec::new()), [Pad::keyboard()]);
     }
 
     #[test]

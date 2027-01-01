@@ -983,6 +983,7 @@ fn entry_with(app: &AppHandle, settings: &Settings, game: Game, played: crate::c
     let backend = crate::backends::for_console(game.console);
     let mut features = backend.map(|backend| backend.features()).unwrap_or_default();
     features.saves &= backend.is_some_and(|backend| backend.knows_saves_of(&game));
+    features.actions = game.is_set_up() && backend.is_some_and(|backend| backend.game_actions(app, &game).is_some());
     // Read now, each time the list is asked for, so the page follows an
     // update put in through the emulator's own window too.
     let running_version = match backend {

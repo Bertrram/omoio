@@ -1232,6 +1232,23 @@ body.bp-on .bp {
   align-items: center;
   gap: 0.4em;
 }
+/* A game's action, with what takes its change back to the right of it. */
+.bp-act {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5em;
+}
+.bp-act .bp-row {
+  flex: 1;
+  min-width: 0;
+  padding-block: 0.4em;
+}
+.bp-act .bp-btn {
+  height: auto;
+}
+.bp-acts .act-sign {
+  height: 2.3em;
+}
 /* A row that does something turns light; one that only tells lifts a
    little, so the highlight is always visible but never promises a press. */
 .bp-row.focused {

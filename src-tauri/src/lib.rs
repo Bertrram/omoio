@@ -515,6 +515,7 @@ pub fn run() {
             game_buttons::game_buttons,
             game_buttons::set_game_button,
             game_buttons::reset_game_buttons,
+            game_buttons::reset_game_button,
             game_buttons::undo_game_buttons,
             game_buttons::show_game_buttons,
             commands::set_show_skylanders,

@@ -181,6 +181,7 @@ commands.allow = [
     "game_buttons",
     "set_game_button",
     "reset_game_buttons",
+    "reset_game_button",
     "undo_game_buttons",
     "show_game_buttons",
     "pads_connected",

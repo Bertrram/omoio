@@ -68,6 +68,10 @@ pub struct Features {
     /// keyboard and mouse, so the cursor is kept inside the game while it is
     /// in front (cursor.rs).
     pub mouse_aims: bool,
+    /// What the player does in this game is known, so they can pick a button
+    /// for each (core/game_buttons.rs). Asked for each game, never of an
+    /// emulator as a whole.
+    pub actions: bool,
 }
 
 #[cfg(test)]
