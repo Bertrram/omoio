@@ -415,7 +415,8 @@ struct Seen {
     /// The Cemu that last answered whether it can show other pictures, and
     /// what it said.
     cemu: Option<(String, bool)>,
-    /// The games that ran without any of the pictures looked for.
+    /// The games that ran without any of the pictures looked for, by their
+    /// ids in the library: Cemu's id for a disc image isn't known at first.
     unknown: BTreeSet<String>,
 }
 
@@ -436,37 +437,32 @@ fn note(home: &Path, change: impl FnOnce(&mut Seen)) {
     }
 }
 
-/// The folder a game's pictures are in: the title id, or while that isn't
-/// known the library's own.
-fn folder_name<'a>(library_id: &'a str, title_id: Option<&'a str>) -> &'a str {
-    title_id.unwrap_or(library_id)
-}
-
 /// What the game's pictures of its buttons will show the next time it starts,
-/// or `None` for one Omoio knows no buttons of.
+/// or `None` for one Omoio knows no buttons of. They are kept by the library's
+/// id, the only one that is the same from the first start on.
 pub fn next_time(app: &AppHandle, title: &str, library_id: &str, title_id: Option<&str>) -> Option<ButtonPictures> {
     let game = known(title, title_id)?;
     let home = home(app).ok()?;
     let seen: Seen = files::read_list(&seen_file(&home)).unwrap_or_default();
     let installed = super::detect_version(app);
     let mut have = BTreeMap::new();
-    saved(game, &home.join(folder_name(library_id, title_id)), &mut have);
+    saved(game, &home.join(library_id), &mut have);
     // The letters are in every menu and hint. The rest, such as a sign over a
     // person the player hasn't met, may come much later.
     let letters = game.drawn.iter().any(
         |drawn| matches!(drawn, Drawn::Letters { shapes, colours, .. } if have.contains_key(shapes) && have.contains_key(colours)),
     );
-    Some(foreseen(&seen, installed.as_deref(), letters, title_id))
+    Some(foreseen(&seen, installed.as_deref(), letters, library_id))
 }
 
-fn foreseen(seen: &Seen, installed: Option<&str>, letters: bool, title_id: Option<&str>) -> ButtonPictures {
+fn foreseen(seen: &Seen, installed: Option<&str>, letters: bool, library_id: &str) -> ButtonPictures {
     let can = match &seen.cemu {
         Some((cemu, can)) if Some(cemu.as_str()) == installed => *can,
         _ => super::release::shows_buttons(installed),
     };
     if !can {
         ButtonPictures::OtherEmulator
-    } else if title_id.is_some_and(|id| seen.unknown.contains(id)) {
+    } else if seen.unknown.contains(library_id) {
         ButtonPictures::OtherEdition
     } else if !letters {
         ButtonPictures::FirstStart
@@ -529,10 +525,10 @@ fn to_show(app: &AppHandle, started: Started) -> Result<Option<Showing>, String>
 impl Showing {
     fn run(self) -> Result<(), String> {
         let Showing { game, started, plan, home, version } = self;
-        let folder = home.join(folder_name(&started.library_id, started.title_id.as_deref()));
+        let folder = home.join(&started.library_id);
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let server = answering(&started.process)?;
-        let can = can_show(&server)?;
+        let can = can_show(&server, &|| started.process.running())?;
         if let Some(version) = version {
             note(&home, |seen| seen.cemu = Some((version, can)));
         }
@@ -540,7 +536,7 @@ impl Showing {
             return Err("this Cemu can't show others".to_string());
         }
         serve(game, &plan, &folder, &server, &started.title, &|| started.process.running(), &|known| {
-            let Some(id) = &started.title_id else { return };
+            let id = &started.library_id;
             note(&home, |seen| {
                 if known {
                     seen.unknown.remove(id);
@@ -567,13 +563,29 @@ fn answering(process: &Watched) -> Result<Server, String> {
     Err("the game ended first".to_string())
 }
 
-/// Whether this Cemu can show other pictures.
-fn can_show(server: &Server) -> Result<bool, String> {
-    match server.ask("icons") {
-        Ok(_) => Ok(true),
-        Err(Failed::Refused(_)) => Ok(false),
-        Err(why) => Err(format!("{why:?}")),
+/// The longest to wait before asking again.
+const ASK_AGAIN: Duration = Duration::from_secs(10);
+
+/// Asks until there is an answer or the game ends, and gives back why when
+/// Cemu turns it down. Its server takes one connection at a time, so one
+/// asked while another has it may hear nothing. Each of these commands can be
+/// done twice without harm, as when only the answer was lost.
+fn ask(server: &Server, command: &str, running: &dyn Fn() -> bool) -> Result<Result<(), String>, String> {
+    let mut wait = LOOK_AGAIN;
+    loop {
+        match server.ask(command) {
+            Ok(_) => return Ok(Ok(())),
+            Err(Failed::Refused(why)) => return Ok(Err(why)),
+            Err(why) if !running() => return Err(format!("the game ended first ({why:?})")),
+            Err(_) => std::thread::sleep(wait),
+        }
+        wait = (wait * 2).min(ASK_AGAIN);
     }
+}
+
+/// Whether this Cemu can show other pictures.
+fn can_show(server: &Server, running: &dyn Fn() -> bool) -> Result<bool, String> {
+    Ok(ask(server, "icons", running)?.is_ok())
 }
 
 /// Has the server show what there are pictures for, and save the rest, shown
@@ -597,18 +609,18 @@ fn serve(
             let _ = std::fs::remove_file(file_of(folder, *picture));
         }
         let list: Vec<String> = missing.iter().map(|picture| format!("{picture:016x}")).collect();
-        let asked = server.ask(&format!("icons save {} {}", folder.display(), list.join(",")));
-        asked.map_err(|why| format!("Cemu couldn't save the game's pictures: {why:?}"))?;
+        ask(server, &format!("icons save {} {}", folder.display(), list.join(",")), running)?
+            .map_err(|why| format!("Cemu couldn't save the game's pictures: {why}"))?;
     }
     if !have.is_empty() {
-        send(plan, &have, folder, server, title)?;
+        send(plan, &have, folder, server, title, running)?;
     }
     let since = Instant::now();
     let mut told = false;
     while have.len() < game.pictures.len() && running() {
         std::thread::sleep(LOOK_AGAIN);
         if saved(game, folder, &mut have) {
-            send(plan, &have, folder, server, title)?;
+            send(plan, &have, folder, server, title, running)?;
         }
         if have.is_empty() && !told && since.elapsed() >= SHOULD_BE_THERE {
             told = true;
@@ -622,11 +634,18 @@ fn serve(
     Ok(())
 }
 
-fn send(plan: &Plan, have: &BTreeMap<u64, Texture>, folder: &Path, server: &Server, title: &str) -> Result<(), String> {
+fn send(
+    plan: &Plan,
+    have: &BTreeMap<u64, Texture>,
+    folder: &Path,
+    server: &Server,
+    title: &str,
+    running: &dyn Fn() -> bool,
+) -> Result<(), String> {
     let began = Instant::now();
     let set = ready(plan, have, folder).map_err(|why| format!("the pictures couldn't be written: {why}"))?;
     let made = began.elapsed();
-    server.ask(&format!("icons {}", set.display())).map_err(|why| format!("Cemu turned the pictures down: {why:?}"))?;
+    ask(server, &format!("icons {}", set.display()), running)?.map_err(|why| format!("Cemu turned the pictures down: {why}"))?;
     crate::omoio_log::line(&format!("{title} shows the player's buttons in {} of its pictures, ready in {} ms", have.len(), made.as_millis()));
     Ok(())
 }
@@ -850,12 +869,18 @@ mod tests {
         let server = Server::new(listener.local_addr().unwrap().port(), 16);
         let heard = Arc::new(Mutex::new(Vec::<String>::new()));
         let (hears, into) = (heard.clone(), dir.clone());
+        let mut missed = BTreeSet::new();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
                 let mut line = String::new();
                 std::io::BufReader::new(&stream).read_line(&mut line).unwrap();
                 let line = line.trim_end().to_string();
+                // Closed without an answer the first time each is asked, as
+                // when something else has the server.
+                if missed.insert(line.clone()) {
+                    continue;
+                }
                 if line.starts_with("icons save ") {
                     std::fs::write(into.join(format!("{of_title:016x}.tex")), &title).unwrap();
                     // Half of it first, as if it were still being written.
@@ -901,16 +926,16 @@ mod tests {
             });
             server
         };
-        assert_eq!(can_show(&answers(b"error unknown command\n")), Ok(false));
-        assert_eq!(can_show(&answers(b"ok own textures 0 meshes 0\n")), Ok(true));
+        assert_eq!(can_show(&answers(b"error unknown command\n"), &|| true), Ok(false));
+        assert_eq!(can_show(&answers(b"ok own textures 0 meshes 0\n"), &|| true), Ok(true));
         let gone = Server::new(1, 16);
-        assert!(can_show(&gone).is_err());
+        assert!(can_show(&gone, &|| false).is_err());
     }
 
     #[test]
     fn what_the_next_start_shows_goes_by_the_cemu_installed_and_what_was_seen() {
         let seen = Seen::default();
-        let says = |seen: &Seen, installed, letters| foreseen(seen, installed, letters, Some("0005000010181f00"));
+        let says = |seen: &Seen, installed, letters| foreseen(seen, installed, letters, "0005000010181f00");
         assert_eq!(says(&seen, Some("2.6-8"), true), ButtonPictures::Yours);
         assert_eq!(says(&seen, Some("2.6-8"), false), ButtonPictures::FirstStart);
         assert_eq!(says(&seen, Some("2.6-7"), true), ButtonPictures::OtherEmulator);
