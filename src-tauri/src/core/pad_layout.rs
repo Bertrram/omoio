@@ -568,6 +568,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_lone_xbox_pad_and_two_pads_are_left_as_they_are() {
         let mut players = default_players(&[], &slots());
         assert!(!give_lone_pad(&mut players, &[pad("XInput Pad #2")]));

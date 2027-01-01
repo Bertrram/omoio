@@ -1108,6 +1108,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn an_xbox_or_sony_pad_switched_on_during_a_game_plays() {
         let sdl = |device: &str| Pad { device: device.to_string(), handler: "SDL".to_string(), ..Pad::none() };
         let (xbox, sony) = (crate::pads::xinput_slot(1), sdl("PS5 Controller 0"));
@@ -1126,6 +1127,7 @@ mod tests {
     /// The players one start is given with a friend on the XInput slot
     /// Windows gave their pad (controllers.rs, `for_this_start`).
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_friend_on_a_plugged_in_pad_is_a_player_like_any_other() {
         use crate::core::coop::turns::Way;
         let friends = crate::pads::xinput_slot(2);
@@ -1335,6 +1337,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn xinput_profiles_use_its_names_for_the_face_buttons() {
         let text = profile_text(&[Player::on(pad("XInput", "XInput Pad #1"))], &[], &us);
         assert!(text.starts_with("Player 1 Input:\n"));
@@ -1350,6 +1353,7 @@ mod tests {
     /// An Xbox pad's profile, whole, as Omoio wrote it before Sony pads got
     /// RPCS3's own handlers. Nothing about it may change.
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn an_xinput_player_is_written_exactly_as_before() {
         let text = profile_text(&[Player::on(pad("XInput", "XInput Pad #1"))], &[], &us);
         assert_eq!(
@@ -1376,6 +1380,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_changed_button_lands_on_the_ps3_input_in_that_place() {
         let buttons = BTreeMap::from([("South".to_string(), "East".to_string())]);
         let text = profile_text(&[Player::with_buttons(pad("XInput", "XInput Pad #1"), buttons)], &[], &us);
@@ -1384,6 +1389,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn four_players_written_read_back_the_same() {
         let buttons = BTreeMap::from([("North".to_string(), "West".to_string())]);
         let mut players = pad_layout::default_players(
@@ -1441,6 +1447,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_dualsense_goes_through_rpcs3s_own_handler_by_slot() {
         let buttons = BTreeMap::from([("South".to_string(), "East".to_string())]);
         let player = Player::with_buttons(dualsense().pad, buttons);
@@ -1480,6 +1487,7 @@ mod tests {
     /// Unplugged, the player waits on the slot RPCS3 knows, as one on an
     /// XInput slot does, and keeps their buttons.
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_dualsense_player_waits_on_its_slot_while_unplugged() {
         let buttons = BTreeMap::from([("South".to_string(), "East".to_string())]);
         let text = profile_text(&[Player::with_buttons(dualsense().pad, buttons)], &[dualsense()], &us);
@@ -1493,6 +1501,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn sony_pads_are_numbered_by_handler() {
         let plugged = [
             dualsense(),
@@ -1514,6 +1523,7 @@ mod tests {
     /// RPCS3 counts SDL pads of one name from 1, and a pad SDL's own drivers
     /// read goes by the driver's name whatever gilrs calls it.
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn sdl_pads_are_named_as_sdl_names_them_and_counted_from_one() {
         let plugged = [
             on_usb("Pro Controller 0", Some((0x057E, 0x2009))),
@@ -1541,6 +1551,7 @@ mod tests {
     /// Switched on after Play, a Sony pad still lands in the slot waiting for
     /// it. Any other pad keeps the name it has.
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_sony_pad_not_plugged_in_is_named_where_rpcs3_will_find_it() {
         let away = on_usb("PS5 Controller 1", Some((SONY, 0x0CE6))).pad;
         let text = profile_text(&[Player::on(away)], &[dualsense()], &us);
@@ -1694,6 +1705,7 @@ mod tests {
     /// A pad player's part of the file is the same with a keyboard player
     /// beside them, and RPCS3's file read back finds the keyboard player.
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_pad_player_beside_a_keyboard_player_is_written_as_before() {
         let xbox = Player::on(pad("XInput", "XInput Pad #1"));
         let alone = profile_text(&[xbox.clone()], &[], &us);

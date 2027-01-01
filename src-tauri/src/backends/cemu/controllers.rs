@@ -1377,6 +1377,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_ps5_pad_through_ds4windows_plays_player_one_as_its_xinput_twin() {
         // Set up while DS4Windows was off, then played with it on: the PS5
         // pad is player 1 and the XInput pad DS4Windows makes of it player 2.
@@ -1434,6 +1435,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn player_one_on_xinput_is_left_alone() {
         let players = vec![Player::on(xinput(2)), Player::on(dualsense())];
         let cemu = stand_in(&players, &[xinput(1), dualsense()], &usable_with(&[]));
@@ -1452,6 +1454,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn player_one_on_xinput_is_never_warned_about() {
         // An XInput slot is named in Cemu's file even with nothing in it, so
         // a pad switched on late still plays.
@@ -1582,6 +1585,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn an_xinput_players_files_are_what_cemu_has_always_been_given() {
         // Every byte, so nothing done for other pads changes an Xbox pad's.
         fn text(kind: &str, controller: u32, entries: &[(u64, u64)]) -> String {
@@ -1905,6 +1909,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn two_who_take_turns_are_player_one_in_every_file_of_theirs() {
         let dir = scratch("turns");
         let served = |pad: &Pad| pad.omoio_slot().map(|slot| (slot, 26762));

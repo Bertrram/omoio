@@ -10,6 +10,7 @@ use crate::core::library::Library;
 use crate::session::Session;
 use crate::{commands, pads, raw_input};
 use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -268,6 +269,21 @@ fn keyboard_and_mouse() -> Result<(), String> {
     if wrong.is_empty() { Ok(()) } else { Err(format!("{wrong:?}")) }
 }
 
+/// What a player brings from Windows, by hand, as docs/linux.md says: a Wii U
+/// save and the figures, with the names they have there.
+fn write_windows_things(app: &AppHandle, cemu: &Path) {
+    let save = cemu.join("portable/mlc01/usr/save/00050000/10ffff01/user/80000001");
+    std::fs::create_dir_all(&save).unwrap();
+    std::fs::write(save.join("Save_Header"), "made on Windows").unwrap();
+    let figures = crate::portal_menu::folder(app).unwrap();
+    std::fs::create_dir_all(figures.join("Backups/Bash.sky")).unwrap();
+    for name in FIGURES {
+        std::fs::write(figures.join(format!("{name}.sky")), [0; 1024]).unwrap();
+    }
+}
+
+const FIGURES: [&str; 3] = ["Bash", "Boom Jet (Bottom)", "Eon's Elite Chop Chop"];
+
 /// A game in the emulator itself hears the pad it is given, and not while a menu
 /// is over it.
 async fn emulators_hear(app: &AppHandle, made_up: &mut MadeUp) -> Result<(), String> {
@@ -285,6 +301,7 @@ async fn emulators_hear(app: &AppHandle, made_up: &mut MadeUp) -> Result<(), Str
             let text = std::fs::read_to_string(&settings).unwrap_or_else(|_| "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n</content>\n".into());
             std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
             std::fs::write(&settings, text.replacen("<content>", "<content>\n    <logflag>131072</logflag>", 1)).unwrap();
+            write_windows_things(app, &own);
             (a_wii_u_game(&games), own.join("portable/log.txt"))
         } else {
             (a_gamecube_game(&games), own.join("User/Logs/dolphin.log"))
@@ -304,6 +321,15 @@ async fn emulators_hear(app: &AppHandle, made_up: &mut MadeUp) -> Result<(), Str
             return Err(format!("{name} didn't start the game:\n{}", text()));
         }
         if wii_u {
+            if !text().contains("TITLE save says made on Windows") {
+                return Err(format!("{name} doesn't find the save"));
+            }
+            let figures: Vec<String> = crate::portal_menu::list(app).into_iter().map(|figure| figure.name).collect();
+            let kept = backend.save_folders(app, game);
+            println!("Omoio's figures: {figures:?}, and the game's save: {:?}", kept.iter().map(|part| &part.saves).collect::<Vec<_>>());
+            if FIGURES.iter().any(|name| !figures.contains(&name.to_string())) || kept.is_empty() {
+                return Err("Omoio doesn't find the figures or the save".to_string());
+            }
             std::thread::sleep(Duration::from_secs(3));
             let pressed = || text().lines().filter(|line| line.contains("TITLE buttons") && !line.ends_with(" 0000")).count();
             let mut press = |place: &str, heard: bool| {

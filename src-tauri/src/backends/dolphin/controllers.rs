@@ -681,8 +681,8 @@ fn device(pad: &Pad, ids: UsbIds) -> Option<String> {
     if cfg!(not(windows)) {
         // SDL has the pad's name from Omoio, and both count those with the same
         // alike (linux/evdev.rs).
-        let number = pad.device.strip_prefix(&pad.name)?.trim();
-        return (pad.handler == "SDL").then(|| format!("SDL/{number}/{}", pad.name));
+        let (name, number) = pad.device.rsplit_once(' ').filter(|_| pad.handler == "SDL")?;
+        return Some(format!("SDL/{number}/{name}"));
     }
     if let Some(slot) = xinput_slot(pad) {
         return Some(format!("XInput/{slot}/Gamepad"));
@@ -1466,6 +1466,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn an_xbox_pad_on_the_wii_is_a_remote_with_a_nunchuk() {
         let player = Player::on(crate::pads::xinput_slot(0));
         let devices = [device(&player.pad, &no_ids)];
@@ -1509,6 +1510,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn an_xbox_pad_on_the_gamecube_follows_dolphins_own_gamepad_profile() {
         let player = Player::on(crate::pads::xinput_slot(1));
         let devices = [device(&player.pad, &no_ids)];
@@ -1546,6 +1548,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_real_remote_and_the_balance_board_are_left_as_the_user_set_them() {
         let before = "[Wiimote1]\r\nSource = 1\r\nDevice = Keyboard\r\n\
                       [Wiimote2]\r\nSource = 2\r\nButtons/A = `Click 0`\r\n\
@@ -1581,6 +1584,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_games_own_layout_fills_the_file_for_every_game_when_there_is_none() {
         let (players, devices) = on_a_dualsense();
         assert!(!has_sections(""), "before Dolphin first started");
@@ -1592,6 +1596,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn dolphins_own_keyboard_layout_gives_way_and_the_balance_board_stays() {
         // As Dolphin saves the file on its first start, with the keyboard
         // and mouse for player 1 (`MainWindow::InitControllers`).
@@ -1671,6 +1676,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn every_key_a_player_can_be_given_has_a_name_in_dolphin() {
         for (key, scan) in crate::core::keys::KEYS {
             assert!(key_name(scan).is_some(), "{key}");
@@ -1701,6 +1707,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn the_keyboard_on_the_wii_is_a_remote_with_a_nunchuk_and_the_mouse_points() {
         let player = Player::on(Pad::keyboard());
         let devices = [device(&player.pad, &no_ids)];
@@ -1744,6 +1751,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn the_mouse_turns_the_gamecube_c_stick_at_the_players_speed() {
         let player = Player::on(Pad::keyboard());
         let lines = lines(Console::GameCube, &player, Some(KEYBOARD_MOUSE), true, Remote::Nunchuk);
@@ -1764,6 +1772,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_keyboard_players_own_inputs_are_followed() {
         let buttons = BTreeMap::from([
             ("South".to_string(), "Space MouseForward".to_string()),
@@ -1778,6 +1787,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_pad_player_next_to_a_keyboard_player_is_written_as_before() {
         let pad_alone = vec![Player::on(crate::pads::xinput_slot(0))];
         let alone_devices: Vec<Option<String>> = pad_alone.iter().map(|p| device(&p.pad, &no_ids)).collect();
@@ -1808,6 +1818,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn playstation_and_switch_pads_are_named_as_sdl_names_them() {
         let ids = |device: &str| match device {
             "PS5 Controller 0" => Some((0x054C, 0x0CE6, 0)),
@@ -1983,6 +1994,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn a_friend_holds_the_remote_as_the_host_has_it_for_the_game() {
         for remote in [Remote::NunchukShake, Remote::Alone, Remote::Sideways] {
             let text = beside_a_friend(Console::Wii, "", remote);

@@ -1611,6 +1611,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "what is written on Windows")]
     fn steam_is_known_by_its_own_program() {
         let running = |names: &[&str]| names.iter().map(|name| (1, name.to_string())).collect::<Vec<_>>();
         assert!(has_steam(&running(&["explorer.exe", "Steam.exe"])));
