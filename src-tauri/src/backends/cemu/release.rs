@@ -1,8 +1,6 @@
 //! The Cemu releases Omoio installs: its own build of the newest Cemu it has
-//! been checked against, the official release that build is made from, for
-//! a PC the build crashes on, and a faster build still being tested, for a
-//! player who asks for it. Once `NEXT` is filled in, that one is what everyone
-//! gets, and the one before it is there to go back to (`Builds`).
+//! been checked against (`NEXT`), the one before it (`OMOIO`), to go back to,
+//! and the official release, for a PC Omoio's builds crash on (`Builds`).
 //!
 //! Omoio's Cemu code was read out of Cemu's source at one tag: the folders it
 //! uses, the settings it writes, and above all how its SDL input names a pad
@@ -11,10 +9,10 @@
 //! v2.6 (its `vcpkg.json`), and SDL 3 names a Bluetooth pad differently and
 //! reports a Switch pad's face buttons by place (sdl.rs), so a profile
 //! written for v2.6 would leave such a pad without a player. Omoio updates
-//! Cemu without asking, so it goes no further than this release until the next
-//! one has been read and tried.
+//! Cemu without asking, so it goes no further than `NEXT` until a later one
+//! has been read and tried.
 //!
-//! The release is Cemu v2.6 with some additions (github.com/Bertrram/Cemu,
+//! `OMOIO` is Cemu v2.6 with some additions (github.com/Bertrram/Cemu,
 //! branch omoio-portal-ipc, tag v2.6-4): a server on 127.0.0.1 that puts
 //! figures on the emulated Skylanders portal and takes them off, which the
 //! portal menu uses instead of Cemu's windows (portal.rs; v2.6-1, Bertram,
@@ -29,16 +27,20 @@
 //! does, and packed as Cemu packs a release. An installed v2.6, or an
 //! earlier build of Omoio's, is replaced by it, as by any newer release.
 //!
-//! The faster one (`FASTER`) has the same additions on Cemu's main branch as
-//! of 22 December 2026 (branch omoio-on-upstream, commit 0d97888b), which
-//! draws with less work for the processor. Omoio's builds of that branch start
-//! at `FIRST_FROM_MAIN`, and what else is different in them for Omoio is in
-//! `fit_to_main` (mod.rs) and sdl.rs. Nobody gets it without choosing it, until
-//! `NEXT`, from the same branch, takes the usual one's place. They all unpack over one another and share `portable`, so going from one to
-//! another keeps saves, keys and settings.
+//! `NEXT` has the same additions on Cemu's main branch as of 22 December 2026
+//! (branch omoio-on-upstream, tag v2.6-7, commit e5d63725), which draws with
+//! less work for the processor. Omoio's builds of that branch start at
+//! `FIRST_FROM_MAIN`, and what else is different in them for Omoio is in
+//! `fit_to_main` (mod.rs) and sdl.rs. Players could choose the first of them,
+//! `FASTER` (v2.6-6, commit 0d97888b), from 0.6.0 on. `NEXT` differs from it
+//! in two things: it ends at once after a crash, and it mends a race in the
+//! animation code of a game that closed Skylanders SuperChargers as a level
+//! loaded (rpl_game_faults.cpp). They all unpack over one another and
+//! share `portable`, so going from one to another keeps saves, keys and
+//! settings.
 //!
 //! Each download is a fixed file, so it is checked against the SHA-256 it had
-//! when it was published (25 and 28 December 2026) or, for Cemu's own, when Omoio
+//! when it was built or published or, for Cemu's own, when Omoio
 //! checked it (6 October 2026). GitHub gives no checksum for Cemu's own
 //! Windows build, only for files uploaded later (its `digest` is null, read
 //! 22 December 2026, when the file still had the same SHA-256).
@@ -58,18 +60,17 @@ pub struct Release {
     pub sha256: &'static str,
 }
 
-/// What everyone gets as soon as its `download`, `file` and `sha256` are filled
-/// in, made from Cemu's main branch as `FASTER` is. `OMOIO` is then the
-/// earlier one a player can go back to, and `FASTER` is no longer offered.
-/// Left empty, nothing changes for anyone.
+/// What everyone gets, made from Cemu's main branch as `FASTER` is. `OMOIO` is
+/// the earlier one a player can go back to, and `FASTER` is no longer offered.
+/// With its `download`, `file` and `sha256` empty it is as if it weren't there.
 pub const NEXT: Release = Release {
     tag: "v2.6-7",
-    download: "",
-    file: "",
-    sha256: "",
+    download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-7/cemu-2.6-7-windows-x64.zip",
+    file: "cemu-2.6-7-windows-x64.zip",
+    sha256: "1d1b62aa0776131fef33b7a0111bcee142256e58c9fd4e4f3b64638fed98f4e7",
 };
 
-/// What everyone gets until `NEXT` is out.
+/// What everyone got until `NEXT`.
 pub const OMOIO: Release = Release {
     tag: "v2.6-4",
     download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-4/cemu-2.6-4-windows-x64.zip",
@@ -87,8 +88,8 @@ pub const OFFICIAL: Release = Release {
     sha256: "a6bcc2bc42a362d10213819948f3152fae7d47f70067f25939b51d3ddcfb0896",
 };
 
-/// The faster Cemu, which a player can switch to on the Emulators screen.
-/// Without a `download` and a `sha256` no screen offers it.
+/// The faster Cemu, which a player could switch to on the Emulators screen
+/// before `NEXT`, and may still have.
 pub const FASTER: Release = Release {
     tag: "v2.6-6",
     download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-6/cemu-2.6-6-windows-x64.zip",
@@ -265,10 +266,9 @@ pub fn lacks_toys(installed: Option<&str>) -> bool {
 }
 
 /// The build of Omoio's that Cemu's list of Skylanders figures last changed in
-/// (`s_listSkylanders`, Skylander.cpp, the same 488 lines in v2.6-3 and
-/// v2.6-4). 0d97888b, which `FASTER` is made from, has them too, and `NEXT` is
-/// to be compared before it is filled in. While a game
-/// runs, Cemu takes some five seconds to show that list.
+/// (`s_listSkylanders`, Skylander.cpp, the same 488 lines in v2.6-3, v2.6-4,
+/// v2.6-6 and v2.6-7). While a game runs, Cemu takes some five seconds to show
+/// that list.
 const LISTS_FIGURES: u32 = 3;
 
 pub fn figures_as_of(version: &str) -> String {

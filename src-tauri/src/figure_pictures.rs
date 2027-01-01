@@ -41,8 +41,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
-const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.6.0/omoio-portraits.exe";
-const READER_SHA256: &str = "50bfe6cf33dfafbd9cf2d0a62033628e00398828d1a32903c907629acb1fc5fe";
+const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.7.0/omoio-portraits.exe";
+const READER_SHA256: &str = "3ab44c985efdbde368d8c13cbe23cae7059a391170ad0a9db73f05f5e48c85c4";
 const READER: &str = "omoio-portraits.exe";
 /// Whether the reader at `READER_URL` writes each Skylander's upgrades too
 /// (upgrades.rs) and takes the language for them. v0.5.0 is the first that
@@ -55,7 +55,7 @@ pub const READS_HATS: bool = true;
 /// Whether it writes the trinkets and Legendary Treasures (finds.rs), and
 /// SWAP Force's hats. v0.6.0 does neither. This goes with the address and
 /// fingerprint too.
-pub const READS_FINDS: bool = false;
+pub const READS_FINDS: bool = true;
 
 /// The games, on the consoles whose disc images need a copy, whose pictures
 /// the reader at `READER_URL` knows (its README). A copy of a disc image is
