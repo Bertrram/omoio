@@ -1,0 +1,57 @@
+name: Linux player
+on:
+  push:
+    branches: [070-player]
+permissions: {}
+concurrency:
+  group: linux-player-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  title:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          docker run --rm -v "$PWD/.github/linux-pads/title:/title" devkitpro/devkitppc:latest bash -ec '
+            cd /title
+            /opt/devkitpro/portlibs/wiiu/bin/powerpc-eabi-cmake -B build
+            cmake --build build' | tail -3
+          mkdir made && cp .github/linux-pads/title/build/hears.rpx made/
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: title
+          path: made
+  player:
+    needs: title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        desktop: [openbox, kwin]
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: title
+          path: made
+      - run: gh run download 53210289250 -R ${{ github.repository }} -n omoio-linux -D made
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: bash .github/linux/player/start.sh ${{ matrix.desktop }} made/*.AppImage made/hears.rpx seen
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: player-${{ matrix.desktop }}
+          path: seen
+          retention-days: 14
