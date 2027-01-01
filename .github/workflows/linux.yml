@@ -77,7 +77,23 @@ jobs:
             import -window root made/window.png
             kill -0 $omoio'
           cat ~/.local/share/Omoio/logs/omoio.log
-          grep -q "Omoio's window opened" ~/.local/share/Omoio/logs/omoio.log
+          grep -q "Omoio's library is on the screen" ~/.local/share/Omoio/logs/omoio.log
+      # And on Arch, which CachyOS is made from: a newer graphics driver than
+      # the one it was made beside, and a Wayland desktop.
+      - run: |
+          docker run --rm -v "$PWD/made:/made" archlinux:latest bash -ec '
+            pacman -Syu --noconfirm --needed dbus gtk3 mesa ttf-dejavu weston xorg-xwayland > /dev/null
+            export XDG_RUNTIME_DIR=/tmp/run
+            mkdir -m 700 $XDG_RUNTIME_DIR
+            mkdir -p -m 1777 /tmp/.X11-unix
+            weston --backend=headless --renderer=pixman --xwayland --socket=wayland-9 --width=1400 --height=900 --debug 2> /tmp/weston.log &
+            sleep 5
+            export WAYLAND_DISPLAY=wayland-9 DISPLAY=:0 APPIMAGE_EXTRACT_AND_RUN=1
+            dbus-run-session -- /made/*.AppImage &
+            sleep 40
+            (mkdir /tmp/shot && cd /tmp/shot && weston-screenshooter && mv *.png /made/arch.png) || tail -20 /tmp/weston.log
+            cat ~/.local/share/Omoio/logs/omoio.log
+            grep -q "library is on the screen" ~/.local/share/Omoio/logs/omoio.log'
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
