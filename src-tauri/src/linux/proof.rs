@@ -2,9 +2,8 @@
 //! each is installed, given a game, started, seen and closed as the app does
 //! it. Only on request, as it fetches them (.github/workflows/linux-emulators.yml).
 //!
-//! The games are made up here, apart from the Wii U's: a free one with its source
-//! open (github.com/ulquiorra-dev/Simple_SDL_Snake_WiiU_Port, GPL-3.0), which
-//! the workflow fetches.
+//! The games are made up here, apart from the Wii U's: a free one with its
+//! source open (github.com/vgmoose/wiiu-space, MIT), which the workflow fetches.
 
 use crate::backends::{self, EmulatorBackend};
 use crate::commands::{self, InstallState};
@@ -80,7 +79,7 @@ fn a_gamecube_game(dir: &Path) -> PathBuf {
 fn a_wii_u_game(dir: &Path) -> PathBuf {
     let game = dir.join("wiiu");
     let program = std::fs::read(std::env::var("OMOIO_WIIU_PROGRAM").unwrap()).unwrap();
-    write(game.join("code/snake.rpx"), &program);
+    write(game.join("code/space.rpx"), &program);
     let id = "0005000010FFFF01";
     let app = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<app type=\"complex\" access=\"777\">\n\
@@ -93,13 +92,13 @@ fn a_wii_u_game(dir: &Path) -> PathBuf {
     write(
         game.join("code/cos.xml"),
         b"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<app type=\"complex\" access=\"777\">\n\
-          <argstr type=\"string\" length=\"4096\">snake.rpx</argstr>\n</app>\n",
+          <argstr type=\"string\" length=\"4096\">space.rpx</argstr>\n</app>\n",
     );
     let meta = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<menu type=\"complex\" access=\"777\">\n\
-         <product_code type=\"string\" length=\"32\">WUP-P-SNAK</product_code>\n<title_id type=\"hexBinary\" length=\"8\">{id}</title_id>\n\
+         <product_code type=\"string\" length=\"32\">WUP-P-SPGM</product_code>\n<title_id type=\"hexBinary\" length=\"8\">{id}</title_id>\n\
          <title_version type=\"hexBinary\" length=\"2\">0000</title_version>\n<region type=\"hexBinary\" length=\"4\">FFFFFFFF</region>\n\
-         <longname_en type=\"string\" length=\"512\">Snake</longname_en>\n<shortname_en type=\"string\" length=\"256\">Snake</shortname_en>\n</menu>\n"
+         <longname_en type=\"string\" length=\"512\">Space Game</longname_en>\n<shortname_en type=\"string\" length=\"256\">Space Game</shortname_en>\n</menu>\n"
     );
     write(game.join("meta/meta.xml"), meta.as_bytes());
     write(game.join("content/readme.txt"), b"made up");

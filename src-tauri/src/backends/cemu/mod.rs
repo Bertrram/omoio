@@ -3149,13 +3149,15 @@ Deluxe");
     fn a_skylanders_game_gets_what_it_got_before_and_the_other_toys_left_out() {
         let dir = scratch("skylanders-before");
         let text = tuned(&dir, CEMU_SETTINGS, SKYLANDERS);
+        let sound = if cfg!(windows) { "0" } else { CUBEB };
+        let before = SKYLANDERS_BEFORE.replace("<api>0</api>", &format!("<api>{sound}</api>"));
         let others = "<EmulateInfinityBase>false</EmulateInfinityBase>\n\
                       <EmulateDimensionsToypad>false</EmulateDimensionsToypad>\n";
         let with_others = format!("</EmulateSkylanderPortal>{others}");
-        assert_eq!(text, SKYLANDERS_BEFORE.replace("</EmulateSkylanderPortal>", &with_others));
+        assert_eq!(text, before.replace("</EmulateSkylanderPortal>", &with_others));
         // Once Cemu has saved its own, with all three in, nothing changes
         // at all.
-        let saved = SKYLANDERS_BEFORE.replace(
+        let saved = before.replace(
             "<EmulateSkylanderPortal>true</EmulateSkylanderPortal>",
             "<EmulateSkylanderPortal>true</EmulateSkylanderPortal>\
              <EmulateInfinityBase>false</EmulateInfinityBase>\
