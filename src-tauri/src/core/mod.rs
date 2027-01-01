@@ -1,3 +1,4 @@
+pub mod button_symbols;
 pub mod catalogue;
 pub mod community;
 pub mod console;
@@ -15,6 +16,7 @@ pub mod figure_edit;
 pub mod figure_notes;
 pub mod figures;
 pub mod files;
+pub mod game_buttons;
 pub mod game_settings;
 pub mod hat_saves;
 pub mod hats;
