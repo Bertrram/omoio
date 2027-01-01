@@ -2,8 +2,9 @@
 //! each is installed, given a game, started, seen and closed as the app does
 //! it. Only on request, as it fetches them (.github/workflows/linux-emulators.yml).
 //!
-//! The games are made up here, apart from the Wii U's: a free one with its
-//! source open (github.com/vgmoose/wiiu-space, MIT), which the workflow fetches.
+//! The games are made up here, apart from the Wii U's: a free one with its source
+//! open (github.com/ulquiorra-dev/Simple_SDL_Snake_WiiU_Port, GPL-3.0), which
+//! the workflow fetches.
 
 use crate::backends::{self, EmulatorBackend};
 use crate::commands::{self, InstallState};
@@ -77,7 +78,7 @@ fn a_gamecube_game(dir: &Path) -> PathBuf {
 fn a_wii_u_game(dir: &Path) -> PathBuf {
     let game = dir.join("wiiu");
     let program = std::fs::read(std::env::var("OMOIO_WIIU_PROGRAM").unwrap()).unwrap();
-    write(game.join("code/space.rpx"), &program);
+    write(game.join("code/snake.rpx"), &program);
     let id = "0005000010FFFF01";
     let app = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<app type=\"complex\" access=\"777\">\n\
@@ -90,13 +91,13 @@ fn a_wii_u_game(dir: &Path) -> PathBuf {
     write(
         game.join("code/cos.xml"),
         b"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<app type=\"complex\" access=\"777\">\n\
-          <argstr type=\"string\" length=\"4096\">space.rpx</argstr>\n</app>\n",
+          <argstr type=\"string\" length=\"4096\">snake.rpx</argstr>\n</app>\n",
     );
     let meta = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<menu type=\"complex\" access=\"777\">\n\
-         <product_code type=\"string\" length=\"32\">WUP-P-SPGM</product_code>\n<title_id type=\"hexBinary\" length=\"8\">{id}</title_id>\n\
+         <product_code type=\"string\" length=\"32\">WUP-P-SNAK</product_code>\n<title_id type=\"hexBinary\" length=\"8\">{id}</title_id>\n\
          <title_version type=\"hexBinary\" length=\"2\">0000</title_version>\n<region type=\"hexBinary\" length=\"4\">FFFFFFFF</region>\n\
-         <longname_en type=\"string\" length=\"512\">Space Game</longname_en>\n<shortname_en type=\"string\" length=\"256\">Space Game</shortname_en>\n</menu>\n"
+         <longname_en type=\"string\" length=\"512\">Snake</longname_en>\n<shortname_en type=\"string\" length=\"256\">Snake</shortname_en>\n</menu>\n"
     );
     write(game.join("meta/meta.xml"), meta.as_bytes());
     write(game.join("content/readme.txt"), b"made up");
@@ -145,7 +146,9 @@ async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result
     let games = app.path().data_dir().unwrap().join("made-up-games");
     let exe = backend.exe(app)?;
     for time in ["first", "again"] {
-        let version = installed(app, backend).await?;
+        let version = installed(app, backend).await.inspect_err(|_| {
+            println!("{name}, asked its version: {:?}", crate::linux::appimage::command(&exe).arg("--version").output());
+        })?;
         println!("{name}: installed {version} the {time} time");
         if backend.detect_version(app) != Some(version.clone()) || !backend.newest_version(app).await.is_ok_and(|newest| newest == version) {
             return Err(format!("{version} isn't read back, or isn't the newest"));
@@ -200,7 +203,14 @@ async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result
             return Err("the game doesn't fill the screen".to_string());
         }
         let asked = Instant::now();
+        let threads = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(4));
+            crate::linux::runs(pid).then(|| std::process::Command::new("gdb").args(["-p", &pid.to_string(), "-batch", "-ex", "thread apply all bt 12"]).output())
+        });
         commands::stop_game(app.clone()).await;
+        if let Ok(Some(Ok(threads))) = threads.join() {
+            println!("{name}, slow to close: {}", String::from_utf8_lossy(&threads.stdout));
+        }
         let ended = within(Duration::from_secs(20), || !crate::linux::runs(pid) && session.playing().is_none());
         println!("{name}: closed: {ended}, after {:?}", asked.elapsed());
         if !ended {
@@ -210,6 +220,9 @@ async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result
             return Err("it was ended, as it didn't close when asked".to_string());
         }
     }
+    // RPCS3 shows why it didn't start a game in a program of its own, which
+    // stays until the next start.
+    backends::end_left_open(app, backend)?;
     if backends::processes::running(&exe) {
         return Err("a copy is left running".to_string());
     }

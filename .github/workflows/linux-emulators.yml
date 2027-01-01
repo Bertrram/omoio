@@ -34,7 +34,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev libudev-dev \
-            xvfb openbox mesa-vulkan-drivers imagemagick dbus libegl1 libopengl0
+            xvfb openbox mesa-vulkan-drivers imagemagick dbus libegl1 libopengl0 gdb
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: npm ci
       - run: npm run build
@@ -43,18 +43,18 @@ jobs:
           cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format=json-render-diagnostics \
             | jq -r 'select(.executable != null and .target.name == "omoio_lib") | .executable' > test.txt
           mkdir proof && cp "$(cat test.txt)" proof/omoio-tests && ls -la proof
-      # A free game with its source open (MIT), for Cemu.
+      # A free game with its source open (GPL-3.0), for Cemu.
       - run: |
           cd proof
-          curl -fsSL -o game.zip https://github.com/vgmoose/wiiu-space/releases/download/v1.1rpx/Space.Game.SPGM01.zip
-          echo "fc5a19d21732139c565a43a54fb0ab233cdacd4f02fbc8e24a6682f6280d271b  game.zip" | sha256sum -c
-          unzip -p game.zip 'Space Game*/code/space.rpx' > space.rpx
+          curl -fsSL -o game.zip https://github.com/ulquiorra-dev/Simple_SDL_Snake_WiiU_Port/releases/download/v0.1/SimpleSDLSnake.zip
+          echo "65a090007ae67dba1ca599a8163e0fef22fe2f87f26715dd67e1d35032a74bfe  game.zip" | sha256sum -c
+          unzip -p game.zip wiiu/apps/SDLSnake/snake.rpx > snake.rpx
           cat > prove.sh <<'T'
-          export HOME=$1/home OMOIO_WIIU_PROGRAM=$1/space.rpx OMOIO_PICTURES=$1/pictures-$2
+          export HOME=$1/home OMOIO_WIIU_PROGRAM=$1/snake.rpx OMOIO_PICTURES=$1/pictures-$2
           mkdir -p $HOME $OMOIO_PICTURES
           $1/omoio-tests --ignored --exact linux::proof::every_emulator_is_set_up_and_plays --nocapture
           ended=$?
-          echo "::group::What Omoio logged"; cat $HOME/.local/share/Omoio/logs/omoio.log; echo "::endgroup::"
+          echo "::group::What Omoio logged"; cat /tmp/omoio-test-logs/*/omoio.log; echo "::endgroup::"
           echo "::group::What was written at home"; find $HOME -maxdepth 7 -not -path '*/app/*' | head -300; echo "::endgroup::"
           for log in cemu/portable/log.txt dolphin/User/Logs/dolphin.log azahar/user/log/azahar_log.txt rpcs3/RPCS3.log; do
             echo "::group::$log"; head -c 20000 $HOME/.local/share/Omoio/$log; echo "::endgroup::"
@@ -62,21 +62,23 @@ jobs:
           exit $ended
           T
       - run: |
+          sudo sysctl kernel.yama.ptrace_scope=0
           dbus-run-session -- xvfb-run -s "-screen 0 1280x720x24" bash -c '
             openbox & sleep 2
             bash proof/prove.sh "$PWD/proof" ubuntu'
       # The same on Arch, which CachyOS is made from, on a Wayland desktop.
-      - if: always()
+      - if: always() && hashFiles('proof/snake.rpx') != ''
         run: |
           sudo rm -rf proof/home
           docker run --rm -v "$PWD/proof:/proof" archlinux:latest bash -ec '
-            pacman -Syu --noconfirm --needed dbus gtk3 webkit2gtk-4.1 mesa vulkan-swrast ttf-dejavu weston xorg-xwayland imagemagick libglvnd > /dev/null
+            pacman -Syu --noconfirm --needed dbus gtk3 webkit2gtk-4.1 mesa vulkan-swrast ttf-dejavu weston xorg-xwayland imagemagick libglvnd gdb > /dev/null
             export XDG_RUNTIME_DIR=/tmp/run
             mkdir -m 700 $XDG_RUNTIME_DIR
             mkdir -p -m 1777 /tmp/.X11-unix
             weston --backend=headless --renderer=pixman --xwayland --socket=wayland-9 --width=1280 --height=720 --debug 2> /tmp/weston.log &
             sleep 5
             export WAYLAND_DISPLAY=wayland-9 DISPLAY=:0
+            cat /tmp/weston.log | tail -5
             dbus-run-session -- bash /proof/prove.sh /proof arch'
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()

@@ -150,12 +150,19 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
 }
 
 /// Dolphin's own settings for each game, `Sys`, are linked to where they are on
-/// Windows, for Omoio to read.
+/// Windows, for Omoio to read. Its own words are looked for beside its program
+/// and in `/usr`, but lie in neither, and without the ones it is set to it
+/// opens a box about that over the game (`TryInstallTranslator`,
+/// DolphinQt/Translation.cpp, 2612).
 #[cfg(not(windows))]
 fn unpack(file: &Path, dest: &Path) -> Result<(), String> {
     use crate::linux::appimage;
     appimage::unpack("Dolphin", file, dest, PROGRAM)?;
-    appimage::link(dest, "Sys", "usr/share/dolphin-emu/Sys").map_err(|why| not_written("Dolphin", &why))
+    let words = dest.join("app/usr/bin/Languages");
+    appimage::link(dest, "Sys", "usr/share/dolphin-emu/Sys")
+        .and_then(|()| std::fs::create_dir_all(&words))
+        .and_then(|()| std::os::unix::fs::symlink("../../share/locale/en/LC_MESSAGES", words.join("en")))
+        .map_err(|why| not_written("Dolphin", &why))
 }
 
 /// The archive holds one folder, `Dolphin-x64`, around everything. It is
