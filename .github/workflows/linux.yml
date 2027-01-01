@@ -39,3 +39,48 @@ jobs:
       # Without examples/coop_try, which draws and films a window of Windows'.
       - run: cargo test --manifest-path src-tauri/Cargo.toml --lib --bins --no-fail-fast
       - run: cargo build --manifest-path src-tauri/Cargo.toml
+
+  # Omoio as one file to start, made on the oldest Ubuntu with WebKitGTK 4.1:
+  # one made on a newer system doesn't start on an older one.
+  appimage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libudev-dev xdg-utils xvfb imagemagick dbus
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: npm ci
+      - run: npx tauri icon Images/Icon/omoio-icon-1024.png
+      # The tools that make it are AppImages too, and this PC has no FUSE. The
+      # updater's signature is left out, since no key comes here.
+      - run: npx tauri build --bundles appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+      # Opens it on a screen nobody sees, and keeps a picture of that.
+      - run: |
+          mkdir made
+          cp src-tauri/target/release/bundle/appimage/*.AppImage made/
+          dbus-run-session -- xvfb-run -s "-screen 0 1400x900x24" bash -c '
+            APPIMAGE_EXTRACT_AND_RUN=1 made/*.AppImage & omoio=$!
+            sleep 30
+            import -window root made/window.png
+            kill -0 $omoio'
+          cat ~/.local/share/Omoio/logs/omoio.log
+          grep -q "Omoio's window opened" ~/.local/share/Omoio/logs/omoio.log
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: omoio-linux
+          path: made
+          retention-days: 14
