@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Omoio Optimized, coming to Omoio</title>
-  <meta name="description" content="Omoio Optimized is a coming mark for games that run in 4K at 120 frames a second and have been played from start to end without a crash. What a game has to pass, and how you will be able to look up the tests.">
+  <title>Omoio Optimized: your childhood games in 4K at 120</title>
+  <meta name="description" content="Coming to Omoio. To get the mark, a game has to hold 4K at 120 frames a second, start 50 times in a row and be played to the end without a crash. No game has it yet.">
   <link rel="canonical" href="https://omoio.app/optimized">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#fbfcff" media="(prefers-color-scheme: light)">
@@ -13,8 +13,8 @@
   <meta property="og:site_name" content="Omoio">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://omoio.app/optimized">
-  <meta property="og:title" content="Omoio Optimized">
-  <meta property="og:description" content="Omoio Optimized is a coming mark for games that run in 4K at 120 frames a second and have been played from start to end without a crash. What a game has to pass, and how you will be able to look up the tests.">
+  <meta property="og:title" content="Omoio Optimized: your childhood games in 4K at 120">
+  <meta property="og:description" content="Coming to Omoio. To get the mark, a game has to hold 4K at 120 frames a second, start 50 times in a row and be played to the end without a crash. No game has it yet.">
   <meta property="og:image" content="https://omoio.app/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -24,6 +24,7 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/styles.css?v=9">
   <script src="/site.js?v=6" defer></script>
+  <script src="/optimized.js?v=1" defer></script>
 </head>
 <body>
   <header class="top">
@@ -50,128 +51,206 @@
   </header>
 
   <main>
-    <section class="hero">
-      <div class="wrap optimized-hero">
-        <div>
-          <h1>Omoio Optimized <span class="beta">Coming</span></h1>
-          <p class="lede">Over the next year we're going through games one at a time, to make them run better than they did on the console. A game gets this mark when it has passed every test on this page.</p>
-          <p class="note">No game has the mark yet. This is what we're working towards, and what we'll hold each game to.</p>
+    <section class="hero opt-hero" aria-labelledby="opt-title">
+      <div class="wrap">
+        <p class="opt-name"><svg viewBox="0 0 256 256" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M69,40 H54 A22,22 0 0 0 32,62 V194 A22,22 0 0 0 54,216 H69 Z"/><path d="M76.0,58.0 A26.0,26.0 0 0 1 102.0,32.0 L203.0,32.0 A25.0,25.0 0 0 1 228.0,57.0 L228.0,72.0 A10.0,10.0 0 0 1 218.0,82.0 L218.0,82.0 A10.0,10.0 0 0 0 208.0,92.0 L208.0,108.0 A10.0,10.0 0 0 0 218.0,118.0 L218.0,118.0 A10.0,10.0 0 0 1 228.0,128.0 L228.0,128.0 A10.0,10.0 0 0 1 218.0,138.0 L218.0,138.0 A10.0,10.0 0 0 0 208.0,148.0 L208.0,164.0 A10.0,10.0 0 0 0 218.0,174.0 L218.0,174.0 A10.0,10.0 0 0 1 228.0,184.0 L228.0,199.0 A25.0,25.0 0 0 1 203.0,224.0 L102.0,224.0 A26.0,26.0 0 0 1 76.0,198.0 L76.0,58.0 Z M112.0,105.9 A16.0,16.0 0 0 1 136.9,92.6 L170.0,114.7 A16.0,16.0 0 0 1 170.0,141.3 L136.9,163.4 A16.0,16.0 0 0 1 112.0,150.1 L112.0,105.9 Z"/></svg> Omoio Optimized <span class="beta">Coming</span></p>
+        <h1 id="opt-title">Your childhood games, <span>in 4K at 120.</span></h1>
+        <div class="opt-intro">
+          <div>
+            <p class="lede">Over the next year we're optimizing your favorite games to run better than ever before. Each one has to survive our tests, and we play it to the end, before it gets the Omoio Optimized mark.</p>
+            <p class="opt-status">It isn't here yet. No game has earned the mark.</p>
+          </div>
+          <a class="pill" href="#requirements">See what a game has to pass</a>
         </div>
-        <div class="seal" role="img" aria-label="The Omoio Optimized mark">
-          <svg viewBox="0 0 256 256" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M69,40 H54 A22,22 0 0 0 32,62 V194 A22,22 0 0 0 54,216 H69 Z"/><path d="M76.0,58.0 A26.0,26.0 0 0 1 102.0,32.0 L203.0,32.0 A25.0,25.0 0 0 1 228.0,57.0 L228.0,72.0 A10.0,10.0 0 0 1 218.0,82.0 L218.0,82.0 A10.0,10.0 0 0 0 208.0,92.0 L208.0,108.0 A10.0,10.0 0 0 0 218.0,118.0 L218.0,118.0 A10.0,10.0 0 0 1 228.0,128.0 L228.0,128.0 A10.0,10.0 0 0 1 218.0,138.0 L218.0,138.0 A10.0,10.0 0 0 0 208.0,148.0 L208.0,164.0 A10.0,10.0 0 0 0 218.0,174.0 L218.0,174.0 A10.0,10.0 0 0 1 228.0,184.0 L228.0,199.0 A25.0,25.0 0 0 1 203.0,224.0 L102.0,224.0 A26.0,26.0 0 0 1 76.0,198.0 L76.0,58.0 Z M112.0,105.9 A16.0,16.0 0 0 1 136.9,92.6 L170.0,114.7 A16.0,16.0 0 0 1 170.0,141.3 L136.9,163.4 A16.0,16.0 0 0 1 112.0,150.1 L112.0,105.9 Z"/></svg>
-          <span>Omoio<br>Optimized</span>
+      </div>
+      <figure class="opt-stage">
+        <div class="opt-lanes">
+          <svg class="opt-drawn" viewBox="0 0 720 400" preserveAspectRatio="xMidYMax slice" fill="none" aria-hidden="true"><path class="opt-drawn-hill" d="M0 330Q180 270 360 320T720 300V400H0Z"/><path class="opt-drawn-trail" stroke-dasharray="0 15" d="M261.6 238.9L262.8 239.3L264.1 239.8L265.3 240.2L266.5 240.7L267.8 241.2L269.0 241.7L270.2 242.2L271.4 242.7L272.7 243.3L273.9 243.8L275.1 244.4L276.4 245.0L277.6 245.6L278.8 246.2L280.1 246.8L281.3 247.4L282.5 248.1L283.7 248.7L285.0 249.4L286.2 250.1L287.4 250.8L288.7 251.5L289.9 252.3L291.1 253.0L292.3 253.8L293.6 254.5L294.8 255.3L296.0 256.1L297.3 256.9L298.5 257.8L299.7 258.6L301.0 259.5L302.2 260.4L303.4 261.3L304.6 262.2L305.9 263.1L307.1 264.0L308.3 265.0L309.6 266.0L310.8 266.9L312.0 267.9L313.3 269.0L314.5 270.0L315.7 271.0L316.9 272.1L318.2 273.2L319.4 274.3L320.6 275.4L321.9 276.5L323.1 277.7L324.3 278.8L325.6 280.0L326.8 281.2L328.0 282.4L329.2 283.6L330.5 284.9L331.7 286.2L332.9 287.4L334.2 288.7L335.4 290.0L336.6 291.4L337.9 292.7L339.1 294.1L340.3 295.5L341.6 296.9L342.8 298.3L344.0 299.7L345.2 301.2L346.5 302.6L347.7 304.1L348.9 305.6L350.2 307.2L351.4 308.7L352.6 310.3L353.9 311.8L355.1 313.4L356.3 315.0L357.5 316.7L358.8 318.3L360.0 320.0L361.2 318.3L362.5 316.6L363.7 315.0L364.9 313.3L366.2 311.6L367.4 309.9L368.6 308.3L369.8 306.6L371.1 304.9L372.3 303.3L373.5 301.6L374.8 300.0L376.0 298.3L377.2 296.7L378.4 295.0L379.7 293.4L380.9 291.7L382.1 290.1L383.4 288.4L384.6 286.8L385.8 285.2L387.1 283.5L388.3 281.9L389.5 280.3L390.8 278.7L392.0 277.0L393.2 275.4L394.4 273.8L395.7 272.2L396.9 270.6L398.1 269.0L399.4 267.4L400.6 265.8L401.8 264.2L403.1 262.6L404.3 261.1L405.5 259.5L406.7 257.9L408.0 256.3L409.2 254.8L410.4 253.2L411.7 251.7L412.9 250.1L414.1 248.6L415.4 247.0L416.6 245.5L417.8 244.0L419.0 242.5L420.3 240.9L421.5 239.4L422.7 237.9L424.0 236.4L425.2 234.9L426.4 233.4L427.7 231.9L428.9 230.5L430.1 229.0L431.3 227.5L432.6 226.0L433.8 224.6L435.0 223.1L436.3 221.7L437.5 220.3L438.7 218.8L440.0 217.4L441.2 216.0L442.4 214.6L443.6 213.2L444.9 211.8L446.1 210.4L447.3 209.0L448.6 207.6L449.8 206.2L451.0 204.9L452.3 203.5L453.5 202.2L454.7 200.8L455.9 199.5L457.2 198.2L458.4 196.8L459.6 195.5L460.9 194.2L462.1 192.9L463.3 191.6L464.5 190.4L465.8 189.1L467.0 187.8L468.2 186.6L469.5 185.3L470.7 184.1L471.9 182.8L473.2 181.6L474.4 180.4L475.6 179.2L476.9 178.0L478.1 176.8L479.3 175.6L480.5 174.5L481.8 173.3L483.0 172.2L484.2 171.0L485.5 169.9L486.7 168.8L487.9 167.6L489.1 166.5L490.4 165.4L491.6 164.4L492.8 163.3L494.1 162.2L495.3 161.2L496.5 160.1L497.8 159.1L499.0 158.1L500.2 157.0L501.5 156.0L502.7 155.0L503.9 154.1L505.1 153.1L506.4 152.1L507.6 151.2"/><circle cx="508" cy="151" r="18"/></svg>
+          <svg class="opt-drawn" viewBox="0 0 720 400" preserveAspectRatio="xMidYMax slice" fill="none" aria-hidden="true"><path class="opt-drawn-hill" d="M0 330Q180 270 360 320T720 300V400H0Z"/><path class="opt-drawn-trail" stroke-dasharray="0 3.8" d="M261.6 238.9L262.8 239.3L264.1 239.8L265.3 240.2L266.5 240.7L267.8 241.2L269.0 241.7L270.2 242.2L271.4 242.7L272.7 243.3L273.9 243.8L275.1 244.4L276.4 245.0L277.6 245.6L278.8 246.2L280.1 246.8L281.3 247.4L282.5 248.1L283.7 248.7L285.0 249.4L286.2 250.1L287.4 250.8L288.7 251.5L289.9 252.3L291.1 253.0L292.3 253.8L293.6 254.5L294.8 255.3L296.0 256.1L297.3 256.9L298.5 257.8L299.7 258.6L301.0 259.5L302.2 260.4L303.4 261.3L304.6 262.2L305.9 263.1L307.1 264.0L308.3 265.0L309.6 266.0L310.8 266.9L312.0 267.9L313.3 269.0L314.5 270.0L315.7 271.0L316.9 272.1L318.2 273.2L319.4 274.3L320.6 275.4L321.9 276.5L323.1 277.7L324.3 278.8L325.6 280.0L326.8 281.2L328.0 282.4L329.2 283.6L330.5 284.9L331.7 286.2L332.9 287.4L334.2 288.7L335.4 290.0L336.6 291.4L337.9 292.7L339.1 294.1L340.3 295.5L341.6 296.9L342.8 298.3L344.0 299.7L345.2 301.2L346.5 302.6L347.7 304.1L348.9 305.6L350.2 307.2L351.4 308.7L352.6 310.3L353.9 311.8L355.1 313.4L356.3 315.0L357.5 316.7L358.8 318.3L360.0 320.0L361.2 318.3L362.5 316.6L363.7 315.0L364.9 313.3L366.2 311.6L367.4 309.9L368.6 308.3L369.8 306.6L371.1 304.9L372.3 303.3L373.5 301.6L374.8 300.0L376.0 298.3L377.2 296.7L378.4 295.0L379.7 293.4L380.9 291.7L382.1 290.1L383.4 288.4L384.6 286.8L385.8 285.2L387.1 283.5L388.3 281.9L389.5 280.3L390.8 278.7L392.0 277.0L393.2 275.4L394.4 273.8L395.7 272.2L396.9 270.6L398.1 269.0L399.4 267.4L400.6 265.8L401.8 264.2L403.1 262.6L404.3 261.1L405.5 259.5L406.7 257.9L408.0 256.3L409.2 254.8L410.4 253.2L411.7 251.7L412.9 250.1L414.1 248.6L415.4 247.0L416.6 245.5L417.8 244.0L419.0 242.5L420.3 240.9L421.5 239.4L422.7 237.9L424.0 236.4L425.2 234.9L426.4 233.4L427.7 231.9L428.9 230.5L430.1 229.0L431.3 227.5L432.6 226.0L433.8 224.6L435.0 223.1L436.3 221.7L437.5 220.3L438.7 218.8L440.0 217.4L441.2 216.0L442.4 214.6L443.6 213.2L444.9 211.8L446.1 210.4L447.3 209.0L448.6 207.6L449.8 206.2L451.0 204.9L452.3 203.5L453.5 202.2L454.7 200.8L455.9 199.5L457.2 198.2L458.4 196.8L459.6 195.5L460.9 194.2L462.1 192.9L463.3 191.6L464.5 190.4L465.8 189.1L467.0 187.8L468.2 186.6L469.5 185.3L470.7 184.1L471.9 182.8L473.2 181.6L474.4 180.4L475.6 179.2L476.9 178.0L478.1 176.8L479.3 175.6L480.5 174.5L481.8 173.3L483.0 172.2L484.2 171.0L485.5 169.9L486.7 168.8L487.9 167.6L489.1 166.5L490.4 165.4L491.6 164.4L492.8 163.3L494.1 162.2L495.3 161.2L496.5 160.1L497.8 159.1L499.0 158.1L500.2 157.0L501.5 156.0L502.7 155.0L503.9 154.1L505.1 153.1L506.4 152.1L507.6 151.2"/><circle cx="508" cy="151" r="18"/></svg>
+          <canvas aria-hidden="true"></canvas>
+          <p class="opt-lane"><strong>30</strong> frames a second</p>
+          <p class="opt-lane"><strong>120</strong> frames a second</p>
+          <button class="opt-pause" type="button" hidden><svg class="opt-if-playing" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="3" width="2.6" height="10" rx="1"/><rect x="9.4" y="3" width="2.6" height="10" rx="1"/></svg><svg class="opt-if-paused" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.9v8.2a.9.9 0 0 0 1.37.77l6.6-4.1a.9.9 0 0 0 0-1.54l-6.6-4.1A.9.9 0 0 0 5 3.9Z"/></svg><span>Pause</span></button>
+        </div>
+        <figcaption>
+          <p><span class="opt-follow" hidden><strong>Follow the light.</strong> It jumps at 30 and glides at 120. </span>Each dot is one picture. We drew the valley ourselves, so it isn't from a game.</p>
+          <div>
+            <p>4K at 120 takes a fast PC. Each test record will name the one we used.</p>
+            <p class="opt-rate">A 60 Hz screen shows 60 of the 120. A 120 Hz screen shows them all.</p>
+          </div>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="wrap opt-part" id="sharp" aria-labelledby="sharp-title">
+      <div class="opt-head">
+        <h2 id="sharp-title">Nine times the pixels.</h2>
+        <p>720p is 921,600 pixels. 4K is 8,294,400. Edges that used to be jagged get much cleaner.</p>
+      </div>
+      <figure class="opt-eye" hidden>
+        <div class="opt-eye-view">
+          <canvas class="opt-eye-low" role="img" aria-label="A dragon's eye in 720p, made of large visible squares"></canvas>
+          <canvas class="opt-eye-high" role="img" aria-label="The same eye in 4K, with fine lines in the iris and clean edges on the scales"></canvas>
+          <span class="opt-half opt-half-low"><span class="opt-tag">720p</span></span>
+          <span class="opt-half opt-half-high"><span class="opt-tag opt-tag-right">4K</span></span>
+          <input type="range" min="0" max="100" value="50" step="1" aria-label="How much of the picture is in 720p">
+          <span class="opt-handle" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 7-5 5 5 5"/><path d="m15 7 5 5-5 5"/></svg><span>Drag me</span></span>
+        </div>
+        <figcaption>We drew this eye ourselves and enlarged a small piece of the screen, so you can see the pixels. In a game, 4K sharpens edges and shapes. Textures keep the detail they were made with.</figcaption>
+      </figure>
+    </section>
+
+    <section class="wrap opt-part" id="requirements" aria-labelledby="requirements-title">
+      <div class="opt-head">
+        <h2 id="requirements-title">Then we try to break it.</h2>
+        <div>
+          <p>Every game gets the same list, and one failed test means no mark. We leave a test out only when the game doesn't have the thing it tests, and the record says so.</p>
+          <p class="opt-strong">The boxes below are empty because no game has done it yet.</p>
+        </div>
+      </div>
+
+      <ol class="opt-tests" role="list">
+        <li class="opt-test">
+          <h3><span>120</span> where it's hardest</h3>
+          <div>
+            <p>We find the three heaviest places in the game and stay 10 minutes in each, in 4K. It has to hold 120 frames a second the whole time, on a fast PC we name in the record. That's 72,000 frames in each place.</p>
+            <p class="opt-small">If your PC and screen can show more than 120, you can pick a higher rate. The mark covers 120.</p>
+          </div>
+          <figure>
+            <svg class="opt-boxes" viewBox="0 0 498 104" aria-hidden="true"><rect x="1" y="1" width="46" height="30" rx="5"/><rect x="51" y="1" width="46" height="30" rx="5"/><rect x="101" y="1" width="46" height="30" rx="5"/><rect x="151" y="1" width="46" height="30" rx="5"/><rect x="201" y="1" width="46" height="30" rx="5"/><rect x="251" y="1" width="46" height="30" rx="5"/><rect x="301" y="1" width="46" height="30" rx="5"/><rect x="351" y="1" width="46" height="30" rx="5"/><rect x="401" y="1" width="46" height="30" rx="5"/><rect x="451" y="1" width="46" height="30" rx="5"/><rect x="1" y="37" width="46" height="30" rx="5"/><rect x="51" y="37" width="46" height="30" rx="5"/><rect x="101" y="37" width="46" height="30" rx="5"/><rect x="151" y="37" width="46" height="30" rx="5"/><rect x="201" y="37" width="46" height="30" rx="5"/><rect x="251" y="37" width="46" height="30" rx="5"/><rect x="301" y="37" width="46" height="30" rx="5"/><rect x="351" y="37" width="46" height="30" rx="5"/><rect x="401" y="37" width="46" height="30" rx="5"/><rect x="451" y="37" width="46" height="30" rx="5"/><rect x="1" y="73" width="46" height="30" rx="5"/><rect x="51" y="73" width="46" height="30" rx="5"/><rect x="101" y="73" width="46" height="30" rx="5"/><rect x="151" y="73" width="46" height="30" rx="5"/><rect x="201" y="73" width="46" height="30" rx="5"/><rect x="251" y="73" width="46" height="30" rx="5"/><rect x="301" y="73" width="46" height="30" rx="5"/><rect x="351" y="73" width="46" height="30" rx="5"/><rect x="401" y="73" width="46" height="30" rx="5"/><rect x="451" y="73" width="46" height="30" rx="5"/></svg>
+            <figcaption>Three places, one box for each minute</figcaption>
+          </figure>
+        </li>
+        <li class="opt-test opt-again">
+          <div>
+            <h3><span>50</span> starts in a row</h3>
+            <p>Open it, close it, open it again. All 50 have to work. If start 37 fails, the 36 before it don't count. We fix the fault and begin again.</p>
+          </div>
+          <div class="opt-run">
+            <p class="opt-run-title">Start 37 fails? Back to start 1.</p>
+            <svg viewBox="0 0 300 150" role="img" aria-label="50 empty boxes, one for each start"><g><rect x="3" y="3" width="24" height="24" rx="6"/><path class="yes" d="m9.5 15.5 4 4 7-8"/><path class="no" d="m10 10 10 10m0-10-10 10"/></g><g><rect x="33" y="3" width="24" height="24" rx="6"/><path class="yes" d="m39.5 15.5 4 4 7-8"/><path class="no" d="m40 10 10 10m0-10-10 10"/></g><g><rect x="63" y="3" width="24" height="24" rx="6"/><path class="yes" d="m69.5 15.5 4 4 7-8"/><path class="no" d="m70 10 10 10m0-10-10 10"/></g><g><rect x="93" y="3" width="24" height="24" rx="6"/><path class="yes" d="m99.5 15.5 4 4 7-8"/><path class="no" d="m100 10 10 10m0-10-10 10"/></g><g><rect x="123" y="3" width="24" height="24" rx="6"/><path class="yes" d="m129.5 15.5 4 4 7-8"/><path class="no" d="m130 10 10 10m0-10-10 10"/></g><g><rect x="153" y="3" width="24" height="24" rx="6"/><path class="yes" d="m159.5 15.5 4 4 7-8"/><path class="no" d="m160 10 10 10m0-10-10 10"/></g><g><rect x="183" y="3" width="24" height="24" rx="6"/><path class="yes" d="m189.5 15.5 4 4 7-8"/><path class="no" d="m190 10 10 10m0-10-10 10"/></g><g><rect x="213" y="3" width="24" height="24" rx="6"/><path class="yes" d="m219.5 15.5 4 4 7-8"/><path class="no" d="m220 10 10 10m0-10-10 10"/></g><g><rect x="243" y="3" width="24" height="24" rx="6"/><path class="yes" d="m249.5 15.5 4 4 7-8"/><path class="no" d="m250 10 10 10m0-10-10 10"/></g><g><rect x="273" y="3" width="24" height="24" rx="6"/><path class="yes" d="m279.5 15.5 4 4 7-8"/><path class="no" d="m280 10 10 10m0-10-10 10"/></g><g><rect x="3" y="33" width="24" height="24" rx="6"/><path class="yes" d="m9.5 45.5 4 4 7-8"/><path class="no" d="m10 40 10 10m0-10-10 10"/></g><g><rect x="33" y="33" width="24" height="24" rx="6"/><path class="yes" d="m39.5 45.5 4 4 7-8"/><path class="no" d="m40 40 10 10m0-10-10 10"/></g><g><rect x="63" y="33" width="24" height="24" rx="6"/><path class="yes" d="m69.5 45.5 4 4 7-8"/><path class="no" d="m70 40 10 10m0-10-10 10"/></g><g><rect x="93" y="33" width="24" height="24" rx="6"/><path class="yes" d="m99.5 45.5 4 4 7-8"/><path class="no" d="m100 40 10 10m0-10-10 10"/></g><g><rect x="123" y="33" width="24" height="24" rx="6"/><path class="yes" d="m129.5 45.5 4 4 7-8"/><path class="no" d="m130 40 10 10m0-10-10 10"/></g><g><rect x="153" y="33" width="24" height="24" rx="6"/><path class="yes" d="m159.5 45.5 4 4 7-8"/><path class="no" d="m160 40 10 10m0-10-10 10"/></g><g><rect x="183" y="33" width="24" height="24" rx="6"/><path class="yes" d="m189.5 45.5 4 4 7-8"/><path class="no" d="m190 40 10 10m0-10-10 10"/></g><g><rect x="213" y="33" width="24" height="24" rx="6"/><path class="yes" d="m219.5 45.5 4 4 7-8"/><path class="no" d="m220 40 10 10m0-10-10 10"/></g><g><rect x="243" y="33" width="24" height="24" rx="6"/><path class="yes" d="m249.5 45.5 4 4 7-8"/><path class="no" d="m250 40 10 10m0-10-10 10"/></g><g><rect x="273" y="33" width="24" height="24" rx="6"/><path class="yes" d="m279.5 45.5 4 4 7-8"/><path class="no" d="m280 40 10 10m0-10-10 10"/></g><g><rect x="3" y="63" width="24" height="24" rx="6"/><path class="yes" d="m9.5 75.5 4 4 7-8"/><path class="no" d="m10 70 10 10m0-10-10 10"/></g><g><rect x="33" y="63" width="24" height="24" rx="6"/><path class="yes" d="m39.5 75.5 4 4 7-8"/><path class="no" d="m40 70 10 10m0-10-10 10"/></g><g><rect x="63" y="63" width="24" height="24" rx="6"/><path class="yes" d="m69.5 75.5 4 4 7-8"/><path class="no" d="m70 70 10 10m0-10-10 10"/></g><g><rect x="93" y="63" width="24" height="24" rx="6"/><path class="yes" d="m99.5 75.5 4 4 7-8"/><path class="no" d="m100 70 10 10m0-10-10 10"/></g><g><rect x="123" y="63" width="24" height="24" rx="6"/><path class="yes" d="m129.5 75.5 4 4 7-8"/><path class="no" d="m130 70 10 10m0-10-10 10"/></g><g><rect x="153" y="63" width="24" height="24" rx="6"/><path class="yes" d="m159.5 75.5 4 4 7-8"/><path class="no" d="m160 70 10 10m0-10-10 10"/></g><g><rect x="183" y="63" width="24" height="24" rx="6"/><path class="yes" d="m189.5 75.5 4 4 7-8"/><path class="no" d="m190 70 10 10m0-10-10 10"/></g><g><rect x="213" y="63" width="24" height="24" rx="6"/><path class="yes" d="m219.5 75.5 4 4 7-8"/><path class="no" d="m220 70 10 10m0-10-10 10"/></g><g><rect x="243" y="63" width="24" height="24" rx="6"/><path class="yes" d="m249.5 75.5 4 4 7-8"/><path class="no" d="m250 70 10 10m0-10-10 10"/></g><g><rect x="273" y="63" width="24" height="24" rx="6"/><path class="yes" d="m279.5 75.5 4 4 7-8"/><path class="no" d="m280 70 10 10m0-10-10 10"/></g><g><rect x="3" y="93" width="24" height="24" rx="6"/><path class="yes" d="m9.5 105.5 4 4 7-8"/><path class="no" d="m10 100 10 10m0-10-10 10"/></g><g><rect x="33" y="93" width="24" height="24" rx="6"/><path class="yes" d="m39.5 105.5 4 4 7-8"/><path class="no" d="m40 100 10 10m0-10-10 10"/></g><g><rect x="63" y="93" width="24" height="24" rx="6"/><path class="yes" d="m69.5 105.5 4 4 7-8"/><path class="no" d="m70 100 10 10m0-10-10 10"/></g><g><rect x="93" y="93" width="24" height="24" rx="6"/><path class="yes" d="m99.5 105.5 4 4 7-8"/><path class="no" d="m100 100 10 10m0-10-10 10"/></g><g><rect x="123" y="93" width="24" height="24" rx="6"/><path class="yes" d="m129.5 105.5 4 4 7-8"/><path class="no" d="m130 100 10 10m0-10-10 10"/></g><g><rect x="153" y="93" width="24" height="24" rx="6"/><path class="yes" d="m159.5 105.5 4 4 7-8"/><path class="no" d="m160 100 10 10m0-10-10 10"/></g><g><rect x="183" y="93" width="24" height="24" rx="6"/><path class="yes" d="m189.5 105.5 4 4 7-8"/><path class="no" d="m190 100 10 10m0-10-10 10"/></g><g><rect x="213" y="93" width="24" height="24" rx="6"/><path class="yes" d="m219.5 105.5 4 4 7-8"/><path class="no" d="m220 100 10 10m0-10-10 10"/></g><g><rect x="243" y="93" width="24" height="24" rx="6"/><path class="yes" d="m249.5 105.5 4 4 7-8"/><path class="no" d="m250 100 10 10m0-10-10 10"/></g><g><rect x="273" y="93" width="24" height="24" rx="6"/><path class="yes" d="m279.5 105.5 4 4 7-8"/><path class="no" d="m280 100 10 10m0-10-10 10"/></g><g><rect x="3" y="123" width="24" height="24" rx="6"/><path class="yes" d="m9.5 135.5 4 4 7-8"/><path class="no" d="m10 130 10 10m0-10-10 10"/></g><g><rect x="33" y="123" width="24" height="24" rx="6"/><path class="yes" d="m39.5 135.5 4 4 7-8"/><path class="no" d="m40 130 10 10m0-10-10 10"/></g><g><rect x="63" y="123" width="24" height="24" rx="6"/><path class="yes" d="m69.5 135.5 4 4 7-8"/><path class="no" d="m70 130 10 10m0-10-10 10"/></g><g><rect x="93" y="123" width="24" height="24" rx="6"/><path class="yes" d="m99.5 135.5 4 4 7-8"/><path class="no" d="m100 130 10 10m0-10-10 10"/></g><g><rect x="123" y="123" width="24" height="24" rx="6"/><path class="yes" d="m129.5 135.5 4 4 7-8"/><path class="no" d="m130 130 10 10m0-10-10 10"/></g><g><rect x="153" y="123" width="24" height="24" rx="6"/><path class="yes" d="m159.5 135.5 4 4 7-8"/><path class="no" d="m160 130 10 10m0-10-10 10"/></g><g><rect x="183" y="123" width="24" height="24" rx="6"/><path class="yes" d="m189.5 135.5 4 4 7-8"/><path class="no" d="m190 130 10 10m0-10-10 10"/></g><g><rect x="213" y="123" width="24" height="24" rx="6"/><path class="yes" d="m219.5 135.5 4 4 7-8"/><path class="no" d="m220 130 10 10m0-10-10 10"/></g><g><rect x="243" y="123" width="24" height="24" rx="6"/><path class="yes" d="m249.5 135.5 4 4 7-8"/><path class="no" d="m250 130 10 10m0-10-10 10"/></g><g><rect x="273" y="123" width="24" height="24" rx="6"/><path class="yes" d="m279.5 135.5 4 4 7-8"/><path class="no" d="m280 130 10 10m0-10-10 10"/></g></svg>
+            <div class="opt-run-foot">
+              <p role="status">It takes 50 out of 50.</p>
+              <button class="pill" type="button" hidden>See it happen</button>
+            </div>
+            <p class="opt-small">An illustration, not a result from a game.</p>
+          </div>
+        </li>
+        <li class="opt-test">
+          <h3><span>100</span> loads</h3>
+          <div><p>A level, a match or a save, loaded 100 times. None of them may fail.</p></div>
+          <figure>
+            <svg class="opt-boxes" viewBox="0 0 498 148" aria-hidden="true"><rect x="1" y="1" width="16" height="32" rx="4"/><rect x="21" y="1" width="16" height="32" rx="4"/><rect x="41" y="1" width="16" height="32" rx="4"/><rect x="61" y="1" width="16" height="32" rx="4"/><rect x="81" y="1" width="16" height="32" rx="4"/><rect x="101" y="1" width="16" height="32" rx="4"/><rect x="121" y="1" width="16" height="32" rx="4"/><rect x="141" y="1" width="16" height="32" rx="4"/><rect x="161" y="1" width="16" height="32" rx="4"/><rect x="181" y="1" width="16" height="32" rx="4"/><rect x="201" y="1" width="16" height="32" rx="4"/><rect x="221" y="1" width="16" height="32" rx="4"/><rect x="241" y="1" width="16" height="32" rx="4"/><rect x="261" y="1" width="16" height="32" rx="4"/><rect x="281" y="1" width="16" height="32" rx="4"/><rect x="301" y="1" width="16" height="32" rx="4"/><rect x="321" y="1" width="16" height="32" rx="4"/><rect x="341" y="1" width="16" height="32" rx="4"/><rect x="361" y="1" width="16" height="32" rx="4"/><rect x="381" y="1" width="16" height="32" rx="4"/><rect x="401" y="1" width="16" height="32" rx="4"/><rect x="421" y="1" width="16" height="32" rx="4"/><rect x="441" y="1" width="16" height="32" rx="4"/><rect x="461" y="1" width="16" height="32" rx="4"/><rect x="481" y="1" width="16" height="32" rx="4"/><rect x="1" y="39" width="16" height="32" rx="4"/><rect x="21" y="39" width="16" height="32" rx="4"/><rect x="41" y="39" width="16" height="32" rx="4"/><rect x="61" y="39" width="16" height="32" rx="4"/><rect x="81" y="39" width="16" height="32" rx="4"/><rect x="101" y="39" width="16" height="32" rx="4"/><rect x="121" y="39" width="16" height="32" rx="4"/><rect x="141" y="39" width="16" height="32" rx="4"/><rect x="161" y="39" width="16" height="32" rx="4"/><rect x="181" y="39" width="16" height="32" rx="4"/><rect x="201" y="39" width="16" height="32" rx="4"/><rect x="221" y="39" width="16" height="32" rx="4"/><rect x="241" y="39" width="16" height="32" rx="4"/><rect x="261" y="39" width="16" height="32" rx="4"/><rect x="281" y="39" width="16" height="32" rx="4"/><rect x="301" y="39" width="16" height="32" rx="4"/><rect x="321" y="39" width="16" height="32" rx="4"/><rect x="341" y="39" width="16" height="32" rx="4"/><rect x="361" y="39" width="16" height="32" rx="4"/><rect x="381" y="39" width="16" height="32" rx="4"/><rect x="401" y="39" width="16" height="32" rx="4"/><rect x="421" y="39" width="16" height="32" rx="4"/><rect x="441" y="39" width="16" height="32" rx="4"/><rect x="461" y="39" width="16" height="32" rx="4"/><rect x="481" y="39" width="16" height="32" rx="4"/><rect x="1" y="77" width="16" height="32" rx="4"/><rect x="21" y="77" width="16" height="32" rx="4"/><rect x="41" y="77" width="16" height="32" rx="4"/><rect x="61" y="77" width="16" height="32" rx="4"/><rect x="81" y="77" width="16" height="32" rx="4"/><rect x="101" y="77" width="16" height="32" rx="4"/><rect x="121" y="77" width="16" height="32" rx="4"/><rect x="141" y="77" width="16" height="32" rx="4"/><rect x="161" y="77" width="16" height="32" rx="4"/><rect x="181" y="77" width="16" height="32" rx="4"/><rect x="201" y="77" width="16" height="32" rx="4"/><rect x="221" y="77" width="16" height="32" rx="4"/><rect x="241" y="77" width="16" height="32" rx="4"/><rect x="261" y="77" width="16" height="32" rx="4"/><rect x="281" y="77" width="16" height="32" rx="4"/><rect x="301" y="77" width="16" height="32" rx="4"/><rect x="321" y="77" width="16" height="32" rx="4"/><rect x="341" y="77" width="16" height="32" rx="4"/><rect x="361" y="77" width="16" height="32" rx="4"/><rect x="381" y="77" width="16" height="32" rx="4"/><rect x="401" y="77" width="16" height="32" rx="4"/><rect x="421" y="77" width="16" height="32" rx="4"/><rect x="441" y="77" width="16" height="32" rx="4"/><rect x="461" y="77" width="16" height="32" rx="4"/><rect x="481" y="77" width="16" height="32" rx="4"/><rect x="1" y="115" width="16" height="32" rx="4"/><rect x="21" y="115" width="16" height="32" rx="4"/><rect x="41" y="115" width="16" height="32" rx="4"/><rect x="61" y="115" width="16" height="32" rx="4"/><rect x="81" y="115" width="16" height="32" rx="4"/><rect x="101" y="115" width="16" height="32" rx="4"/><rect x="121" y="115" width="16" height="32" rx="4"/><rect x="141" y="115" width="16" height="32" rx="4"/><rect x="161" y="115" width="16" height="32" rx="4"/><rect x="181" y="115" width="16" height="32" rx="4"/><rect x="201" y="115" width="16" height="32" rx="4"/><rect x="221" y="115" width="16" height="32" rx="4"/><rect x="241" y="115" width="16" height="32" rx="4"/><rect x="261" y="115" width="16" height="32" rx="4"/><rect x="281" y="115" width="16" height="32" rx="4"/><rect x="301" y="115" width="16" height="32" rx="4"/><rect x="321" y="115" width="16" height="32" rx="4"/><rect x="341" y="115" width="16" height="32" rx="4"/><rect x="361" y="115" width="16" height="32" rx="4"/><rect x="381" y="115" width="16" height="32" rx="4"/><rect x="401" y="115" width="16" height="32" rx="4"/><rect x="421" y="115" width="16" height="32" rx="4"/><rect x="441" y="115" width="16" height="32" rx="4"/><rect x="461" y="115" width="16" height="32" rx="4"/><rect x="481" y="115" width="16" height="32" rx="4"/></svg>
+            <figcaption>One box for each load</figcaption>
+          </figure>
+        </li>
+        <li class="opt-test">
+          <h3><span>10</span> hours of play</h3>
+          <div><p>A game can run well for five minutes and fall apart after two hours. So we play for 10 hours at 120 frames a second, 3 of them without a break. That's 4,320,000 frames.</p></div>
+          <figure>
+            <svg class="opt-boxes" viewBox="0 0 498 46" aria-hidden="true"><rect x="1" y="1" width="146" height="44" rx="7"/><path stroke-dasharray="3 6" d="M49 7v32M99 7v32"/><rect x="153" y="1" width="43" height="44" rx="7"/><rect x="203" y="1" width="43" height="44" rx="7"/><rect x="253" y="1" width="43" height="44" rx="7"/><rect x="303" y="1" width="43" height="44" rx="7"/><rect x="353" y="1" width="43" height="44" rx="7"/><rect x="403" y="1" width="43" height="44" rx="7"/><rect x="453" y="1" width="43" height="44" rx="7"/></svg>
+            <figcaption>One box for each hour. The long one is three hours without a break.</figcaption>
+          </figure>
+        </li>
+        <li class="opt-test opt-whole">
+          <h3>We'll finish the game before you start it.</h3>
+          <p>The whole game from start to end, in 4K at 120 and at its normal speed, without a crash and without losing a save. If it has no ending, we play every mode.</p>
+          <div class="opt-route" aria-hidden="true">
+            <p>New game</p>
+            <svg viewBox="14 0 1174 232" fill="none"><path class="opt-route-way" d="M30 30H1115a42.5 42.5 0 0 1 0 85H85a42.5 42.5 0 0 0 0 85H1150"/><circle cx="330" cy="30" r="8"/><circle cx="760" cy="30" r="8"/><circle cx="1000" cy="115" r="8"/><circle cx="560" cy="115" r="8"/><circle cx="240" cy="115" r="8"/><circle cx="420" cy="200" r="8"/><circle cx="850" cy="200" r="8"/><circle cx="30" cy="30" r="14"/><path class="opt-route-end" d="M1142 222v-46a22 22 0 0 1 44 0v46z"/></svg>
+            <p>Credits</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="wrap opt-part" id="more" aria-labelledby="more-title">
+      <div class="opt-head">
+        <h2 id="more-title">Running well isn't enough.</h2>
+        <p>The tests here are smaller. They count as much as the big ones.</p>
+      </div>
+      <div class="opt-more">
+        <div>
+          <h3>It has to be good to play</h3>
+          <dl>
+            <div><dt>Your controller works</dt><dd>Xbox, PS5, PS4 and Switch Pro, by cable and by Bluetooth. Keyboard and mouse too.</dd></div>
+            <div><dt>Better than the emulator alone</dt><dd>An emulator is the program that lets a PC play console games. Same PC, same settings: in Omoio the game has to run at least as fast, and better in at least one way we can measure.</dd></div>
+            <div><dt>Saves you can go back to</dt><dd>Omoio keeps copies, and going back to an older one is part of the test.</dd></div>
+            <div><dt>Mods, on or off with one press</dt><dd>If the game has mods or community packs, they also have to be there after an update.</dd></div>
+          </dl>
+        </div>
+        <div>
+          <h3>If the game has it, we test it</h3>
+          <dl>
+            <div><dt>Figures and toys</dt><dd>Every figure the game takes goes on from the menu, and 100 changes in a row have to work.</dd></div>
+            <div><dt>Motion and touch</dt><dd>You can play all of it with an ordinary controller.</dd></div>
+            <div><dt>Two screens</dt><dd>See both at once, or switch between them with one press.</dd></div>
+            <div><dt>More players</dt><dd>As many as the game has room for on one TV, up to four. On PS3, Wii U and Wii, player 2 can also be a friend online.</dd></div>
+          </dl>
         </div>
       </div>
     </section>
 
-    <section class="wrap versions checks" id="requirements" aria-labelledby="requirements-title">
-      <h2 id="requirements-title">What every game has to pass</h2>
-      <p>No game gets an easier list. A test is left out only when the game doesn't have the thing it tests, and the record says so. If one test fails, the game doesn't get the mark.</p>
-      <table>
-        <thead>
-          <tr><th scope="col">What you get</th><th scope="col">What the game has to pass</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row">4K at 120 frames a second</th>
-            <td>It stays at 120 in 4K for 10 minutes in each of the three heaviest places in the game, on a fast PC named in the record. You can choose a higher rate if your PC and screen can show it. The mark covers 120.</td>
-          </tr>
-          <tr>
-            <th scope="row">A game you can finish</th>
-            <td>We play it from start to end in 4K at 120 frames a second, at the game's normal speed, without a crash and without losing a save. If it has no ending, we play every mode.</td>
-          </tr>
-          <tr>
-            <th scope="row">A game that starts and loads</th>
-            <td>50 starts in a row, and 100 loads of a level, a match or a save. None may fail.</td>
-          </tr>
-          <tr>
-            <th scope="row">A long evening</th>
-            <td>10 hours of play at 120 frames a second, 3 of them without a break.</td>
-          </tr>
-          <tr>
-            <th scope="row">Your controller</th>
-            <td>Xbox, PS5, PS4 and Switch Pro controllers, by cable and by Bluetooth, and keyboard and mouse.</td>
-          </tr>
-          <tr>
-            <th scope="row">Mods you can switch</th>
-            <td>If the game has mods or community packs, they go on and off with one press and are still there after an update.</td>
-          </tr>
-          <tr>
-            <th scope="row">More than the emulator alone</th>
-            <td>Side by side on the same PC with the same settings, it runs at least as fast in Omoio as in the plain emulator, and better in at least one thing we can measure.</td>
-          </tr>
-          <tr>
-            <th scope="row">Safe saves</th>
-            <td>Omoio keeps copies, and going back to an older one is part of the test.</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section class="wrap versions checks" aria-labelledby="own-title">
-      <h2 id="own-title">What it also has to pass, if the game has it</h2>
-      <table>
-        <thead>
-          <tr><th scope="col">What you get</th><th scope="col">What the game has to pass</th></tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row">Figures and toys</th>
-            <td>Every figure the game takes can be put on from the menu, and 100 changes in a row work.</td>
-          </tr>
-          <tr>
-            <th scope="row">Motion and touch</th>
-            <td>You can play it all with an ordinary controller.</td>
-          </tr>
-          <tr>
-            <th scope="row">Two screens</th>
-            <td>You can see both, or change between them with one press.</td>
-          </tr>
-          <tr>
-            <th scope="row">More players</th>
-            <td>As many as the game has room for on one TV, up to four. On PS3, Wii U and Wii, player 2 can also be a friend online.</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section class="wrap plan" id="how" aria-labelledby="how-title">
-      <h2 id="how-title">How a game gets the mark</h2>
-      <div class="plan-columns four">
-        <div>
-          <h3>We list everything</h3>
-          <p>All the game can do, and the faults players already know about.</p>
+    <section class="wrap" id="promise" aria-labelledby="promise-title">
+      <div class="opt-promise">
+        <p class="opt-says">What the mark will tell you</p>
+        <h2 id="promise-title">We finished it without a single crash. <span>If it crashes for you, the mark comes off until it's fixed.</span></h2>
+        <fieldset>
+          <legend>Pick one and watch the mark. An illustration, not a real game.</legend>
+          <label><input type="radio" name="mark" id="mark-on" checked><span><strong>It has passed</strong> The game wears the mark.</span></label>
+          <label><input type="radio" name="mark" id="mark-off"><span><strong>It crashes for you</strong> Tell us. If we can make it happen too, or several players report the same crash, the mark comes off.</span></label>
+          <label><input type="radio" name="mark" id="mark-back"><span><strong>It's fixed</strong> The game has to pass again to get the mark back.</span></label>
+        </fieldset>
+        <div class="opt-worn" aria-hidden="true">
+          <div class="opt-slot">No mark until it's fixed</div>
+          <div class="seal"><svg viewBox="0 0 256 256" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M69,40 H54 A22,22 0 0 0 32,62 V194 A22,22 0 0 0 54,216 H69 Z"/><path d="M76.0,58.0 A26.0,26.0 0 0 1 102.0,32.0 L203.0,32.0 A25.0,25.0 0 0 1 228.0,57.0 L228.0,72.0 A10.0,10.0 0 0 1 218.0,82.0 L218.0,82.0 A10.0,10.0 0 0 0 208.0,92.0 L208.0,108.0 A10.0,10.0 0 0 0 218.0,118.0 L218.0,118.0 A10.0,10.0 0 0 1 228.0,128.0 L228.0,128.0 A10.0,10.0 0 0 1 218.0,138.0 L218.0,138.0 A10.0,10.0 0 0 0 208.0,148.0 L208.0,164.0 A10.0,10.0 0 0 0 218.0,174.0 L218.0,174.0 A10.0,10.0 0 0 1 228.0,184.0 L228.0,199.0 A25.0,25.0 0 0 1 203.0,224.0 L102.0,224.0 A26.0,26.0 0 0 1 76.0,198.0 L76.0,58.0 Z M112.0,105.9 A16.0,16.0 0 0 1 136.9,92.6 L170.0,114.7 A16.0,16.0 0 0 1 170.0,141.3 L136.9,163.4 A16.0,16.0 0 0 1 112.0,150.1 L112.0,105.9 Z"/></svg><span>Omoio<br>Optimized</span></div>
         </div>
-        <div>
+      </div>
+    </section>
+
+    <section class="wrap opt-part opt-way" id="how" aria-labelledby="how-title">
+      <h2 id="how-title">If something breaks, we fix it. <span>We don't switch it off to pass.</span></h2>
+      <ol role="list">
+        <li>
+          <h3>We list everything</h3>
+          <p>All the game can do, and every fault players already know about.</p>
+        </li>
+        <li>
           <h3>We test the whole list</h3>
           <p>Each result is written down and kept with its proof.</p>
-        </div>
-        <div>
+        </li>
+        <li>
           <h3>We fix what fails</h3>
-          <p>A feature isn't switched off to pass. The fault is fixed, and that test starts over.</p>
-        </div>
-        <div>
+          <p>We find the cause, fix it and run that test again from the beginning. Every feature stays on.</p>
+        </li>
+        <li>
           <h3>It gets the mark</h3>
           <p>For the versions in the record. When the emulator changes we test the game again, and the record says which version passed last.</p>
-        </div>
-      </div>
+        </li>
+      </ol>
     </section>
 
-    <section class="wrap media" id="records" aria-labelledby="records-title">
-      <div class="media-text">
-        <h2 id="records-title">You can look it up</h2>
-        <p>Each Optimized game gets a page here with its test record, and you can search for the game. You see what was tested and how it went, so you don't have to take our word for it.</p>
-        <p>The first record comes with the first game that passes.</p>
+    <section class="wrap opt-part opt-records" id="records" aria-labelledby="records-title">
+      <div>
+        <h2 id="records-title">Don't take our word for it.</h2>
+        <p class="opt-lead">Every Optimized game will get its whole test record here, open to everyone. You'll be able to search for the game and read what we did to it.</p>
+        <ul>
+          <li><strong>Every test and its result.</strong> The ones that failed first are in there too, with what fixed them.</li>
+          <li><strong>The exact versions.</strong> The game, Omoio and the emulator, and the day of the test.</li>
+          <li><strong>The PC.</strong> Graphics card, processor and memory, so you can compare it with yours.</li>
+          <li><strong>The proof.</strong> Measured frame rates, and video from the tests.</li>
+          <li><strong>How to repeat it.</strong> The steps, so you can try the same on your own PC and catch us if we're wrong.</li>
+        </ul>
+        <p class="opt-small">There's nothing to search yet. The first record comes with the first game that passes.</p>
       </div>
-      <div class="record">
-        <h3>What a record shows</h3>
-        <dl class="modes">
-          <div><dt>Every test and its result</dt><dd>Also the ones that failed first, and what fixed them.</dd></div>
-          <div><dt>The exact versions</dt><dd>The game, Omoio and the emulator, and the day of the test.</dd></div>
-          <div><dt>The PC</dt><dd>Graphics card, processor and memory.</dd></div>
-          <div><dt>The proof</dt><dd>Measured frame rates, and video from the tests.</dd></div>
-          <div><dt>How to repeat it</dt><dd>The steps, so you can try the same on your own PC.</dd></div>
-        </dl>
+      <div class="opt-paper" role="img" aria-label="An empty example of a test record. The Omoio Optimized mark lies loose beside its place, because nothing is filled in yet.">
+        <div class="opt-sheet">
+          <p class="opt-sheet-title">Test record <span>Empty example</span></p>
+          <div class="opt-slot"></div>
+          <div class="opt-blanks"><span>Game<i></i></span><span>Omoio<i></i></span><span>Emulator<i></i></span><span>Day<i></i></span><span>Graphics card<i></i></span><span>Processor<i></i></span><span>Memory<i></i></span></div>
+          <ul><li>4K at 120, where it's hardest</li><li>50 starts in a row</li><li>100 loads</li><li>10 hours of play</li><li>Played from start to end</li></ul>
+        </div>
+        <div class="seal seal-loose"><svg viewBox="0 0 256 256" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M69,40 H54 A22,22 0 0 0 32,62 V194 A22,22 0 0 0 54,216 H69 Z"/><path d="M76.0,58.0 A26.0,26.0 0 0 1 102.0,32.0 L203.0,32.0 A25.0,25.0 0 0 1 228.0,57.0 L228.0,72.0 A10.0,10.0 0 0 1 218.0,82.0 L218.0,82.0 A10.0,10.0 0 0 0 208.0,92.0 L208.0,108.0 A10.0,10.0 0 0 0 218.0,118.0 L218.0,118.0 A10.0,10.0 0 0 1 228.0,128.0 L228.0,128.0 A10.0,10.0 0 0 1 218.0,138.0 L218.0,138.0 A10.0,10.0 0 0 0 208.0,148.0 L208.0,164.0 A10.0,10.0 0 0 0 218.0,174.0 L218.0,174.0 A10.0,10.0 0 0 1 228.0,184.0 L228.0,199.0 A25.0,25.0 0 0 1 203.0,224.0 L102.0,224.0 A26.0,26.0 0 0 1 76.0,198.0 L76.0,58.0 Z M112.0,105.9 A16.0,16.0 0 0 1 136.9,92.6 L170.0,114.7 A16.0,16.0 0 0 1 170.0,141.3 L136.9,163.4 A16.0,16.0 0 0 1 112.0,150.1 L112.0,105.9 Z"/></svg><span>Omoio<br>Optimized</span></div>
       </div>
     </section>
 
@@ -198,6 +277,18 @@
           <summary>What will it cost?</summary>
           <p>Nothing. Omoio is free and open source, and that includes Optimized games.</p>
         </details>
+      </div>
+    </section>
+
+    <section class="wrap opt-last" aria-labelledby="last-title">
+      <div class="ready">
+        <img class="ready-icon" src="/favicon.svg" width="72" height="72" alt="">
+        <h2 id="last-title">The mark is coming. Omoio is here.</h2>
+        <p>Omoio sets up the emulators and plays your PS3, Wii&nbsp;U, Wii, GameCube and 3DS games today, for free.</p>
+        <div class="ready-actions">
+          <a class="pill" href="https://github.com/Bertrram/omoio/releases/latest" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg> Download for Windows</a>
+          <a class="pill quiet" href="https://discord.gg/ghnAm5CbdP">Follow along on Discord</a>
+        </div>
       </div>
     </section>
   </main>
