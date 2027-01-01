@@ -190,7 +190,7 @@ pub fn forget(app: &AppHandle, title_id: &str) -> Result<(), String> {
 /// moved.
 fn seat(players: &mut [Player], connected: &[Pad]) -> bool {
     let connected = &crate::pads::awake(connected);
-    pad_layout::seat_past(players, &crate::pads::switch_2s(connected), connected, &crate::pads::seatable(connected))
+    pad_layout::seat_past(players, &crate::pads::unusable(connected), connected, &crate::pads::seatable(connected))
 }
 
 /// The players once seated, with the only pad plugged in on player 1 when it

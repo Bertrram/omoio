@@ -4388,5 +4388,8 @@
   "Not found in your games": "In deinen Spielen nicht zu finden",
   "In one version only": "Nur in einer Version",
   "Each of these was in only one console's version of the game. They don't count towards having every hat.": "Jeder davon war nur in der Version für eine Konsole. Für die vollständige Sammlung zählen sie nicht.",
-  "Places in Skylanders": "Fundorte in Skylanders"
+  "Places in Skylanders": "Fundorte in Skylanders",
+  "Only your left Joy-Con is connected. Connect the right one over Bluetooth too, and they work as one controller.": "Nur dein linker Joy-Con ist verbunden. Verbinde auch den rechten über Bluetooth, dann funktionieren sie als ein Controller.",
+  "Only your right Joy-Con is connected. Connect the left one over Bluetooth too, and they work as one controller.": "Nur dein rechter Joy-Con ist verbunden. Verbinde auch den linken über Bluetooth, dann funktionieren sie als ein Controller.",
+  "Joy-Cons work as a pair, with both connected over Bluetooth. Switch 2 Joy-Cons don't work yet.": "Joy-Cons funktionieren als Paar, wenn beide über Bluetooth verbunden sind. Joy-Cons der Switch 2 funktionieren noch nicht."
 }

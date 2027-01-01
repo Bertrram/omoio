@@ -4388,5 +4388,8 @@
   "Not found in your games": "Findes ikke i dine spil",
   "In one version only": "Kun i én version",
   "Each of these was in only one console's version of the game. They don't count towards having every hat.": "Hver af dem var kun i spillets version til én konsol. De tæller ikke med, når du samler alle hatte.",
-  "Places in Skylanders": "Steder i Skylanders"
+  "Places in Skylanders": "Steder i Skylanders",
+  "Only your left Joy-Con is connected. Connect the right one over Bluetooth too, and they work as one controller.": "Kun dit venstre Joy-Con er tilsluttet. Tilslut også det højre via Bluetooth, så virker de som én controller.",
+  "Only your right Joy-Con is connected. Connect the left one over Bluetooth too, and they work as one controller.": "Kun dit højre Joy-Con er tilsluttet. Tilslut også det venstre via Bluetooth, så virker de som én controller.",
+  "Joy-Cons work as a pair, with both connected over Bluetooth. Switch 2 Joy-Cons don't work yet.": "Joy-Cons virker som et par, når begge er tilsluttet via Bluetooth. Joy-Cons til Switch 2 virker ikke endnu."
 }

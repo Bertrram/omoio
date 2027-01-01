@@ -50,6 +50,7 @@ use crate::core::console::Console;
 use crate::core::coop::turns::Way;
 use crate::core::library::Library;
 use crate::core::pad_layout::{self, Pad, Player, PLAYERS};
+use crate::switch_pro::{JOY_CON_PAIR, JOY_CON_PAIR_NAME};
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
@@ -604,6 +605,8 @@ fn sdl_name(vendor: u16, product: u16) -> Option<&'static str> {
         (0x054C, 0x0DF2) => "DualSense Edge Wireless Controller",
         (0x054C, 0x05C4 | 0x09CC | 0x0BA0) => "PS4 Controller",
         (0x057E, 0x2009) => "Nintendo Switch Pro Controller",
+        // A left and a right one together, as SDL has them.
+        (0x057E, JOY_CON_PAIR) => JOY_CON_PAIR_NAME,
         _ => return None,
     })
 }
@@ -1778,6 +1781,7 @@ mod tests {
             "PS5 Controller 1" => Some((0x054C, 0x0CE6, 1)),
             "PS4 Controller 0" => Some((0x054C, 0x09CC, 0)),
             "Nintendo Switch Pro Controller 0" => Some((0x057E, 0x2009, 0)),
+            "Nintendo Switch Joy-Con (L/R) 0" => Some((0x057E, 0x2008, 0)),
             "8BitDo Something 0" => Some((0x2DC8, 0x6001, 0)),
             _ => None,
         };
@@ -1786,6 +1790,7 @@ mod tests {
         assert_eq!(name("PS5 Controller 1").as_deref(), Some("SDL/1/DualSense Wireless Controller"));
         assert_eq!(name("PS4 Controller 0").as_deref(), Some("SDL/0/PS4 Controller"));
         assert_eq!(name("Nintendo Switch Pro Controller 0").as_deref(), Some("SDL/0/Nintendo Switch Pro Controller"));
+        assert_eq!(name("Nintendo Switch Joy-Con (L/R) 0").as_deref(), Some("SDL/0/Nintendo Switch Joy-Con (L/R)"));
         assert_eq!(name("8BitDo Something 0"), None, "a name SDL would give some other way");
         assert_eq!(super::device(&pad("XInput Pad #4", "XInput"), &ids).as_deref(), Some("XInput/3/Gamepad"));
     }

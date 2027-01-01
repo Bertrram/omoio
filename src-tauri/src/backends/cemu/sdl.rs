@@ -61,10 +61,14 @@
 //! Cemu installed (`release::sdl`), and again before every game, which is what
 //! takes a player from one Cemu to the other and back.
 
+use crate::switch_pro::{JOY_CON_LEFT, JOY_CON_PAIR, JOY_CON_PAIR_NAME, JOY_CON_RIGHT};
+
 /// The pads SDL's HID drivers take in Cemu, by vendor and product id, with
 /// which driver it is: Sony's PS5 and PS4 pads and Nintendo's Pro Controller,
-/// which is also what an 8BitDo pad in its Switch mode reports.
-const KNOWN: [(u16, u16, Kind); 6] = [
+/// which is also what an 8BitDo pad in its Switch mode reports. With them, the
+/// one SDL makes of two Joy-Cons (`add_pairs`).
+const KNOWN: [(u16, u16, Kind); 7] = [
+    (NINTENDO, JOY_CON_PAIR, Kind::JoyCons),
     (SONY, 0x0CE6, Kind::Ps5("DualSense Wireless Controller")),
     (SONY, 0x0DF2, Kind::Ps5("DualSense Edge Wireless Controller")),
     (SONY, 0x05C4, Kind::Ps4),
@@ -81,8 +85,10 @@ const NINTENDO: u16 = 0x057E;
 /// GUID from the vendor and product ids alone (`Gamepad::new` in gilrs-core
 /// 0.6.8's `windows_wgi/gamepad.rs`), and the SDL controller list gilrs ships
 /// names those GUIDs (`SDL_GameControllerDB/gamecontrollerdb.txt`, read 8
-/// October 2026). The DualSense Edge shares the DualSense's name there.
-const GILRS_NAMES: [(u16, u16, &str); 6] = [
+/// October 2026). The DualSense Edge shares the DualSense's name there. Two
+/// Joy-Cons have SDL's name in pads.rs.
+const GILRS_NAMES: [(u16, u16, &str); 7] = [
+    (NINTENDO, JOY_CON_PAIR, JOY_CON_PAIR_NAME),
     (SONY, 0x0CE6, "PS5 Controller"),
     (SONY, 0x0DF2, "PS5 Controller"),
     (SONY, 0x05C4, "PS4 Controller"),
@@ -111,6 +117,7 @@ enum Kind {
     Ps5(&'static str),
     Ps4,
     SwitchPro,
+    JoyCons,
 }
 
 /// A HID device as the enumeration of `sdl` on Windows sees it: its attributes
@@ -184,7 +191,7 @@ fn pick(ours: &[&HidPad], ordinal: usize) -> Option<Found> {
     let before = ours[..ordinal].iter().filter(|other| self::guid(other) == Some(guid)).count();
     Some(Found {
         uuid: format!("{before}_{}", hex(&guid)),
-        by_label: pad.sdl == Sdl::Two && kind(pad.vendor, pad.product) == Some(Kind::SwitchPro),
+        by_label: pad.sdl == Sdl::Two && pad.vendor == NINTENDO,
     })
 }
 
@@ -214,6 +221,8 @@ pub fn guid(pad: &HidPad) -> Option<[u8; 16]> {
         Kind::Ps5(name) => rename(&mut guid, pad, name),
         Kind::Ps4 => rename(&mut guid, pad, "PS4 Controller"),
         Kind::SwitchPro => guid[15] = SWITCH_PRO,
+        // Its driver only passes on what the two say.
+        Kind::JoyCons => {}
     }
     Some(guid)
 }
@@ -299,6 +308,7 @@ fn joystick_name(vendor: u16, product: u16, manufacturer: Option<&str>, name: Op
             Some(Kind::Ps5(_)) => "DualSense Wireless Controller",
             Some(Kind::Ps4) => "PS4 Controller",
             Some(Kind::SwitchPro) => "Nintendo Switch Pro Controller",
+            Some(Kind::JoyCons) => JOY_CON_PAIR_NAME,
             None => return format!("0x{vendor:04x}/0x{product:04x}"),
         }
         .as_bytes()
@@ -341,6 +351,29 @@ fn joystick_name(vendor: u16, product: u16, manufacturer: Option<&str>, name: Op
         }
     }
     String::from_utf8_lossy(&full).into_owned()
+}
+
+/// Adds the controller SDL makes of each left and right Joy-Con: a device of
+/// its own with no version and these strings, on Bluetooth in SDL 3 when
+/// either half is (`HIDAPI_CreateCombinedJoyCons`, SDL_hidapijoystick.c, and
+/// `HIDAPI_DriverCombined_InitDevice`, SDL_hidapi_combined.c, release-2.30.3
+/// and release-3.4.20, read 1 January 2027). The halves are then no joysticks
+/// by themselves.
+fn add_pairs(found: &mut Vec<HidPad>) {
+    let halves = |product| found.iter().filter(move |pad| (pad.vendor, pad.product) == (NINTENDO, product));
+    let pairs: Vec<HidPad> = halves(JOY_CON_LEFT)
+        .zip(halves(JOY_CON_RIGHT))
+        .map(|(left, right)| HidPad {
+            vendor: NINTENDO,
+            product: JOY_CON_PAIR,
+            version: 0,
+            manufacturer: Some("Nintendo".to_string()),
+            product_name: Some("Switch Joy-Con (L/R)".to_string()),
+            bluetooth: left.bluetooth || right.bluetooth,
+            sdl: left.sdl,
+        })
+        .collect();
+    found.extend(pairs);
 }
 
 /// What SDL 3 adds to a pad on a cable from the USB device it is part of: the
@@ -566,6 +599,7 @@ pub fn hid_pads(sdl: Sdl) -> Vec<HidPad> {
         }
         let _ = SetupDiDestroyDeviceInfoList(set);
     }
+    add_pairs(&mut found);
     found
 }
 
@@ -701,6 +735,26 @@ mod tests {
             assert!(find(NINTENDO, 0x2009, 0, &[pro.clone()]).unwrap().by_label);
             assert!(!find(NINTENDO, 0x2009, 0, &[in_sdl3(pro)]).unwrap().by_label);
         }
+    }
+
+    #[test]
+    fn two_joy_cons_are_the_one_pad_sdl_makes_of_them() {
+        let half = |product| over_bluetooth(pad(NINTENDO, product, 0x0001, None, Some("Wireless Gamepad")), 0x0001);
+        let mut hid = vec![half(JOY_CON_RIGHT), dualsense(), half(JOY_CON_LEFT), half(JOY_CON_LEFT)];
+        add_pairs(&mut hid);
+        assert_eq!(hid.len(), 5, "the second left one has no right one");
+        // CRC-16 of "Nintendo Switch Joy-Con (L/R)" is 0x0F46.
+        let found = find(NINTENDO, JOY_CON_PAIR, 0, &hid).unwrap();
+        assert_eq!(found.uuid, "0_0300460f7e0500000820000000006800");
+        assert!(found.by_label);
+        assert_eq!(find_named(JOY_CON_PAIR_NAME, 0, &hid), Some(found));
+        assert_eq!(find(NINTENDO, JOY_CON_LEFT, 0, &hid), None, "a half is never a pad");
+
+        let mut hid: Vec<HidPad> = [half(JOY_CON_LEFT), half(JOY_CON_RIGHT)].map(in_sdl3).to_vec();
+        add_pairs(&mut hid);
+        let found = find(NINTENDO, JOY_CON_PAIR, 0, &hid).unwrap();
+        assert_eq!(found.uuid, "0_0500460f7e0500000820000000006800");
+        assert!(!found.by_label);
     }
 
     #[test]

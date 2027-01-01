@@ -30,7 +30,7 @@ import {
   showButtonsAs,
   type KeyLayout,
 } from "../components/padNames";
-import { STEAM, SWITCH_2, TWO_PLAYERS, onlySwitch2, openPadStep } from "../components/padStep";
+import { STEAM, TWO_PLAYERS, cantPlayAlone, openPadStep } from "../components/padStep";
 import {
   DIRECTION,
   FACE,
@@ -753,10 +753,11 @@ export async function renderController(): Promise<View> {
     content.append(back);
   }
   content.append(head, status, checked, note);
-  if (onlySwitch2(view)) {
+  const unfit = cantPlayAlone(view);
+  if (unfit) {
     const unsupported = document.createElement("div");
     unsupported.className = "note plain";
-    unsupported.textContent = SWITCH_2;
+    unsupported.textContent = unfit;
     content.append(unsupported);
   }
   for (const text of new Set(view.in_doubt.map(doubtText))) {
