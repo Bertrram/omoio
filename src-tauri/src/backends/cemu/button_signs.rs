@@ -634,6 +634,7 @@ fn send(plan: &Plan, have: &BTreeMap<u64, Texture>, folder: &Path, server: &Serv
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::game_buttons::{pick, put_back, Kept, Picked};
     use crate::core::pad_layout::Pad;
     use std::io::{BufRead, Write};
     use std::sync::{Arc, Mutex};
@@ -703,6 +704,52 @@ mod tests {
         let none = plan_for(&none, true);
         assert!(none[0].1.iter().all(|(spot, _)| *spot != Spot::Button("RT")));
         assert!(none[2].1.is_empty());
+    }
+
+    /// The signs are made of the very players the emulator is given, so the
+    /// game shows what works wherever it was chosen.
+    #[test]
+    fn a_button_shows_wherever_it_was_chosen_on_every_kind_of_controller() {
+        let family = |family: &str| Pad { family: family.to_string(), ..crate::pads::xinput_slot(0) };
+        // Interact's own, one put there in the settings, one for this game,
+        // and the sign of each.
+        let pads = ["RT", "RB", "LS"];
+        for (pad, [own, settings, game], signs) in [
+            (Pad::keyboard(), ["KeyG", "KeyT", "KeyV"], ["key-G", "key-T", "key-V"]),
+            (family("xbox"), pads, ["trigger-rt", "bumper-rb", "stick-ls"]),
+            (family("playstation"), pads, ["trigger-r2", "bumper-r1", "stick-l3"]),
+            (family("nintendo"), pads, ["trigger-zr", "bumper-r", "stick-ls"]),
+            (family("generic"), pads, ["trigger-r2", "bumper-r1", "stick-l3"]),
+        ] {
+            let kind = pad.family.clone();
+            let layout = |input: &str| Player::with_buttons(pad.clone(), [("RT".to_string(), input.to_string())].into());
+            let shown = |layout: Player, kept: &Kept| {
+                let plan = plan_for(&kept.on_top(vec![layout])[0], true);
+                // The sign over a person is the same button's.
+                assert_eq!(plan[2].1[0].1, name_at(&plan, Spot::Button("RT")), "{kind}");
+                name_at(&plan, Spot::Button("RT")).to_string()
+            };
+            let none = Kept::default();
+            assert_eq!(shown(Player::on(pad.clone()), &none), signs[0], "{kind}: nothing changed");
+            assert_eq!(shown(layout(settings), &none), signs[1], "{kind}: in the settings only");
+
+            let mut kept = Kept::default();
+            let (picked, _) = pick(&TRAP_TEAM.actions, &layout(own), &Picked::new(), "RT", game).unwrap();
+            kept.pick(1, &kind, picked.clone());
+            assert_eq!(shown(layout(own), &kept), signs[2], "{kind}: for this game only");
+            assert_eq!(shown(layout(settings), &kept), signs[2], "{kind}: the settings changed after it");
+            // Another action, changed in the settings later, still follows them.
+            let other = if pad.is_keyboard() { "KeyB" } else { "RS" };
+            let later = Player::with_buttons(pad.clone(), [("West".to_string(), other.to_string())].into());
+            let plan = plan_for(&kept.on_top(vec![later])[0], true);
+            assert_eq!(name_at(&plan, Spot::Button("RT")), signs[2], "{kind}");
+            let wanted = if pad.is_keyboard() { "key-B".to_string() } else { signs[2].replace("-l", "-r") };
+            assert_eq!(name_at(&plan, Spot::Button("West")), wanted, "{kind}");
+
+            let (picked, _) = put_back(&TRAP_TEAM.actions, &layout(settings), &picked, "RT").unwrap();
+            kept.pick(1, &kind, picked);
+            assert_eq!(shown(layout(settings), &kept), signs[1], "{kind}: put back on the settings");
+        }
     }
 
     #[test]

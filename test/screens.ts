@@ -11,10 +11,12 @@ import { askOverBigPicture, playAsked, renderBigPicture, sayOverBigPicture } fro
 import "../src/styles/modes.css";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
+import { gameButtonsScreen } from "../src/bigpicture/gameButtons";
 import { friendScreen } from "../src/bigpicture/friend";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail, renderGamePage } from "../src/components/detail";
 import { watchForDroppedGames } from "../src/components/dropZone";
+import { openGameButtons } from "../src/components/gameButtonsSheet";
 import { firmwareActions } from "../src/components/firmware";
 import { openGameSettings, pictureAndRate } from "../src/components/gameSettingsSheet";
 import { watchForHeldUp } from "../src/components/heldUpSheet";
@@ -1126,6 +1128,141 @@ const OWNED = { title_id: "BLES00001", title: "A game", console: "ps3", features
 const UNREAD = "Omoio couldn't read the copies.";
 const CUT = "This game's file is cut short.";
 const CUT_WARNING = { title: "one", console: "wii", console_name: "Wii", portal: "", rating: "", problem: "", figures: "", better: "", files: CUT };
+
+const KEYS = { device: "Keyboard", name: "Keyboard and mouse", handler: "Keyboard", family: "keyboard" };
+
+/// A game with three actions, answered as src-tauri/src/game_buttons.rs does:
+/// a button in use swaps, and what is the same as the settings is not kept.
+function actionsOf(pad: typeof KEYS, settings: Record<string, string>): { asked: string[]; picked: Record<string, string> } {
+  const names: Record<string, string> = { West: "Attack 1", East: "Attack 2 and confirm", RT: "Interact" };
+  const choices = Object.values(settings).concat(pad.family === "keyboard" ? ["KeyT", "MouseLeft"] : ["LS"]);
+  const sign = (input: string) => ({ name: input, svg: "<svg xmlns='http://www.w3.org/2000/svg'/>" });
+  const kept = { asked: [] as string[], picked: {} as Record<string, string> };
+  let why: string | null = null;
+  const view = () => ({
+    player: 1, players: [1], pad, devices: [pad], plays_with: pad, running: false,
+    actions: Object.entries(names).map(([place, name]) => {
+      const input = kept.picked[place] ?? settings[place];
+      return { id: place, name, fixed: false, sign: sign(input), at: [{ place, inputs: [input], signs: [sign(input)], changed: place in kept.picked }] };
+    }),
+    changed: Object.keys(kept.picked).length > 0,
+    choices: choices.map((input) => ({ input, sign: sign(input) })),
+    refused: pad.family === "keyboard" ? [["Tab", "Tab opens the portal menu, so it can't be a button in the game."]] : [],
+    pictures: { on: why === null, yours: why === null, why },
+  });
+  const change = (next: Record<string, string>, moved: string[] = []) => {
+    const undo = { player: 1, picked: kept.picked };
+    kept.picked = Object.fromEntries(Object.entries(next).filter(([place, input]) => settings[place] !== input));
+    return { buttons: view(), moved: moved.map((place) => ({ action: place, button: place, inputs: [next[place]] })), undo };
+  };
+  answer("game_buttons", view);
+  answer("set_game_button", ({ place, input }) => {
+    kept.asked.push(`${place} ${input}`);
+    const now: Record<string, string> = { ...settings, ...kept.picked };
+    const other = Object.keys(now).find((each) => each !== place && now[each] === input);
+    return change({ ...now, ...(other ? { [other]: now[place] } : {}), [place]: input }, other ? [other] : []);
+  });
+  answer("reset_game_button", ({ place }) => change(Object.fromEntries(Object.entries(kept.picked).filter(([each]) => each !== place))));
+  answer("reset_game_buttons", () => change({}));
+  answer("undo_game_buttons", ({ undo }) => ((kept.picked = undo.picked), view()));
+  answer("show_game_buttons", ({ on }) => ((why = on ? null : "off"), view()));
+  return kept;
+}
+
+const LETTERS = { West: "KeyJ", East: "KeyE", RT: "KeyG" };
+const press = (code: string) => window.dispatchEvent(new KeyboardEvent("keydown", { code, key: code, bubbles: true, cancelable: true }));
+
+test("A game's buttons are picked with the keyboard alone: one in use swaps, says so and can be undone", async () => {
+  const kept = actionsOf(KEYS, LETTERS);
+  await openGameButtons({ title_id: "TRAP", title: "Trap Team" });
+  const sheet = document.querySelector<HTMLElement>(".sheet")!;
+  const row = (id: string) => sheet.querySelector<HTMLElement>(`[data-key="act:${id}"]`)!;
+  const shows = (id: string) => row(id).querySelector("img")?.alt;
+  check(row("RT").textContent!.includes("From your controller settings"), row("RT").textContent!);
+
+  row("RT").focus();
+  row("RT").click();
+  check(row("RT").textContent!.includes("Press a key or click"), "the row waits");
+  press("Tab");
+  check(sheet.textContent!.includes("Tab opens the portal menu"), "why Tab can't be one");
+  press("KeyE");
+  await until(() => shows("RT") === "E", "E on it");
+  check(shows("East") === "G", `the one it took from: ${shows("East")}`);
+  check(row("East").textContent!.includes("Swapped with Interact."), row("East").textContent!);
+  check(row("RT").textContent!.includes("Only in this game"), "where it comes from");
+  await until(() => document.activeElement === row("RT"), "the keyboard stays on the row");
+
+  buttonSaying("Undo", sheet).click();
+  await until(() => shows("RT") === "G" && shows("East") === "E", "both as they were");
+  await until(() => document.activeElement === row("East"), "the keyboard is on the action, not at the top");
+
+  // Escape ends the wait and nothing else.
+  row("RT").click();
+  press("Escape");
+  await until(() => !row("RT").textContent!.includes("Press a key"), "the wait ends");
+  check(document.contains(sheet) && !sheet.closest<HTMLElement>(".scrim")!.inert, "Escape closed the sheet too");
+
+  row("RT").click();
+  press("KeyT");
+  await until(() => shows("RT") === "T", "a free key");
+  buttonSaying("Use controller settings", sheet).click();
+  await until(() => shows("RT") === "G", "one back on the settings");
+  check(Object.keys(kept.picked).length === 0, "nothing is left for the game");
+  check(!sheet.contains(row("RT").parentElement!.querySelector(`[data-key="back:RT"]`)), "nothing to go back from");
+
+  row("West").click();
+  press("KeyT");
+  await until(() => shows("West") === "T", "another");
+  buttonSaying("Reset buttons", sheet).click();
+  await until(() => sheet.textContent!.includes("Every button follows your controller settings."), "all back");
+  check(kept.asked.join() === "RT KeyE,RT KeyT,West KeyT", kept.asked.join());
+
+  sheet.querySelector<HTMLElement>("[role=switch]")!.click();
+  await until(() => sheet.textContent!.includes("The game shows its own buttons. Yours still work."), "what the game shows now");
+});
+
+test("Two actions on one button are said, as when the settings changed after the game's choice", async () => {
+  actionsOf(KEYS, { ...LETTERS, West: "KeyG" });
+  await openGameButtons({ title_id: "TRAP", title: "Trap Team" });
+  const row = document.querySelector<HTMLElement>('.sheet [data-key="act:RT"]')!;
+  check(row.textContent!.includes("From your controller settings. Attack 1 has the same button."), row.textContent!);
+});
+
+test("A game's buttons are picked with a pad alone in Big Picture, and from a list when it is away", async () => {
+  const kept = actionsOf(PAD, { West: "West", East: "East", RT: "RT" });
+  const { kit, show } = bigPictureKit();
+  let recorded = 0;
+  kit.record = async (_title, _text, device) => (recorded++, device === PAD.device ? "East" : null);
+  answer("pad_input", () => []);
+  const page = show(gameButtonsScreen(kit, { ...OWNED, title_id: "TRAP" }, "home"));
+  const row = (id: string) => page.querySelector<HTMLElement>(`[data-key="act:${id}"]`)!;
+  await until(() => row("RT"), "the actions");
+  row("RT").click();
+  await until(() => row("East").textContent!.includes("Swapped with Interact."), "the swap");
+  check(recorded === 1 && row("RT").querySelector("img")!.alt === "B", "B on it");
+  page.querySelector<HTMLElement>('[data-key="undo:East"]')!.click();
+  await until(() => !page.querySelector('[data-key^="undo:"]') && row("RT").querySelector("img")!.alt === "RT", "undone");
+
+  answer("pad_input", () => null);
+  kit.pick = async (_title, choices) => choices.find(({ value }) => value === "LS")!.value;
+  row("RT").click();
+  await until(() => kept.picked.RT === "LS", "one from the list");
+  check(recorded === 1, "it waited for a pad that isn't there");
+});
+
+test("The controller settings say which games show the buttons chosen there", async () => {
+  const game = { ...OWNED, title_id: "TRAP", title: "Trap Team", set_up: true, features: { ...OWNED.features, actions: true } };
+  store.setGames([game, { ...OWNED, set_up: true }]);
+  actionsOf(PAD, { West: "West", East: "East", RT: "RT" });
+  const said = "The buttons you choose here are also the ones you see inside Trap Team.";
+  const page = await controllersPage();
+  await until(() => page.textContent!.includes(said), "the line");
+  answer("game_buttons", () => null);
+  const other = await controllersPage();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  check(!other.textContent!.includes("The buttons you choose here"), "said of a game that doesn't");
+  store.setGames([]);
+});
 
 test("A copy that is cut short is told of before it goes in, and can go in all the same", async () => {
   answer("dropped_kind", () => "other");

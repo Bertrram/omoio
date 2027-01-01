@@ -13,7 +13,8 @@ import {
   type GamePictures,
   type UndoButtons,
 } from "../api";
-import { said, t } from "../language";
+import { list, said, t } from "../language";
+import { store } from "../state";
 import { keyName, keyboardLayout, nameOf, type KeyLayout } from "./padNames";
 import { DIRECTION } from "./padStage";
 
@@ -25,7 +26,6 @@ export const SHOW_MINE = t("Show my buttons in the game");
 export const ONLY_HERE = t("Only in this game");
 export const FROM_SETTINGS = t("From your controller settings");
 export const USE_SETTINGS = t("Use controller settings");
-export const FOLLOW_SETTINGS = t("Buttons you don't change here follow your controller settings.");
 export const BY_STICK = t("Always the stick on a controller");
 
 export const onKeyboard = (now: GameButtons) => now.pad.family === "keyboard";
@@ -59,6 +59,21 @@ export function otherPadWords({ player, pad, plays_with }: GameButtons): string 
   return plays_with.handler === "None"
     ? t("Player {n} has no controller now. These count when they play with {name}.", { n: player, name })
     : t("Player {n} plays with {other} now. These count when they play with {name}.", { n: player, other: said(plays_with.name), name });
+}
+
+/// Which games show in their own hints and menus what is chosen under
+/// Controllers, for the line there. Empty when none does. `scope` is
+/// the game whose own layout is open, if one is.
+export async function shownInGames(scope = ""): Promise<string> {
+  const games = (store.get().games ?? []).filter((game) => game.set_up && game.features.actions && (!scope || game.title_id === scope));
+  const found = await Promise.all(games.map((game) => gameButtons(game.title_id, 1, null).catch(() => null)));
+  const shows = games.filter((_, at) => found[at] && [null, "first_start"].includes(found[at].pictures.why));
+  const words = [];
+  if (shows.length > 0) {
+    words.push(t("The buttons you choose here are also the ones you see inside {games}.", { games: list(shows.map((game) => game.title)) }));
+  }
+  if (scope && found[0]?.changed) words.push(t("Some are chosen only for this game, and those count first."));
+  return words.join(" ");
 }
 
 /// A button as the game will show it. The drawing is Omoio's own.
@@ -117,6 +132,19 @@ export class ButtonsOf {
   signs({ at, sign }: GameAction): [ButtonSign, string][] {
     if (at.length > 1) return sign ? [[sign, at.flatMap(({ inputs }) => inputs.slice(0, 1)).map((input) => this.name(input)).join(", ")]] : [];
     return at[0].signs.map((each, n) => [each, this.name(at[0].inputs[n])]);
+  }
+
+  /// What stands under an action: what the last change did to it, or where
+  /// its button comes from.
+  under(action: GameAction): string {
+    const told = this.told.get(action.id);
+    if (told) return told;
+    if (action.fixed) return BY_STICK;
+    const from = action.at.some((each) => each.changed) ? ONLY_HERE : FROM_SETTINGS;
+    // Two can meet on one button when it is changed in the settings later.
+    const on = (other: GameAction) => other.at.flatMap(({ inputs }) => inputs);
+    const same = this.now!.actions.find((other) => other.id !== action.id && on(other).some((input) => on(action).includes(input)));
+    return same ? `${from}. ${t("{action} has the same button.", { action: said(same.name) })}` : from;
   }
 
   /// Gives an action the button `ask` comes back with, or one for each way of

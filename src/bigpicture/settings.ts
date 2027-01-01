@@ -63,6 +63,7 @@ import {
   type Trophies,
 } from "../api";
 import { icon } from "../components/icons";
+import { GAME_BUTTONS, shownInGames } from "../components/gameButtons";
 import { changedCount, putAllBack, GRAPHICS_COME_BACK, GROUP_TITLES, nothingFaster, nothingLarger, OMOIOS_CHOICE, PICTURE_AND_RATE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY, FRAMES, onlySixty, pastScreen, rateWords } from "../components/gameSettingsSheet";
 import {
   ASK_HINT,
@@ -200,6 +201,8 @@ interface Controllers {
   portal: string;
   /// A value of BUTTONS_AS.
   shownAs: string;
+  /// Which games show the buttons chosen here, or nothing.
+  inGames: string;
 }
 
 interface System {
@@ -431,8 +434,8 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
   function drawControllers(): HTMLElement[] {
     if (!controllers) {
       return load("controllers", async () => {
-        const [view, portal, settings] = await Promise.all([controllerView(""), portalButton(), getSettings()]);
-        controllers = { view, portal, shownAs: settings.buttons_shown_as ?? "" };
+        const [view, portal, settings, inGames] = await Promise.all([controllerView(""), portalButton(), getSettings(), shownInGames()]);
+        controllers = { view, portal, shownAs: settings.buttons_shown_as ?? "", inGames };
       });
     }
     const { view } = controllers;
@@ -488,6 +491,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         BUTTONS_AS_HELP
       )
     );
+    if (buttons.inGames) rows.push(row("pad:in-games", GAME_BUTTONS, t("On the game's page"), undefined, buttons.inGames));
     const chord = h("span", "bp-row-value bp-caps");
     chord.innerHTML = `${cap("Back")}<span>+</span>${cap("Start")}`;
     rows.push(row("pad:chord", t("Back to Big Picture from a game"), chord, undefined, t("Press both together while playing.")));

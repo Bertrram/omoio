@@ -1,10 +1,7 @@
 import { padInput, type Game, type GameAction } from "../api";
 import {
-  BY_STICK,
   ButtonsOf,
-  FOLLOW_SETTINGS,
   GAME_BUTTONS,
-  ONLY_HERE,
   SHOW_MINE,
   USE_SETTINGS,
   onKeyboard,
@@ -20,6 +17,9 @@ import { h, listPage, navButton, row, switchRow, type Kit, type Screen, type Sec
 /// (components/gameButtonsSheet.ts).
 export function gameButtonsScreen(kit: Kit, game: Game, section: Section): Screen {
   let asked = false;
+  /// The action whose small button was pressed last. That button goes as it
+  /// is used, and the highlight then goes to its action.
+  let beside = "";
   const buttons = new ButtonsOf(game, () => kit.redraw(screen));
 
   async function change(action: GameAction): Promise<void> {
@@ -44,18 +44,21 @@ export function gameButtonsScreen(kit: Kit, game: Game, section: Section): Scree
       value.append(signImage(sign, name));
     });
     const changed = action.at.some((each) => each.changed);
-    const hint = buttons.told.get(action.id) ?? (action.fixed ? BY_STICK : changed ? ONLY_HERE : undefined);
-    const made = row(`act:${action.id}`, said(action.name), value, action.fixed ? undefined : () => void change(action), hint);
+    const made = row(`act:${action.id}`, said(action.name), value, action.fixed ? undefined : () => void change(action), buttons.under(action));
     if (!action.fixed) made.dataset.hint = t("Change");
-    const beside = h("div", "bp-act");
-    beside.append(made);
-    if (buttons.undo && buttons.undoAt === action.id) beside.append(small(`undo:${action.id}`, t("Undo"), () => void buttons.takeBack()));
-    else if (changed) beside.append(small(`back:${action.id}`, USE_SETTINGS, () => void buttons.putBack(action)));
-    return beside;
+    const both = h("div", "bp-act");
+    both.append(made);
+    if (buttons.undo && buttons.undoAt === action.id) both.append(small(action, "undo", t("Undo"), () => void buttons.takeBack()));
+    else if (changed) both.append(small(action, "back", USE_SETTINGS, () => void buttons.putBack(action)));
+    return both;
   }
 
-  function small(key: string, words: string, run: () => void): HTMLElement {
-    const made = navButton("bp-btn", key, run, "rows");
+  function small({ id }: GameAction, what: string, words: string, run: () => void): HTMLElement {
+    const press = () => {
+      beside = id;
+      run();
+    };
+    const made = navButton("bp-btn", `${what}:${id}`, press, "rows");
     made.textContent = words;
     return made;
   }
@@ -93,7 +96,7 @@ export function gameButtonsScreen(kit: Kit, game: Game, section: Section): Scree
 
   const screen: Screen = {
     section,
-    first: () => (buttons.now ? `act:${buttons.now.actions[0].id}` : "act:none"),
+    first: () => (buttons.now ? `act:${beside || buttons.now.actions[0].id}` : "act:none"),
     padsChanged: () => void buttons.read(),
     draw() {
       const { page, list } = listPage(game.title, GAME_BUTTONS);
@@ -107,7 +110,7 @@ export function gameButtonsScreen(kit: Kit, game: Game, section: Section): Scree
         list.append(failed ? row("act:none", failed, "") : h("div", "bp-quiet", t("Reading…")));
         return page;
       }
-      list.append(h("p", "bp-list-note", `${whenWords(game.title, now.running)} ${FOLLOW_SETTINGS}`));
+      list.append(h("p", "bp-list-note", whenWords(game.title, now.running)));
       if (failed) {
         const why = h("p", "bp-list-note", failed);
         why.setAttribute("role", "alert");

@@ -316,7 +316,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       <div class="playbar-end">
         <button class="btn" id="detail-settings-top">${icon("settings-2")}${t("Game settings")}</button>
         <button class="btn" id="detail-controls">${icon("gamepad-2")}${t("Controls")}</button>
-        <button class="btn gone" id="detail-buttons">${GAME_BUTTONS}</button>
+        <button class="btn gone" id="detail-buttons">${icon("keyboard")}${GAME_BUTTONS}</button>
       </div>
     </div>
     <div class="start-says">

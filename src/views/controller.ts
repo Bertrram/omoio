@@ -1,7 +1,6 @@
 import {
   controllerView,
   forgetController,
-  gameButtons,
   CONSOLE_SHORT,
   getSettings,
   padInput,
@@ -47,13 +46,13 @@ import {
   type Callout,
 } from "../components/padStage";
 import { LISTEN_MS, waitForKey } from "../components/waitForPress";
-import { GAME_BUTTONS } from "../components/gameButtons";
+import { GAME_BUTTONS, shownInGames } from "../components/gameButtons";
 import { openGameButtons } from "../components/gameButtonsSheet";
 import { asksAboutPortal, onPortalChange, portalNow, realPortalRows } from "../components/realPortal";
 import { section } from "../components/settingRow";
 import { store } from "../state";
 import type { View } from "./view";
-import { list, orList, parts, plural, said, t } from "../language";
+import { orList, parts, plural, said, t } from "../language";
 
 /// The player whose buttons are on screen, and whether the directions are
 /// open. Kept across redraws, so a change does not jump back to player 1.
@@ -271,22 +270,6 @@ function ownRemotesSection(own: boolean[], bluetooth: boolean): HTMLElement {
   return section(null, about.row, ...players);
 }
 
-/// Which games show in their own hints and menus what is chosen here. Filled in
-/// once their emulators have said so.
-function shownInGames(scope: string): HTMLElement {
-  const line = document.createElement("div");
-  line.className = "note plain";
-  const games = (store.get().games ?? []).filter((game) => game.set_up && game.features.actions && (!scope || game.title_id === scope));
-  void Promise.all(games.map((game) => gameButtons(game.title_id, 1, null).catch(() => null))).then((found) => {
-    const shows = games.filter((_, at) => found[at] && [null, "first_start"].includes(found[at].pictures.why));
-    line.textContent = [
-      shows.length > 0 ? t("The buttons you choose here are also the ones you see inside {games}.", { games: list(shows.map((game) => game.title)) }) : "",
-      scope && found[0]?.changed ? t("Some are chosen only for this game, and those count first.") : "",
-    ].join(" ").trim();
-  });
-  return line;
-}
-
 const PADS_EVERY_MS = 1000;
 /// What a new drawing of the page would cut short. An older WebView2 can't
 /// say that a list is open, only that it has the keyboard.
@@ -448,7 +431,7 @@ function keyboardBoard(
         keys: view.keyboard.keys,
         refused: view.keyboard.refused,
         took: (input) => take(place, input),
-        refuses: (why) => (live.textContent = why ?? t("That key belongs to Windows or the emulators, so it can't be a button.")),
+        refuses: (why) => (live.textContent = why ? said(why) : t("That key belongs to Windows or the emulators, so it can't be a button.")),
         over() {
           stop();
           live.textContent = "";
@@ -689,7 +672,10 @@ export async function renderController(): Promise<View> {
     back.onclick = () => store.setView("library");
     content.append(back);
   }
-  content.append(head, status, checked, note, shownInGames(scope));
+  const inGames = document.createElement("div");
+  inGames.className = "note plain";
+  void shownInGames(scope).then((words) => (inGames.textContent = words));
+  content.append(head, status, checked, note, inGames);
   const unfit = cantPlayAlone(view);
   if (unfit) {
     const unsupported = document.createElement("div");

@@ -2,11 +2,8 @@ import { padInput, type Game, type GameAction, type GameButtons } from "../api";
 import { said, t } from "../language";
 import { node } from "../menu/dom";
 import {
-  BY_STICK,
   ButtonsOf,
-  FOLLOW_SETTINGS,
   GAME_BUTTONS,
-  ONLY_HERE,
   SHOW_MINE,
   USE_SETTINGS,
   onKeyboard,
@@ -56,7 +53,7 @@ export async function openGameButtons(game: Pick<Game, "title_id" | "title">): P
 
   function draw(): void {
     const { now } = buttons;
-    when.textContent = `${whenWords(game.title, now?.running ?? false)} ${FOLLOW_SETTINGS}`;
+    when.textContent = whenWords(game.title, now?.running ?? false);
     live.textContent = buttons.failed || buttons.told.get("") || "";
     live.classList.toggle("bad", buttons.failed !== "");
     undoAll.classList.toggle("gone", !buttons.undo || buttons.undoAt !== "");
@@ -92,19 +89,22 @@ export async function openGameButtons(game: Pick<Game, "title_id" | "title">): P
     pick.dataset.key = `act:${action.id}`;
     const words = node("span", "act-words");
     words.append(node("span", "act-name", said(action.name)));
-    const told = buttons.told.get(action.id);
     const changed = action.at.some((each) => each.changed);
-    const under = told ?? (action.fixed ? BY_STICK : changed ? ONLY_HERE : "");
-    if (under) words.append(node("span", told ? "act-under told" : "act-under", under));
+    words.append(node("span", buttons.told.has(action.id) ? "act-under told" : "act-under", buttons.under(action)));
     pick.append(words, inputsOf(action));
     pick.classList.toggle("listening", waiting?.id === action.id);
     if (!action.fixed) pick.onclick = () => void change(action);
     made.append(pick);
     if (buttons.undo && buttons.undoAt === action.id) {
-      made.append(linkButton(t("Undo"), `undo:${action.id}`, () => void buttons.takeBack()));
+      made.append(linkButton(t("Undo"), `undo:${action.id}`, () => {
+        pick.focus({ preventScroll: true });
+        void buttons.takeBack();
+      }));
     } else if (changed) {
       made.append(linkButton(USE_SETTINGS, `back:${action.id}`, () => {
         stop();
+        // This button goes, and the keyboard would start over at the top.
+        list.querySelector<HTMLElement>(`[data-key="act:${action.id}"]`)?.focus({ preventScroll: true });
         void buttons.putBack(action);
       }));
     }

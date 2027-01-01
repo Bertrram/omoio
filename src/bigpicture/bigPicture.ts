@@ -1246,7 +1246,8 @@ function drawHints(): void {
   } else if (starting) {
     shown.push(hint("East", t("Cancel")));
   } else if (modal?.capture) {
-    shown.push(hint("East", t("Cancel")));
+    // On the pad being asked, that button is an answer as any other.
+    if (modal.capture !== "pad" || source !== "pad") shown.push(hint("East", t("Cancel")));
   } else if (modal) {
     shown.push(hint("South", current?.dataset.hint ?? t("Select")), hint("East", t("Cancel")));
   } else if (menuOpen) {
