@@ -138,10 +138,12 @@ fn rpcs3_names(plugged: &[Plugged]) -> Vec<(&'static str, String)> {
         .map(|p| {
             let sony = p
                 .ids
-                .filter(|(vendor, _)| *vendor == SONY)
+                .filter(|(vendor, _)| *vendor == SONY && cfg!(windows))
                 .and_then(|(_, product)| SONY_PADS.iter().find(|(id, ..)| *id == product));
             match sony {
                 Some((_, handler, prefix)) => (*handler, prefix.to_string()),
+                // On Linux SDL has the name from Omoio (linux/evdev.rs).
+                None if cfg!(not(windows)) => ("SDL", format!("{} ", p.pad.name)),
                 None => ("SDL", format!("{} ", sdl_name(&p.pad, p.ids))),
             }
         })
@@ -183,7 +185,8 @@ fn rpcs3_pad(pad: &Pad, plugged: &[Plugged]) -> (String, String) {
     // player's pad as unplugged (`pad_thread::Init`, pad_thread.cpp lines
     // 160 to 213, and the handler's name in pad_config_types.cpp line 11, at
     // 222754bf, read 14 October 2026).
-    if pad.is_none() {
+    // RPCS3 for Linux has no XInput, so a player waiting on one has none either.
+    if pad.is_none() || (cfg!(not(windows)) && pad.handler == "XInput") {
         return ("Null".to_string(), String::new());
     }
     if let Some(at) = plugged
@@ -198,7 +201,7 @@ fn rpcs3_pad(pad: &Pad, plugged: &[Plugged]) -> (String, String) {
 
 /// RPCS3's own slot for a Sony pad, from the name the layout keeps.
 fn sony_slot(pad: &Pad) -> Option<(String, String)> {
-    let (name, number) = pad.device.rsplit_once(' ').filter(|_| pad.handler == "SDL")?;
+    let (name, number) = pad.device.rsplit_once(' ').filter(|_| pad.handler == "SDL" && cfg!(windows))?;
     let (_, handler, prefix) = SONY_BY_NAME.iter().find(|(gilrs, ..)| *gilrs == name)?;
     Some((handler.to_string(), format!("{prefix}{}", number.parse::<u32>().ok()? + 1)))
 }

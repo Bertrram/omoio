@@ -7,7 +7,7 @@
 //! filling the screen and coming to the front, which it is asked for.
 
 use std::cell::Cell;
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::os::raw::{c_int, c_long, c_uchar, c_ulong};
 use std::ptr::null_mut;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -163,6 +163,12 @@ impl Server {
         }
     }
 
+    fn symbol(&self, scan: u16, group: c_int) -> Option<c_ulong> {
+        let key = crate::raw_input::x11_code(scan)?;
+        // SAFETY: only takes numbers, and one X11 doesn't know gives 0.
+        Some(unsafe { (self.x.XkbKeycodeToKeysym)(self.display, key, group, 0) }).filter(|&symbol| symbol != 0)
+    }
+
     /// Asks the window manager.
     fn ask(&self, window: c_ulong, name: &str, said: [c_long; 3]) -> bool {
         self.send(self.root, xlib::SubstructureRedirectMask | xlib::SubstructureNotifyMask, window, name, said)
@@ -265,4 +271,36 @@ pub fn set_title(window: isize, title: &str) {
             (x.x.XChangeProperty)(x.display, window as c_ulong, name, text, 8, xlib::PropModeReplace, title.as_ptr(), title.len() as c_int)
         }
     });
+}
+
+/// What the key with this scan code types with nothing else held, on the
+/// keyboard layout in use now.
+pub fn typed(scan: u16) -> Option<char> {
+    of(|x| {
+        // SAFETY: all zeroes is a valid state, and it outlives the call. 0x100 is
+        // `XkbUseCoreKbd` (XKB.h).
+        let group = unsafe {
+            let mut state: xlib::XkbStateRec = std::mem::zeroed();
+            (x.x.XkbGetState)(x.display, 0x100, &mut state);
+            c_int::from(state.group)
+        };
+        gtk::gdk::keys::Key::from(x.symbol(scan, group)? as u32).to_unicode()
+    })
+    .flatten()
+}
+
+/// X11's word for the key with this scan code, as Dolphin names it
+/// (`Key::GetNameForKeyCode`, Xlib/XInput2.cpp, Dolphin 2612): by the first
+/// layout that has it, with a letter in upper case.
+pub fn key_name(scan: u16) -> Option<String> {
+    of(|x| {
+        let symbol = (0..8).find_map(|group| x.symbol(scan, group))?;
+        let symbol = if (0x61..=0x7A).contains(&symbol) { symbol - 0x20 } else { symbol };
+        // SAFETY: the word is X11's own and stays.
+        unsafe {
+            let name = (x.x.XKeysymToString)(symbol);
+            (!name.is_null()).then(|| CStr::from_ptr(name).to_string_lossy().into_owned())
+        }
+    })
+    .flatten()
 }

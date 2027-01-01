@@ -412,7 +412,12 @@ fn home(player: &Player) -> String {
 }
 
 /// Dolphin's device for the keyboard and mouse together.
+#[cfg(windows)]
 const KEYBOARD_MOUSE: &str = "DInput/0/Keyboard Mouse";
+/// On X11, by the X server's own name for the two (`KeyboardMouse::GetName`,
+/// Xlib/XInput2.cpp, Dolphin 2612).
+#[cfg(not(windows))]
+const KEYBOARD_MOUSE: &str = "XInput2/0/Virtual core pointer";
 
 /// Dolphin's names for the keys a player can be given, by DirectInput key
 /// code (`named_keys`, InputCommon/ControllerInterface/DInput/NamedKeys.h,
@@ -422,6 +427,7 @@ const KEYBOARD_MOUSE: &str = "DInput/0/Keyboard Mouse";
 /// DInputKeyboardMouse.cpp line 81), whose codes are the keys' scan codes,
 /// so a key is named by where it sits whatever the keyboard layout, as
 /// Omoio's keys are, and no layout is looked up.
+#[cfg(any(windows, test))]
 const NAMED_KEYS: [(u8, &str); 80] = [
     (0x1E, "A"),
     (0x30, "B"),
@@ -509,6 +515,7 @@ const NAMED_KEYS: [(u8, &str); 80] = [
 /// extended key, 0xE0 in the high byte, is its low byte with the top bit
 /// set in DirectInput's codes (`DIK_NUMPADENTER` 0x9C for 0xE0 0x1C, in
 /// dinput.h).
+#[cfg(any(windows, test))]
 fn key_name(scan: u16) -> Option<&'static str> {
     let code = match scan >> 8 {
         0 if scan < 0x80 => scan as u8,
@@ -548,18 +555,41 @@ const COUNTS_FOR_FULL_STICK: f64 = 8.0;
 ///   within 10 ms; not 0, which would divide by nothing when two readings
 ///   come at the same instant. Up is the mouse moving away, `Y-`, as screen
 ///   rows count down (Dolphin's own pointer up is `Cursor Y-`).
-/// - The wheel is `RelativeMouse Z`, a press of a tenth of a second for
+///   On X11 Dolphin has divided by the eight itself (`RelativeMouse::GetState`,
+///   Xlib/XInput2.cpp, 2612), and counts the buttons from 1 as X11 does, with
+///   the middle one second and the side ones 8 and 9.
+/// - The wheel is `RelativeMouse Z`, which grows as it turns up, on X11 as it
+///   turns down, a press of a tenth of a second for
 ///   each notch (`PulseExpression`, FunctionExpression.cpp lines 585 to
 ///   635): a notch alone is gone by the next reading, which a game reading
 ///   its buttons once a frame could miss.
 fn keyboard_input(input: &str, mouse: u32) -> Option<String> {
-    if let Some(name) = crate::core::keys::scan_code(input).and_then(key_name) {
+    #[cfg(windows)]
+    let key = crate::core::keys::scan_code(input).and_then(key_name);
+    #[cfg(not(windows))]
+    let key = crate::core::keys::scan_code(input).and_then(crate::linux::x11::key_name);
+    if let Some(name) = key {
         return Some(format!("`{name}`"));
     }
     let moved = |axis: &str| {
-        let scale = f64::from(mouse) / (100.0 * COUNTS_FOR_FULL_STICK);
+        let scale = f64::from(mouse) / (100.0 * if cfg!(windows) { COUNTS_FOR_FULL_STICK } else { 1.0 });
         format!("smooth(min(`RelativeMouse {axis}` * {scale}, 1), 0.01, 0.05)")
     };
+    if cfg!(not(windows)) {
+        let other = match input {
+            "MouseLeft" => "`Click 1`",
+            "MouseRight" => "`Click 3`",
+            "MouseMiddle" => "`Click 2`",
+            "MouseBack" => "`Click 8`",
+            "MouseForward" => "`Click 9`",
+            "WheelUp" => "pulse(`RelativeMouse Z-`, 0.1)",
+            "WheelDown" => "pulse(`RelativeMouse Z+`, 0.1)",
+            _ => "",
+        };
+        if !other.is_empty() {
+            return Some(other.to_string());
+        }
+    }
     Some(match input {
         "MouseLeft" => "`Click 0`".to_string(),
         "MouseRight" => "`Click 1`".to_string(),
@@ -647,6 +677,12 @@ fn device(pad: &Pad, ids: UsbIds) -> Option<String> {
     }
     if let Some(slot) = pad.omoio_slot() {
         return Some(format!("DSUClient/{slot}/{SERVER_NAME}"));
+    }
+    if cfg!(not(windows)) {
+        // SDL has the pad's name from Omoio, and both count those with the same
+        // alike (linux/evdev.rs).
+        let number = pad.device.strip_prefix(&pad.name)?.trim();
+        return (pad.handler == "SDL").then(|| format!("SDL/{number}/{}", pad.name));
     }
     if let Some(slot) = xinput_slot(pad) {
         return Some(format!("XInput/{slot}/Gamepad"));

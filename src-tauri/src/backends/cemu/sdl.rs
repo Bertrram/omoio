@@ -251,7 +251,7 @@ fn create_guid(
 }
 
 /// `SDL_crc16`: CRC-16 with the reversed polynomial 0xA001, from 0.
-fn crc16(data: &[u8]) -> u16 {
+pub(crate) fn crc16(data: &[u8]) -> u16 {
     data.iter().fold(0u16, |crc, &byte| {
         let mut r = (crc as u8) ^ byte;
         let mut low = 0u16;

@@ -3065,7 +3065,8 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
     // pad a player already has that is not plugged in right now.
     let unread = if connected.is_empty() { unread_controllers() } else { 0 };
     // The slot a friend's own pad has in a PS3 game is nobody else's.
-    let mut pads = crate::pads::xinput_slots();
+    // Linux has no slots.
+    let mut pads = if cfg!(windows) { crate::pads::xinput_slots() } else { Vec::new() };
     if let Some(friends) = crate::pads::apart() {
         pads.retain(|pad| *pad != crate::pads::xinput_slot(friends));
     }

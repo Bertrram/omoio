@@ -1,6 +1,6 @@
 //! Azahar's window on Linux, through X11 (x11.rs): known by its title, given
 //! one where a game has no name, and closed. What its titles mean, and why, is
-//! in backends/azahar/window.rs. It can't be paused here.
+//! in backends/azahar/window.rs.
 
 use crate::linux::x11;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -54,8 +54,10 @@ pub fn prepare(pid: u32, name: String) {
     });
 }
 
+/// The game goes on, but hears no pad (evdev.rs) and no key, as its window
+/// isn't in front.
 pub fn pause(_pid: u32, _paused: bool) -> Result<(), String> {
-    Err("Omoio can't pause Azahar on Linux yet.".to_string())
+    Ok(())
 }
 
 pub fn ask_to_close(pid: u32) -> bool {

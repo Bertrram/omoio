@@ -338,7 +338,8 @@ pub fn seat_past(players: &mut [Player], unread: &[Pad], connected: &[Pad], seat
 /// Players otherwise wait on the XInput slots, so a lone PlayStation pad
 /// would sit unused until someone picked it. An Xbox-style pad is left
 /// alone even when it shows up without its XInput slot, as one does for a
-/// moment while it is switched on or off. A pad a player already has is
+/// moment while it is switched on or off. Linux has no such slots, and there it
+/// is a pad like any other. A pad a player already has is
 /// never moved, and player 1's own pad cannot be plugged in, since this one
 /// is the only one. Their buttons stay as they were. Player 1 with no
 /// controller chosen (`Pad::none`) keeps none, and player 1 on the keyboard
@@ -347,7 +348,7 @@ pub fn give_lone_pad(players: &mut [Player], connected: &[Pad]) -> bool {
     let [pad] = connected else {
         return false;
     };
-    let xbox = pad.handler == "XInput" || pad.family == "xbox";
+    let xbox = pad.handler == "XInput" || (cfg!(windows) && pad.family == "xbox");
     if xbox || players.iter().any(|p| p.pad.device == pad.device) {
         return false;
     }

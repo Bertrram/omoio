@@ -54,6 +54,9 @@ fn family_of(vendor: Option<u16>) -> &'static str {
         Some(SONY) => "playstation",
         Some(NINTENDO) => "nintendo",
         Some(MICROSOFT) => "xbox",
+        // The Steam Deck's own pad, and the one Steam makes of any other.
+        #[cfg(not(windows))]
+        Some(0x28DE) => "xbox",
         _ => "generic",
     }
 }
@@ -362,6 +365,23 @@ fn hid_layout(pad: &gilrs::Gamepad) -> crate::hid_pad::Layout {
     crate::hid_pad::Layout::new(buttons.chain(triggers), sticks.map(axis))
 }
 
+/// Where a pad gilrs reads has each place, for the emulators: by Linux's code,
+/// a stick's two ways as one (linux/evdev.rs).
+#[cfg(not(windows))]
+fn linux_places(pad: &gilrs::Gamepad) -> Vec<(&'static str, u32)> {
+    use gilrs::Axis;
+    let buttons = PLACES.iter().filter_map(|&(button, place)| Some((place, pad.button_code(button)?.into_u32())));
+    let axes = [
+        (Axis::LeftZ, "LT"),
+        (Axis::RightZ, "RT"),
+        (Axis::LeftStickX, "LS X"),
+        (Axis::LeftStickY, "LS Y"),
+        (Axis::RightStickX, "RS X"),
+        (Axis::RightStickY, "RS Y"),
+    ];
+    buttons.chain(axes.into_iter().filter_map(|(axis, place)| Some((place, pad.axis_code(axis)?.into_u32())))).collect()
+}
+
 /// A pad as gilrs last saw it.
 struct Seen {
     pad: Pad,
@@ -590,7 +610,10 @@ pub struct Doubt {
 /// The pads in doubt among those plugged in.
 pub fn in_doubt() -> Vec<Doubt> {
     watch();
-    doubts(seen().lock().unwrap().as_deref().unwrap_or_default())
+    let mut doubts = doubts(seen().lock().unwrap().as_deref().unwrap_or_default());
+    // On Linux every emulator is told of an 8BitDo pad as of any (linux/evdev.rs).
+    doubts.retain(|doubt| cfg!(windows) || !doubt.eight_bit_do);
+    doubts
 }
 
 fn doubts(seen: &[Seen]) -> Vec<Doubt> {
@@ -837,9 +860,13 @@ fn watch() {
         crate::sony_pad::watch();
         std::thread::spawn(|| {
             let start = || {
+                #[cfg(windows)]
+                let more = MORE_MAPPINGS;
+                #[cfg(not(windows))]
+                let more = &format!("{MORE_MAPPINGS}\n{}", crate::linux::evdev::look());
                 gilrs::GilrsBuilder::new()
                     .with_force_feedback(false)
-                    .add_mappings(MORE_MAPPINGS)
+                    .add_mappings(more)
                     .build()
                     .map_err(|e| e.to_string())
             };
@@ -862,6 +889,8 @@ fn watch() {
                 if let Ok(gilrs) = gilrs.as_mut() {
                     while let Some(event) = gilrs.next_event() {
                         left |= matches!(event.event, gilrs::EventType::Disconnected);
+                        // Linux's pads are looked at only as gilrs starts.
+                        left |= cfg!(not(windows)) && matches!(event.event, gilrs::EventType::Connected);
                     }
                 }
                 if left || asked {
@@ -887,6 +916,8 @@ fn watch() {
                     Ok(gilrs) => gilrs.gamepads().map(|(_, pad)| pad).collect(),
                     Err(_) => Vec::new(),
                 };
+                #[cfg(not(windows))]
+                let gamepads = crate::linux::evdev::in_order(gamepads);
                 let mut now = gamepads
                     .into_iter()
                     .map(|pad| {
@@ -894,6 +925,8 @@ fn watch() {
                         let at = named.entry(name.clone()).or_insert(0);
                         let device = format!("{name} {at}");
                         *at += 1;
+                        #[cfg(not(windows))]
+                        crate::linux::evdev::learn(&device, &name, &pad, || linux_places(&pad));
                         let xbox_like = pad.uuid() == [0; 16];
                         let ids = (pad.vendor_id(), pad.product_id());
                         // XInput's pads come laid out by Windows, and
@@ -975,6 +1008,12 @@ fn watch() {
                     }
                 }
                 looks = looks.wrapping_add(1);
+                #[cfg(not(windows))]
+                crate::linux::evdev::keep(|device| {
+                    let pad = now.iter().find(|s| s.pad.device == device)?;
+                    let off = pad.pushed.sticks.iter().chain(&pad.pushed.triggers).any(|value| value.abs() > 0.15);
+                    (off || !pad.held.is_empty()).then_some(pad.held.is_empty())
+                });
                 *seen().lock().unwrap() = Some(now);
                 if asked {
                     LOOK_AGAIN.store(false, Ordering::SeqCst);
@@ -1020,7 +1059,7 @@ pub fn processes() -> Vec<(u32, String)> {
 /// Whether Steam is among the programs running. It can take a pad, or only
 /// its Xbox button, for its own use.
 pub fn has_steam(running: &[(u32, String)]) -> bool {
-    running.iter().any(|(_, name)| name.eq_ignore_ascii_case("steam.exe"))
+    running.iter().any(|(_, name)| name.eq_ignore_ascii_case(if cfg!(windows) { "steam.exe" } else { "steam" }))
 }
 
 /// Says in Omoio's log when a game starts with Steam open, so a report of a
@@ -1224,6 +1263,10 @@ fn maybe_the_friends(pad: &Seen, apart: Option<usize>) -> bool {
 /// after an empty XInput slot takes Windows a while, so not many times a
 /// second once this has said `None`.
 pub fn state(player: &Player) -> Option<PadState> {
+    if cfg!(not(windows)) {
+        // gilrs needs no window of Omoio's in front there.
+        return state_in_front(player);
+    }
     known_state(player).or_else(|| older_state(player))
 }
 
@@ -1328,6 +1371,7 @@ fn has_xbox(connected: &[Pad]) -> bool {
 /// isn't plugged in yet, has nothing that stands in the way.
 pub fn can_pass(player: &Player) -> bool {
     match player.pad.handler.as_str() {
+        "SDL" if cfg!(not(windows)) => held(&player.pad.device).is_some(),
         "SDL" => {
             let heard = |(vendor, product, nth)| {
                 if (vendor, product) == (NINTENDO, PRO_CONTROLLER) {

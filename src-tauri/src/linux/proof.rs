@@ -37,7 +37,7 @@ fn a_3ds_game(dir: &Path) -> PathBuf {
 
 /// A GameCube disc whose program goes back to itself. The disc's own
 /// loader says where that is, as YAGCD's chapter 13.2 has it.
-fn a_gamecube_game(dir: &Path) -> PathBuf {
+pub(super) fn a_gamecube_game(dir: &Path) -> PathBuf {
     let big = |words: &[u32]| words.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<u8>>();
     let mut boot = vec![0; 0x440];
     boot[..6].copy_from_slice(b"GOMP01");
@@ -77,7 +77,7 @@ fn a_gamecube_game(dir: &Path) -> PathBuf {
 }
 
 /// The free game's program in a Wii U title's folder.
-fn a_wii_u_game(dir: &Path) -> PathBuf {
+pub(super) fn a_wii_u_game(dir: &Path) -> PathBuf {
     let game = dir.join("wiiu");
     let program = std::fs::read(std::env::var("OMOIO_WIIU_PROGRAM").unwrap()).unwrap();
     write(game.join("code/snake.rpx"), &program);
@@ -117,7 +117,7 @@ fn a_ps3_game(dir: &Path) -> PathBuf {
     game
 }
 
-async fn installed(app: &AppHandle, backend: &dyn EmulatorBackend) -> Result<String, String> {
+pub(super) async fn installed(app: &AppHandle, backend: &dyn EmulatorBackend) -> Result<String, String> {
     let (app, state) = (app.clone(), app.state::<InstallState>());
     match backend.console() {
         Console::Ps3 => commands::install_rpcs3(app.clone(), state).await,
@@ -127,7 +127,7 @@ async fn installed(app: &AppHandle, backend: &dyn EmulatorBackend) -> Result<Str
     }
 }
 
-fn within(limit: Duration, seen: impl Fn() -> bool) -> bool {
+pub(super) fn within(limit: Duration, seen: impl Fn() -> bool) -> bool {
     let until = Instant::now() + limit;
     while Instant::now() < until {
         if seen() {

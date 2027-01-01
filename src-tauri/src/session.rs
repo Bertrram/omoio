@@ -1085,6 +1085,8 @@ pub fn quiet_game(app: &AppHandle) {
         // answer from the emulator, and are heard again last.
         if over {
             crate::dsu::hush(true);
+            #[cfg(not(windows))]
+            crate::linux::evdev::hush(pid, true);
         }
         tell_phase(&app, pid);
         // Cemu can't close its input settings window while its figure maker
@@ -1140,6 +1142,8 @@ pub fn quiet_game(app: &AppHandle) {
         }
         if !over {
             crate::dsu::hush(false);
+            #[cfg(not(windows))]
+            crate::linux::evdev::hush(pid, false);
         }
     });
 }

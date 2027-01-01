@@ -200,10 +200,16 @@ pub fn layout_now() -> impl Fn(u16) -> Option<(u16, char)> {
     }
 }
 
-/// Not known on Linux yet, so only the keys with fixed names are written.
+/// The keyboard layout in use now, asked of X11. Qt there tells a key of the
+/// keypad by itself and not by the character (`Qt::KeypadModifier`), and only
+/// keys off it are looked up, so each digit and sign has the virtual key
+/// `typed_name` takes for such a key.
 #[cfg(not(windows))]
 pub fn layout_now() -> impl Fn(u16) -> Option<(u16, char)> {
-    |_| None
+    |scan| {
+        let typed = crate::linux::x11::typed(scan)?;
+        Some((if typed.is_ascii_digit() { typed as u16 } else { 0xBB }, typed))
+    }
 }
 
 /// A US keyboard: each place's virtual key and what it types.

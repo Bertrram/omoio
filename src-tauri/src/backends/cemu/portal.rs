@@ -945,7 +945,9 @@ pub fn hush(pid: u32, hushed: bool) -> Result<(), String> {
         close_shown(pid, &mut quiet);
         return if done == Some(false) { Err(NOT_ANSWERING.to_string()) } else { Ok(()) };
     }
-    if done == Some(true) {
+    // On Linux Omoio has the pads to itself then (linux/evdev.rs), and Cemu hears
+    // no key in a window that isn't in front.
+    if done == Some(true) || cfg!(not(windows)) {
         return Ok(());
     }
     quiet().deaf = true;

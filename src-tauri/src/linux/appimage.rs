@@ -62,6 +62,7 @@ pub fn command(exe: &Path) -> Command {
     let mut command = Command::new(start.as_deref().unwrap_or(exe));
     clean(&mut command);
     command.env("QT_QPA_PLATFORM", "xcb").env("GDK_BACKEND", "x11");
+    super::evdev::tell(&mut command);
     if let Some((app, folder)) = app.and_then(|app| Some((app, app.parent()?))) {
         command.env("APPDIR", app).env("APPIMAGE", folder.join("emulator.AppImage")).current_dir(folder);
     }

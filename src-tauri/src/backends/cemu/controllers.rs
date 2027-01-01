@@ -535,11 +535,15 @@ fn reader_for(player: &Player, hid: &[sdl::HidPad], ids: UsbIds, served: Served)
     if player.pad.is_keyboard() {
         return Some(Reader::Keyboard(Keymap::new(&layout_vk)));
     }
-    if let Some(slot) = xinput_slot(&player.pad) {
+    if let Some(slot) = xinput_slot(&player.pad).filter(|_| cfg!(windows)) {
         return Some(Reader::XInput(slot));
     }
     if player.pad.handler != "SDL" {
         return None;
+    }
+    #[cfg(not(windows))]
+    if let Some(uuid) = crate::linux::evdev::cemu_name(&player.pad.device) {
+        return Some(Reader::Sdl(sdl::Found { uuid, by_label: false }));
     }
     let found = match ids(&player.pad.device) {
         Some((vendor, product, ordinal)) => sdl::find(vendor, product, ordinal, hid),

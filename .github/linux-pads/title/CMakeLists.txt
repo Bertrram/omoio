@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.13)
+project(hears C)
+include("${DEVKITPRO}/wut/share/wut.cmake" REQUIRED)
+add_executable(hears main.c)
+wut_create_rpx(hears)
