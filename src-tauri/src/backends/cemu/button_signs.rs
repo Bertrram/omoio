@@ -90,7 +90,9 @@ const RIGHT_STICK: [&str; 4] = ["RS Y+", "RS X-", "RS Y-", "RS X+"];
 
 const SHAPES: u64 = 0x968c_eaa2_0bc4_46e6;
 const COLOURS: u64 = 0x0e17_7a5f_02ca_d580;
-const TITLE_A: u64 = 0x4399_b80c_69b8_0a06;
+/// The title turns between two pictures of A, a small letter and a large.
+const TITLE_SMALL_A: u64 = 0x4399_b80c_69b8_0a06;
+const TITLE_LARGE_A: u64 = 0xa251_4907_33f5_c6fb;
 const SIGN_ZR: u64 = 0x9f88_4c75_54ec_f5c5;
 
 /// Skylanders Trap Team, European and American.
@@ -118,7 +120,8 @@ const TRAP_TEAM: Game = Game {
     pictures: &[
         Known { fingerprint: SHAPES, width: 1024, height: 862, format: gx2::RGB565, levels: 1 },
         Known { fingerprint: COLOURS, width: 1024, height: 252, format: gx2::RGB565, levels: 1 },
-        Known { fingerprint: TITLE_A, width: 43, height: 43, format: gx2::BC3, levels: 1 },
+        Known { fingerprint: TITLE_SMALL_A, width: 43, height: 43, format: gx2::BC3, levels: 1 },
+        Known { fingerprint: TITLE_LARGE_A, width: 64, height: 64, format: gx2::BC3, levels: 1 },
         Known { fingerprint: SIGN_ZR, width: 128, height: 128, format: gx2::BC1, levels: 3 },
     ],
     drawn: &[
@@ -145,7 +148,8 @@ const TRAP_TEAM: Game = Game {
                 (Spot::Button("LB"), [173, 188, 262, 231]),
             ],
         },
-        Drawn::Button { picture: TITLE_A, place: "East" },
+        Drawn::Button { picture: TITLE_SMALL_A, place: "East" },
+        Drawn::Button { picture: TITLE_LARGE_A, place: "East" },
         Drawn::Plate { picture: SIGN_ZR, place: "RT", cleared: [39, 44, 91, 108], written: [42, 47, 88, 93] },
     ],
 };
@@ -663,7 +667,7 @@ mod tests {
         let (tiling, image, mips) = match (known.width, known.height) {
             (1024, 862) => (4, 1_769_472, 0),
             (1024, 252) => (4, 524_288, 0),
-            (43, 43) => (2, 4096, 0),
+            (43, 43) | (64, 64) => (2, 4096, 0),
             _ => (4, 8192, 2560),
         };
         let bytes = |many: usize| (0..many).map(|at| (at * 7 + at / 640) as u8).collect();
@@ -722,7 +726,7 @@ mod tests {
         let none = Player::with_buttons(Pad::keyboard(), [("RT".to_string(), String::new())].into());
         let none = plan_for(&none, true);
         assert!(none[0].1.iter().all(|(spot, _)| *spot != Spot::Button("RT")));
-        assert!(none[2].1.is_empty());
+        assert!(none.last().unwrap().1.is_empty());
     }
 
     /// The signs are made of the very players the emulator is given, so the
@@ -745,7 +749,7 @@ mod tests {
             let shown = |layout: Player, kept: &Kept| {
                 let plan = plan_for(&kept.on_top(vec![layout])[0], true);
                 // The sign over a person is the same button's.
-                assert_eq!(plan[2].1[0].1, name_at(&plan, Spot::Button("RT")), "{kind}");
+                assert_eq!(plan.last().unwrap().1[0].1, name_at(&plan, Spot::Button("RT")), "{kind}");
                 name_at(&plan, Spot::Button("RT")).to_string()
             };
             let none = Kept::default();
@@ -775,7 +779,7 @@ mod tests {
     fn only_the_buttons_boxes_change_in_the_letters() {
         let own = all_made_up();
         let painted: BTreeMap<u64, Texture> = paint(&plan_for(&Player::on(Pad::keyboard()), true), &own).into_iter().collect();
-        assert_eq!(painted.len(), 4);
+        assert_eq!(painted.len(), TRAP_TEAM.pictures.len());
         let Drawn::Letters { lower, buttons, .. } = &TRAP_TEAM.drawn[0] else { panic!() };
         for (picture, down) in [(SHAPES, *lower), (COLOURS, 0)] {
             let (before, after) = (own[&picture].rows(0), painted[&picture].rows(0));
@@ -849,7 +853,7 @@ mod tests {
     fn the_first_start_shows_what_cemu_saves_and_the_next_has_it_at_once() {
         let dir = std::env::temp_dir().join(format!("omoio button pictures {}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (title, sign) = (made_up(&TRAP_TEAM.pictures[2]), made_up(&TRAP_TEAM.pictures[3]));
+        let (title, sign) = (made_up(&TRAP_TEAM.pictures[2]), made_up(&TRAP_TEAM.pictures[4]));
         let (of_title, of_sign) = (gx2::fingerprint(&title.image), gx2::fingerprint(&sign.image));
         let game: &Game = Box::leak(Box::new(Game {
             title_ids: &[],
