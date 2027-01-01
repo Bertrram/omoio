@@ -64,7 +64,10 @@ jobs:
       - run: npx tauri icon Images/Icon/omoio-icon-1024.png
       # The tools that make it are AppImages too, and this PC has no FUSE. The
       # updater's signature is left out, since no key comes here.
-      - run: npx tauri build --bundles appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      # A newer Tauri than Omoio's own makes it: that one's put an old copy of
+      # Wayland's library in the file, and no page showed on a new system
+      # (tauri-apps/tauri issue 15976).
+      - run: npx --yes @tauri-apps/cli@2.13.1 build --bundles appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
       # Opens it on a screen nobody sees, and keeps a picture of that.
