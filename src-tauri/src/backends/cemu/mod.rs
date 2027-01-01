@@ -1175,6 +1175,9 @@ fn set_setting(text: &str, parents: &[&str], name: &str, value: &str) -> String 
 /// Windows uses for a minimised window.
 const OFF_SCREEN: &str = "-30000";
 
+/// Cemu's number for its sound system on Linux.
+const CUBEB: &str = "3";
+
 /// Cemu's language setting for English: `wxLANGUAGE_ENGLISH`, 175 in the
 /// wxWidgets Cemu v2.6 is built with, 3.2.5 (vcpkg.json's builtin-baseline
 /// a4275b7, whose ports/wxwidgets is 3.2.5; include/wx/language.h at
@@ -1230,6 +1233,11 @@ fn english(installed: Option<&str>) -> &'static str {
 /// - An empty TV sound device is Cemu's "no sound", and it starts empty.
 ///   With DirectSound, its first sound system, "default" is the system's
 ///   own device (`DirectSoundAPI.cpp`).
+/// - On Linux it has no DirectSound, yet starts set to it all the same, and a
+///   game stands still at its first sound, as Cemu gives up in the middle of
+///   looking for a device (`AXOut_init`, ax_out.cpp, `IAudioAPI.h` lines 33
+///   to 41, v2.6, seen 1 January 2027). Cubeb is the one it has there, and
+///   names the system's own device "default" too.
 /// - Cemu starts the game's volume at 20 of 100, which through a TV, or a
 ///   cloud PC's stream, is next to silent: Swap Force measured 0.010 of full
 ///   level at 20 and 0.353 at 100. Only that starting value is raised, so a
@@ -1306,6 +1314,9 @@ fn tune_settings(settings: &Path, toy: Option<Toy>, port: u16, omoio: &mut Setti
     let no_device = setting(&text, &["Audio"], "TVDevice").is_none_or(|device| device.trim().is_empty());
     if direct_sound && no_device {
         text = set_setting(&text, &["Audio"], "TVDevice", "default");
+    }
+    if cfg!(not(windows)) && direct_sound {
+        text = set_setting(&text, &["Audio"], "api", CUBEB);
     }
     if setting(&text, &["Audio"], "TVVolume").is_none_or(|volume| matches!(volume.trim(), "" | "20")) {
         text = set_setting(&text, &["Audio"], "TVVolume", "100");
@@ -3290,6 +3301,8 @@ Deluxe");
         tune_settings(&file, SKYLANDERS, 28014, &mut Settings::default()).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains("<TVDevice>default</TVDevice>"), "an empty one is filled in");
+        let sound = if cfg!(windows) { "0" } else { CUBEB };
+        assert_eq!(setting(&text, &["Audio"], "api").as_deref(), Some(sound), "one this system has");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3340,7 +3353,10 @@ Deluxe");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// From the zips Cemu comes in on Windows. On Linux only `app` is changed
+    /// (linux/appimage.rs).
     #[test]
+    #[cfg(windows)]
     fn going_to_the_faster_cemu_and_back_leaves_everything_in_portable() {
         use std::io::Write;
         let dir = scratch("switch-and-back");

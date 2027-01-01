@@ -180,6 +180,11 @@ async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result
     let pid = session.pid().ok_or("no process")?;
     let found = within(Duration::from_secs(10), || backends::processes::running(&exe));
     println!("{name}: started as {pid}, found by its program: {found}");
+    let given = |file: &str| {
+        let all = std::fs::read(format!("/proc/{pid}/{file}")).unwrap_or_default();
+        String::from_utf8_lossy(&all).split_terminator('\0').map(str::to_string).collect::<Vec<_>>()
+    };
+    let (program, words, env) = (std::fs::read_link(format!("/proc/{pid}/exe")), given("cmdline"), given("environ"));
     if !found {
         return Err("Omoio doesn't find the program it started".to_string());
     }
@@ -201,6 +206,16 @@ async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result
         if !came {
             let titles: Vec<String> = x11::windows(pid).into_iter().map(x11::title).collect();
             println!("{name}: still runs: {}, its windows: {titles:?}", crate::linux::runs(pid));
+        }
+        if let (false, Ok(program)) = (crate::linux::runs(pid), program) {
+            let again = std::process::Command::new("timeout")
+                .args(["60", "gdb", "-batch", "-ex", "run", "-ex", "bt 30", "--args"])
+                .arg(program)
+                .args(words.iter().skip(1))
+                .env_clear()
+                .envs(env.iter().filter_map(|pair| pair.split_once('=')))
+                .output();
+            println!("{name} ended by itself. Started again: {again:?}");
         }
         let window = session.window().filter(|_| came).ok_or("no game window came")?;
         let (title, fills) = (x11::title(window), x11::fills_the_screen(window));

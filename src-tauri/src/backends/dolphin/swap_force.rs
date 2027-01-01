@@ -7,7 +7,8 @@
 //! It is in `Sys/GameSettings/SVX.ini`, for every region, with a line for
 //! each of the disc's two revisions that goes in only where the game's own
 //! code is found (`ApplyPatches`, Core/PatchEngine.cpp). The release Omoio
-//! installs is older and has no file of that name.
+//! installs on Windows is older and has no file of that name. The one it
+//! installs on Linux, 2612, has it.
 //!
 //! So Omoio fetches that one file from Dolphin's own repository, as it is
 //! there, and puts it where a newer Dolphin has it. It is GPL like the rest
@@ -22,7 +23,7 @@ use crate::session::Session;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
-/// The release Omoio installs, which is without the file, as 2609 and 2609b
+/// The release Omoio installs on Windows, which is without the file, as 2609 and 2609b
 /// are.
 const WITHOUT_IT: &str = "2609a";
 
@@ -97,6 +98,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn this_goes_when_dolphin_has_the_patch() {
         assert_eq!(super::super::release::VERSION, WITHOUT_IT, "take swap_force.rs out if the new release has SVX.ini");
     }
