@@ -2,7 +2,7 @@
 where the middle of the words is. Needs Pillow and tesseract.
 
 look.py <picture> <words> [which]: "x y" of the words, the first of them or
-number `which`, and an end of 1 without them. Without words it says all it reads."""
+number `which`, -1 for the lowest, and an end of 1 without them. Without words it says all it reads."""
 import subprocess
 import sys
 
@@ -42,6 +42,6 @@ for at in range(len(words) - len(wanted) + 1):
             places.append(spot)
 places.sort(key=lambda spot: spot[1])
 which = int(sys.argv[3]) if len(sys.argv) > 3 else 0
-if which >= len(places):
+if not places or which >= len(places):
     sys.exit(1)
 print(*places[which])

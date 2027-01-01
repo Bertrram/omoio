@@ -75,6 +75,15 @@ within "Omoio opens" 60 grep -q "library is on the screen" "$log"
 sleep 2
 keep opened
 
+# What Cemu waits for when it doesn't say its version.
+( while sleep 2; do
+    for pid in $(pgrep -f -- "Cemu.* --version"); do
+      [ "$(ps -o etimes= -p $pid)" -gt 15 ] || continue
+      echo "Cemu waits: $(tr '\0' ' ' < /proc/$pid/cmdline)"
+      sudo gdb -p $pid -batch -ex "thread apply all bt 30" 2> /dev/null | grep -E "^(#|Thread)" | cut -c1-260 | head -150
+      exit
+    done
+  done ) &
 . "$here/steps.sh"
 
 kill $omoio

@@ -55,16 +55,3 @@ jobs:
           name: player-${{ matrix.desktop }}
           path: seen
           retention-days: 14
-  version:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y gdb xvfb libegl1 libgles2 libopengl0 libsm6 libgtk-3-0t64 pulseaudio > /dev/null
-          xvfb-run bash .github/linux/player/version.sh

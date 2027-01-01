@@ -21,7 +21,7 @@ sleep 3
 sudo chmod a+rw /dev/input/event* "$work/pad" /dev/fuse
 if [ "$desktop" = openbox ]; then
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb openbox xdotool mesa-vulkan-drivers \
-    libgl1-mesa-dri imagemagick dbus dbus-x11 libegl1 libgles2 libopengl0 libsm6 pulseaudio tesseract-ocr python3-pil > /dev/null
+    libgl1-mesa-dri imagemagick dbus dbus-x11 libegl1 libgles2 libopengl0 libsm6 pulseaudio tesseract-ocr python3-pil gdb > /dev/null
   export HOME=$work/home OMOIO_PAD=$work/pad
   mkdir -p "$HOME"
   dbus-run-session -- xvfb-run -s "-screen 0 1400x900x24" bash -c "

@@ -33,6 +33,12 @@ click "Skylanders Trap Team"
 sleep 2
 keep game
 click "Play"
+keep how-to
+click "Watch the guide"
+sleep 2
+echo "The browser got $(cat "$HOME/link.txt") and of the AppImage: $(grep -E "mount_|APPDIR|APPIMAGE" "$HOME/link-env.txt" | tr '\n' ' ')"
+keep guide
+click "Play" 20 -1
 within "the game runs" 120 eval 'xdotool search --name "FPS: [0-9]"'
 sleep 5
 keep playing
