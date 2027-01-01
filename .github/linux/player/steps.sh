@@ -23,7 +23,7 @@ keep folder
 xdotool type --delay 60 "$2"
 sleep 1
 keep folder-typed
-xdotool key Return
+click "Open"
 sleep 4
 keep imported
 xdotool key Escape
