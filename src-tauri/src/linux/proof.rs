@@ -333,11 +333,12 @@ fn own_window(app: &AppHandle, label: &str) -> isize {
     app.get_webview_window(label).and_then(|window| window.hwnd().ok()).map_or(0, |window| window.0)
 }
 
-/// gamescope draws the menu over the game, which keeps the front.
+/// gamescope makes the window in front as large as the screen, and doesn't say
+/// so of each.
 fn menu_in_front(app: &AppHandle) -> bool {
     let menu = own_window(app, "portal");
-    let there = if crate::linux::in_gamescope() { x11::visible(menu) } else { x11::front() == menu };
-    crate::portal_menu::showing(app) && there && x11::fills_the_screen(menu)
+    let fills = crate::linux::in_gamescope() || x11::fills_the_screen(menu);
+    crate::portal_menu::showing(app) && x11::front() == menu && fills
 }
 
 fn game_in_front(app: &AppHandle) -> bool {
@@ -432,8 +433,10 @@ async fn menus(app: &AppHandle) -> Result<Vec<String>, String> {
     // room for it, and its button then only closes the menu.
     let other = std::env::var("OMOIO_OTHER").ok().and_then(|other| std::process::Command::new(other).spawn().ok());
     if let Some(mut other) = other {
-        let id = other.id();
-        let in_front = move |_: &AppHandle| x11::front() == -1 || x11::process_of(x11::front()) == id;
+        // A Wayland program has no window X11 knows, and KWin gives one of its
+        // own for it. Neither is the game's or Omoio's.
+        let theirs = [pid, std::process::id()];
+        let in_front = move |_: &AppHandle| x11::front() != 0 && !theirs.contains(&x11::process_of(x11::front()));
         seen.check("another program comes to the front", in_front);
         seen.show("9-another-program-over-the-menu");
         press("Guide");

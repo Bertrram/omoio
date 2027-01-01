@@ -25,7 +25,7 @@ case $desktop in
     dbus-run-session -- "$here/menus.sh" "$desktop" "$proof"
     ;;
   *)
-    declare -A needs=([kwin]="kwin python-dbus python-pillow" [gnome]=gnome-shell [gamescope]=gamescope)
+    declare -A needs=([kwin]="kwin python-dbus python-pillow" [gnome]="gnome-shell python-dbusmock" [gamescope]=gamescope)
     docker run --rm --privileged --shm-size=2g -v /dev/input:/dev/input -v /run/udev:/run/udev:ro -v "$here:$here" -v "$proof:$proof" \
       archlinux:latest bash -ec "
         pacman -Syu --noconfirm --needed dbus gtk3 webkit2gtk-4.1 mesa vulkan-swrast ttf-dejavu xorg-xwayland xdotool libglvnd \

@@ -106,10 +106,6 @@ pub fn bring_own_to_front(window: &WebviewWindow, game: Option<isize>) {
             if let Some(shown) = window.hwnd().ok().map(|it| it.0).filter(|&it| x11::visible(it)) {
                 if let Some(game) = game.filter(|_| !std::mem::replace(&mut laid, true)) {
                     x11::lay_over(shown, game);
-                    // Drawn over the game, which keeps the front.
-                    if in_gamescope() {
-                        return;
-                    }
                 }
                 if take_front(shown) {
                     return;

@@ -6,8 +6,6 @@ desktop=$1
 proof=$2
 export HOME=$proof/home-$desktop OMOIO_PICTURES=$proof/pictures-$desktop
 export OMOIO_PAD=$proof/pad
-rm -rf "$HOME"
-mkdir -p "$HOME" "$OMOIO_PICTURES"
 size=1280x720
 # Omoio's own Cemu and a Wii U program that uses the portal, where the workflow
 # has brought them. Without them the game is one made up for Dolphin.
@@ -30,7 +28,8 @@ if [ "$3" = inside ]; then
   run
   exit
 fi
-rm -f "$proof/ended-$desktop"
+rm -rf "$HOME" "$proof/ended-$desktop"
+mkdir -p "$HOME" "$OMOIO_PICTURES"
 
 wayland() {
   export XDG_RUNTIME_DIR=/tmp/run-$desktop
@@ -60,6 +59,9 @@ case $desktop in
     mkdir -p /run/dbus
     dbus-uuidgen --ensure
     dbus-daemon --system --fork
+    # GNOME doesn't start without a login service, and a container has none
+    python3 -m dbusmock --system --template logind > /dev/null &
+    sleep 2
     gnome-shell --headless --virtual-monitor $size --unsafe-mode --wayland-display wayland-9 > /tmp/$desktop.log 2>&1 &
     sleep 12
     gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval 'Main.overview.hide()'

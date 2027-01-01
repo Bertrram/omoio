@@ -1510,6 +1510,16 @@ pub fn showing(app: &AppHandle) -> bool {
 #[cfg(not(windows))]
 static SHOWN: AtomicBool = AtomicBool::new(false);
 
+/// The menu is no window to switch to. gamescope takes one that says so for a
+/// drop-down list and leaves the game in front (steamcompmgr.cpp,
+/// `win_maybe_a_dropdown`, master, read 1 January 2027).
+fn in_no_taskbar() -> bool {
+    #[cfg(windows)]
+    return true;
+    #[cfg(not(windows))]
+    !crate::linux::in_gamescope()
+}
+
 /// Puts the menu on the screen and in front.
 fn put_up(app: &AppHandle, window: &WebviewWindow) -> Result<(), String> {
     window.show().map_err(|e| e.to_string())?;
@@ -1689,7 +1699,7 @@ fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
         .transparent(true)
         .shadow(false)
         .always_on_top(true)
-        .skip_taskbar(true)
+        .skip_taskbar(in_no_taskbar())
         .resizable(false)
         .content_protected(hidden_from_capture(app))
         .focused(true)
