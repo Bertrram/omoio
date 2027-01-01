@@ -706,6 +706,9 @@ fn invite(app: &AppHandle, title_id: &str, way: Way, place: Place, kind: Kind) -
 
 /// Joins a friend with either kind of code. Not on the window's thread.
 fn join(app: &AppHandle, typed: &str) -> Result<(), String> {
+    if cfg!(not(windows)) {
+        return Err(NOT_ON_LINUX.into());
+    }
     let code = if short::is_long(typed) {
         friend::Code::Long(Box::new(code::read_invite(typed).map_err(|why| unreadable(why, false))?))
     } else {

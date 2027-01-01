@@ -267,7 +267,10 @@ export function updateControls(): HTMLElement[] {
         if (!(await lookForUpdate())) answer = t("Up to date");
       } catch (err) {
         console.warn("Couldn't check for an Omoio update:", err);
-        answer = t("Couldn't reach GitHub. Check your internet connection and try again.");
+        // A release has no file for Linux to find yet.
+        answer = navigator.userAgent.includes("Linux")
+          ? t("Omoio can't update itself on Linux yet.")
+          : t("Couldn't reach GitHub. Check your internet connection and try again.");
         failed = true;
       }
     }
