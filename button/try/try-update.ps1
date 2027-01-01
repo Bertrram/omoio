@@ -22,6 +22,7 @@ $env:OMOIO_TEST_PORT = '9555'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 Add-Type -Path "$root\try\watch.cs"
 $hashes = @{
+  '0.6.1' = 'a925a37c84124890d1e456aa3e43b5679a6a36d89813a9852b7607fbf66a225c'
   '0.5.2' = '3614f26cfaecd9a71126e043f6b5582335ea75f12d404ce1abe1330a6d85c23d'
   '0.5.1' = '93bac56fa79e40363d385891c358a31eaeeb8aa60662b9fd6f0754ef2af3425e'
   '0.5.0' = 'de9d102406b8c6b8ebf5c0a772939742b6fdca3f7af5a1bf1803bf87bc70682b'
@@ -391,7 +392,7 @@ ConvertFrom-CIPolicy '$root\code\p.xml' "$root\code\`$id.cip" | Out-Null
     Copy-Item "$root\old\*.exe" $root
     # Each twice, for a fault that comes only now and then.
     $turn = 0
-    foreach ($old in '0.5.2', '0.5.1', '0.4.0', '0.5.2', '0.5.1', '0.4.0') {
+    foreach ($old in '0.6.1', '0.5.2', '0.4.0', '0.6.1', '0.5.2', '0.4.0') {
       $turn++
       Round "new-$turn-from-$old" $old $Version
       $is = Look @('js=(async () => [await window.__TAURI_INTERNALS__.invoke("language"), document.documentElement.lang, document.querySelector(".place[data-view=library]").innerText.trim()].join(" | "))()') | Select-Object -First 1

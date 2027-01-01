@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: ["0.6.0, by hand"]
+        from: ["0.6.1, by hand"]
     name: From ${{ matrix.from }}
     runs-on: windows-latest
     timeout-minutes: 20
@@ -81,7 +81,7 @@ jobs:
           path: button/new
       - run: |
           New-Item -ItemType Directory old | Out-Null
-          foreach ($old in '0.5.2', '0.5.1', '0.4.0') { Invoke-WebRequest "https://github.com/Bertrram/omoio/releases/download/v$old/Omoio_$($old)_x64-setup.exe" -OutFile "old\Omoio_$($old)_x64-setup.exe" }
+          foreach ($old in '0.6.1', '0.5.2', '0.4.0') { Invoke-WebRequest "https://github.com/Bertrram/omoio/releases/download/v$old/Omoio_$($old)_x64-setup.exe" -OutFile "old\Omoio_$($old)_x64-setup.exe" }
       - env:
           VERSION: ${{ needs.get.outputs.version }}
         run: ./try/try-update.ps1 -Case 'to the new one' -Version $env:VERSION
