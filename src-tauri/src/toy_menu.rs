@@ -1156,8 +1156,8 @@ mod tests {
             .collect();
         assert!(folders.contains(&"BAT.bin".to_string()), "{folders:?}");
         assert_eq!(std::fs::read(dir.join("Backups").join("BAT.bin").join("101.bin")).unwrap(), b"old batman");
-        assert_eq!(std::fs::read(dir.join("Backups").join("Bat.bin").join("100.bin")).unwrap(), b"older");
-        assert_eq!(std::fs::read(dir.join("Backups").join("Bat.bin").join("101.bin")).unwrap(), b"old batman");
+        assert_eq!(std::fs::read(dir.join("Backups").join("BAT.bin").join("100.bin")).unwrap(), b"older");
+        assert_eq!(std::fs::read(dir.join("Backups").join("BAT.bin").join("101.bin")).unwrap(), b"old batman");
         assert!(!dir.join("Backups").join("Batman.bin").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
