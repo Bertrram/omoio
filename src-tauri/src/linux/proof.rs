@@ -267,6 +267,7 @@ async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result
 #[test]
 #[ignore = "fetches and starts the real emulators"]
 fn every_emulator_is_set_up_and_plays() {
+    crate::linux::start_on_x11();
     let app = crate::omoio().any_thread().build(tauri::generate_context!()).unwrap();
     let handle = app.handle().clone();
     let (say, said) = std::sync::mpsc::channel();
@@ -332,8 +333,11 @@ fn own_window(app: &AppHandle, label: &str) -> isize {
     app.get_webview_window(label).and_then(|window| window.hwnd().ok()).map_or(0, |window| window.0)
 }
 
+/// gamescope draws the menu over the game, which keeps the front.
 fn menu_in_front(app: &AppHandle) -> bool {
-    crate::portal_menu::showing(app) && x11::front() == own_window(app, "portal") && x11::fills_the_screen(x11::front())
+    let menu = own_window(app, "portal");
+    let there = if crate::linux::in_gamescope() { x11::visible(menu) } else { x11::front() == menu };
+    crate::portal_menu::showing(app) && there && x11::fills_the_screen(menu)
 }
 
 fn game_in_front(app: &AppHandle) -> bool {
@@ -343,7 +347,7 @@ fn game_in_front(app: &AppHandle) -> bool {
 
 fn big_picture_in_front(app: &AppHandle) -> bool {
     let main = own_window(app, "main");
-    let hidden = app.state::<Session>().window().is_some_and(|game| !x11::visible(game));
+    let hidden = crate::linux::in_gamescope() || app.state::<Session>().window().is_some_and(|game| !x11::visible(game));
     !crate::portal_menu::showing(app) && hidden && x11::front() == main && x11::fills_the_screen(main)
 }
 
@@ -467,6 +471,12 @@ async fn put_a_figure_on(seen: &mut Seen<'_>, backend: &'static dyn EmulatorBack
     let made = commands::portal_make(app.clone(), 0, spyro).await?.ok_or("Omoio's Cemu isn't answering")?;
     let made = serde_json::to_value(made).unwrap();
     let file = PathBuf::from(made["path"].as_str().unwrap());
+    // Made in a slot, where the game may have written to it already.
+    let mut blank = std::fs::read(&file).unwrap();
+    if let Some(at) = blank.windows(5).position(|part| part == b"OMOIO") {
+        blank[at..at + 5].fill(0);
+        std::fs::write(&file, blank).unwrap();
+    }
     press("Guide");
     seen.check("the menu opens with a figure saved", menu_in_front);
     seen.show("5-menu-with-a-figure");

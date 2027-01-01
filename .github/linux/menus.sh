@@ -43,17 +43,23 @@ case $desktop in
     # As Omoio does for NVIDIA's driver (linux::mind_nvidia).
     [ $desktop = openbox-nvidia ] && export WEBKIT_DISABLE_DMABUF_RENDERER=1
     export OMOIO_OTHER=xterm
-    xvfb-run -s "-screen 0 ${size}x24" bash -c "${desktop%-nvidia} > /tmp/$desktop.log 2>&1 & sleep 4; '$0' $desktop '$proof' inside"
+    xvfb-run -s "-screen 0 ${size}x24" bash -c "dbus-update-activation-environment DISPLAY XAUTHORITY; ${desktop%-nvidia} > /tmp/$desktop.log 2>&1 & sleep 4; '$0' $desktop '$proof' inside"
     ;;
   kwin)
     wayland
     export KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 OMOIO_SHOT="python3 $here/shot-kwin.py" OMOIO_OTHER=foot
+    # So xdotool's keys are let in, as a keyboard's are
+    mkdir -p "$HOME/.config"
+    printf '[Xwayland]\nXwaylandEisNoPrompt=true\n' > "$HOME/.config/kwinrc"
     kwin_wayland --virtual --width 1280 --height 720 --xwayland --socket wayland-9 --exit-with-session "$0 $desktop $proof inside" > /tmp/$desktop.out 2>&1
     cat /tmp/$desktop.out
     ;;
   gnome)
     wayland
     export OMOIO_SHOT="$here/shot-gnome.sh" OMOIO_OTHER=foot
+    mkdir -p /run/dbus
+    dbus-uuidgen --ensure
+    dbus-daemon --system --fork
     gnome-shell --headless --virtual-monitor $size --unsafe-mode --wayland-display wayland-9 > /tmp/$desktop.log 2>&1 &
     sleep 12
     gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval 'Main.overview.hide()'

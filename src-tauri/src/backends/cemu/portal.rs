@@ -261,6 +261,7 @@ pub fn prepare(pid: u32, lacks_toys: bool) {
                 return;
             }
             if says_hello(&server) {
+                know_names(listed(&server).unwrap_or_default());
                 let mut answered = ANSWERED.lock().unwrap_or_else(PoisonError::into_inner);
                 if *answered == Some((pid, false)) {
                     *answered = Some((pid, true));
@@ -277,6 +278,20 @@ pub fn prepare(pid: u32, lacks_toys: bool) {
 
 fn says_hello(server: &Server) -> bool {
     server.ask("hello").is_ok_and(|lines| lines == [HELLO])
+}
+
+/// The characters the server lists, each as "figure <id> <variant> <name>",
+/// and "ok" after the last. Only the builds for Linux have the command so
+/// far, where nothing reads the list in Cemu's figure maker.
+fn listed(server: &Server) -> Option<Vec<Character>> {
+    let lines = server.ask("list").ok()?;
+    let (last, figures) = lines.split_last()?;
+    let character = |line: &String| {
+        let mut words = line.strip_prefix("figure ")?.splitn(3, ' ');
+        let (id, variant) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?);
+        Some(Character { id, variant, name: words.next()?.to_string() })
+    };
+    figures.iter().map(character).collect::<Option<Vec<_>>>().filter(|_| last == "ok")
 }
 
 /// The portal server of `pid`, when it answered. The Infinity Base goes
@@ -1442,11 +1457,15 @@ fn cancel_creator(creator: HWND) {
 
 /// Every character Cemu's figure maker offers, read from its list: the name
 /// each item shows and the id and variant it carries. The maker is closed
-/// again without making anything. The portal server has no list, so this
+/// again without making anything. Where the portal server has no list, this
 /// is read from the window with or without it, and names the figures the
 /// server reports from then on. A maker that shows only after this stopped
 /// waiting for it is read then, for the next ask (`read_when_shown`).
 pub fn characters(pid: u32) -> Result<Vec<Character>, String> {
+    if let Some(found) = answered(pid).and_then(|server| listed(&server)).filter(|found| !found.is_empty()) {
+        know_names(found.clone());
+        return Ok(found);
+    }
     if let Some(found) = LATE.lock().unwrap_or_else(PoisonError::into_inner).take() {
         know_names(found.clone());
         return Ok(found);
@@ -1756,6 +1775,17 @@ mod tests {
             }
             _ => "error unknown command\n".to_string(),
         }
+    }
+
+    #[test]
+    fn the_server_lists_its_characters_where_it_can() {
+        let king = Character { name: "King Pen".into(), id: 601, variant: 0x5000 };
+        let spyro = Character { name: "Spyro".into(), id: 16, variant: 0 };
+        let found = listed(&answering("figure 16 0 Spyro\nfigure 601 20480 King Pen\nok\n"));
+        assert_eq!(found, Some(vec![spyro, king]));
+        assert_eq!(listed(&answering("error unknown command\n")), None);
+        assert_eq!(listed(&answering("figure 16 0 Spyro\n")), None);
+        assert_eq!(listed(&nobody()), None);
     }
 
     #[test]
