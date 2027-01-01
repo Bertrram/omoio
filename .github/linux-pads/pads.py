@@ -82,18 +82,32 @@ KINDS = {
     "steams-own": xbox("Microsoft X-Box 360 pad 0", (3, 0x28DE, 0x11FF, 0x0001)),
 }
 
+
+def beside(kind, name):
+    """What a PlayStation pad has besides its buttons: a touchpad and its motion,
+    each a device of its own, which are no pads"""
+    _, (bus, vendor, product, version), *_ = KINDS[kind]
+    about = {"bustype": bus, "vendor": vendor, "product": product, "version": version}
+    wide, high, one, turn = AbsInfo(0, 0, 1919, 0, 0, 0), AbsInfo(0, 0, 1079, 0, 0, 0), AbsInfo(0, 0, 1, 0, 0, 0), AbsInfo(0, -32768, 32767, 16, 0, 8192)
+    touch = {e.EV_KEY: [0x110, 0x145, 0x14A, 0x14D], e.EV_ABS: [(0, wide), (1, high), (0x2F, one), (0x35, wide), (0x36, high), (0x39, AbsInfo(0, 0, 65535, 0, 0, 0))]}
+    yield UInput(touch, name=f"{name} Touchpad", input_props=[0, 2], **about)
+    yield UInput({e.EV_ABS: [(code, turn) for code in range(6)]}, name=f"{name} Motion Sensors", input_props=[6], **about)
+
+
 plugged = []
 for line in sys.stdin:
     what, *about = line.rstrip("\n").split(" ", 2)
     if what == "plug":
         name, (bus, vendor, product, version), keys, axes, places = KINDS[about[0]]
         pad = UInput({e.EV_KEY: sorted(keys), e.EV_ABS: sorted(axes.items())}, name=name, bustype=bus, vendor=vendor, product=product, version=version)
-        plugged.append((pad, places, axes))
+        others = [*beside(about[0], name)] if vendor == 0x054C else []
+        plugged.append((pad, places, axes, others))
         print(len(plugged) - 1, flush=True)
         continue
-    pad, places, axes = plugged[int(about[0])]
+    pad, places, axes, others = plugged[int(about[0])]
     if what == "unplug":
-        pad.close()
+        for one in [pad, *others]:
+            one.close()
     else:
         here = places[about[1]]
         for at in here if isinstance(here, list) else [here]:

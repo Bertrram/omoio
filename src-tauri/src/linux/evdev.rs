@@ -10,7 +10,7 @@
 //! buttons as Omoio has them, so that all of them agree on both.
 //!
 //! Read in SDL's source for the two versions the emulators have, 2.30.3 and
-//! 3.4.0 (src/joystick/linux/SDL_sysjoystick.c), 1 January 2027.
+//! 3.4.20 (src/joystick/linux/SDL_sysjoystick.c), 1 January 2027.
 
 use std::io;
 use std::os::fd::{AsRawFd, RawFd};
