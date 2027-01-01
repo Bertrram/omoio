@@ -45,6 +45,7 @@
 
 - A mark for games that have passed every test on https://omoio.app/optimized. No game has it yet, and there is no date for the first one.
 - Among the tests: 4K at 120 frames a second in the three heaviest places, the game played from start to end at 120 without a crash, 50 starts and 100 loads in a row, and at least as fast as in the plain emulator.
+- A game also has to let you choose the button for each thing you do (talk, jump, attack and so on), show the buttons you chose in the game itself, and follow your usual controller settings. This is a demand for the mark. No game meets it yet, and Omoio doesn't offer it today.
 - Each game that passes gets a public test record on omoio.app, with the results, versions, PC and proof.
 
 ## Which Skylanders version to play
