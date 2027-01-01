@@ -1258,7 +1258,7 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
 
 /* One night scene across the page. It is as dark in both colour schemes, so its
    colours are its own. */
-.opt-talk { isolation: isolate; overflow: hidden; color: #fff; }
+.opt-talk { isolation: isolate; overflow: hidden; border-radius: 0; outline: none; color: #fff; }
 .opt-talk-night { position: relative; background: linear-gradient(#060b1d, #0b2568 50%, #1c56cf); }
 .opt-talk-sky { position: absolute; inset: 0; width: 100%; height: 100%; }
 .opt-talk-scene { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; }
@@ -1266,11 +1266,11 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
 .opt-talk h2 { margin: 0; font-size: clamp(38px, 6.2vw, 92px); font-weight: 620; line-height: 1; letter-spacing: -0.04em; }
 .opt-talk-text p { max-width: 29em; margin: 24px 0 0; color: #dbe7ff; font-size: 19px; line-height: 1.5; text-wrap: pretty; }
 .opt-talk-who { position: relative; display: flex; flex-direction: column; align-items: center; align-self: end; padding-top: 64px; }
-.opt-talk-sign { position: relative; display: flex; align-items: center; gap: 24px; margin: 0 0 30px; padding: 20px 40px 28px 22px; border-radius: 34px; background: #fff; box-shadow: 0 0 90px rgb(130 180 255 / 0.55); color: #0c1a46; font: 640 60px/1 var(--display); letter-spacing: -0.035em; }
+.opt-talk-sign { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px; max-width: 100%; margin: 0 0 30px; padding: 20px 40px 28px 22px; border-radius: 34px; background: #fff; box-shadow: 0 0 90px rgb(130 180 255 / 0.55); color: #0c1a46; font: 640 60px/1 var(--display); letter-spacing: -0.035em; }
 .opt-talk-sign::after { content: ""; position: absolute; top: calc(100% - 1px); left: 50%; width: 52px; height: 26px; margin-left: -26px; background: #fff; clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .opt-talk-key { display: grid; place-items: center; min-width: 1.36em; height: 1.3em; padding: 0 0.2em; border-radius: 0.24em; background: #126bfc; box-shadow: 0 0.09em 0 #0a3fa8; color: #fff; font: 680 104px/1 var(--display); letter-spacing: -0.04em; }
 .opt-talk-round { min-width: 1.3em; border-radius: 50%; }
-.opt-talk-long { padding: 0 0.4em; border-radius: 0.46em; font-size: 58px; height: 2.33em; box-shadow: 0 0.16em 0 #0a3fa8; }
+.opt-talk-long { width: 3.3em; min-width: min-content; padding: 0 0.1em; border-radius: 0.46em; font-size: 58px; height: 2.33em; box-shadow: 0 0.16em 0 #0a3fa8; }
 .opt-talk-keeper { display: block; width: min(340px, 80%); height: auto; overflow: visible; }
 .opt-talk-old { position: absolute; right: 2%; bottom: -22px; background: #a9b8dc; box-shadow: 0 0.09em 0 #66779f; color: #0c1a46; font-size: 50px; transform: rotate(14deg); }
 .opt-talk-arm { transform-box: fill-box; transform-origin: 0 100%; }
@@ -1283,24 +1283,25 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
 
 .opt-talk-ground { position: relative; background: #050f30; }
 .opt-talk-hill { position: absolute; z-index: 0; bottom: calc(100% - 1px); left: 0; width: 100%; height: 90px; fill: #050f30; }
-.opt-talk-ground .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px 48px; align-items: center; padding-block: 22px 30px; }
+.opt-talk-ground .wrap { display: grid; grid-template-columns: minmax(min-content, 1fr) auto; gap: 24px 48px; align-items: center; padding-block: 22px 30px; }
 .opt-talk-ask p { margin: 0; }
 .opt-talk-ask .opt-talk-said { font: 600 22px/1.35 var(--display); letter-spacing: -0.01em; text-wrap: pretty; }
-.opt-talk-does { display: flex; gap: 10px; min-width: 0; margin: 0 0 18px; padding: 0; border: 0; }
+.opt-talk-does { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; margin: 0 0 18px; padding: 0; border: 0; }
 .opt-talk-does[hidden] { display: none; }
 .opt-talk-does legend { margin-bottom: 12px; padding: 0; font: 620 28px/1.2 var(--display); letter-spacing: -0.02em; }
 .opt-talk-does span { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 52px; padding: 6px 10px 6px 18px; border-radius: 14px; background: #14295f; font-size: 19px; font-weight: 600; line-height: 1.2; transition: background-color 90ms ease; }
-.opt-talk-does kbd { display: grid; place-items: center; min-width: 36px; height: 34px; padding: 0 8px; border-radius: 8px; background: #fff; color: #0c1a46; font: 640 17px/1 var(--display); }
+.opt-talk-does kbd { display: grid; place-items: center; min-width: 36px; min-height: 34px; padding: 0 8px; border-radius: 8px; background: #fff; color: #0c1a46; font: 640 17px/1 var(--display); }
+.opt-talk-does .opt-talk-round { min-width: 34px; border-radius: 17px; }
 .opt-talk-does :active + span, .opt-talk-does :checked + span { background: #126bfc; }
 .opt-talk-ground .opt-talk-rule { max-width: 42em; margin: 8px 0 0; color: #dbe7ff; font-size: 19px; line-height: 1.5; text-wrap: pretty; }
 .opt-talk-ground .opt-talk-note { align-self: end; margin: 0; color: #a9b8dc; font-size: 16px; }
-.opt-talk-pick { display: flex; gap: 36px; }
+.opt-talk-pick { display: flex; flex-wrap: wrap; gap: 20px 36px; }
 .opt-talk-pick[hidden] { display: none; }
-.opt-talk-pick fieldset { display: flex; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.opt-talk-pick fieldset { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .opt-talk-pick legend { margin-bottom: 10px; padding: 0; color: #a9b8dc; font-size: 16px; }
 .opt-talk-ground label { position: relative; cursor: pointer; touch-action: manipulation; }
 .opt-talk-ground input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.opt-talk-pick span { display: grid; place-items: center; min-width: 60px; height: 56px; padding: 0 12px; border-radius: 13px; background: #fff; box-shadow: 0 5px 0 #8fa3cf; color: #0c1a46; font: 640 22px/1 var(--display); transition: transform 90ms ease, box-shadow 90ms ease; }
+.opt-talk-pick span { display: grid; place-items: center; min-width: 60px; min-height: 56px; padding: 0 12px; border-radius: 13px; background: #fff; box-shadow: 0 5px 0 #8fa3cf; color: #0c1a46; font: 640 22px/1 var(--display); transition: transform 90ms ease, box-shadow 90ms ease; }
 .opt-talk-pick [data-round] + span { border-radius: 28px; }
 .opt-talk-pick :active + span, .opt-talk-pick :checked + span { transform: translateY(4px); box-shadow: 0 1px 0 #0a3fa8; }
 .opt-talk-pick :checked + span { background: #126bfc; color: #fff; }
@@ -1336,15 +1337,17 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .opt-talk-hill { height: 54px; }
   .opt-talk-ground .wrap { gap: 14px; padding-block: 14px 26px; }
   .opt-talk-ask .opt-talk-said { min-height: 1.4em; font-size: 17px; }
-  .opt-talk-does { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
+  .opt-talk-does { margin-bottom: 12px; }
+  .opt-talk-does label { flex: 1 1 calc((100% - 20px) / 3); }
   .opt-talk-does legend { margin-bottom: 8px; font-size: 22px; }
   .opt-talk-does span { flex-direction: column; gap: 4px; padding: 6px 4px; font-size: 17px; }
-  .opt-talk-does kbd { min-width: 32px; height: 28px; font-size: 16px; }
+  .opt-talk-does kbd { min-width: 32px; min-height: 28px; font-size: 16px; }
+  .opt-talk-does .opt-talk-round { min-width: 28px; }
   .opt-talk-ground .opt-talk-rule { font-size: 17px; line-height: 1.45; }
   .opt-talk-pick { display: grid; gap: 14px; }
-  .opt-talk-pick fieldset { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .opt-talk-pick label { flex: 1 1 calc((100% - 30px) / 4); }
   .opt-talk-pick legend { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
-  .opt-talk-pick span { min-width: 0; height: 52px; padding: 0 4px; font-size: 20px; }
+  .opt-talk-pick span { min-width: 0; min-height: 52px; padding: 0 4px; font-size: 20px; }
 }
 @media (max-width: 359px) {
   .opt-talk-sign { padding-right: 20px; font-size: 34px; }
@@ -1353,4 +1356,43 @@ a.video-frame:focus-visible { outline: 2px solid var(--brand); outline-offset: 3
   .opt-talk-old { right: -2%; bottom: 0; font-size: 28px; }
   .opt-talk-pick span { font-size: 18px; }
   .opt-talk-ask .opt-talk-said { min-height: 2.8em; }
+}
+/* With a mouse the first line is longer than the ones after it. */
+@media (max-width: 560px) and (hover: hover) and (pointer: fine) {
+  .opt-talk-ask .opt-talk-said { min-height: 2.8em; }
+}
+/* In a low window the keeper gives up height, so the sign and the buttons that
+   change it fit on the screen together. */
+@media (min-width: 761px) and (max-height: 840px) {
+  .opt-talk-text { padding: 48px 0 130px; }
+  .opt-talk-who { padding-top: 40px; }
+  .opt-talk-sign { gap: 18px; margin-bottom: 24px; padding: 14px 30px 20px 16px; border-radius: 26px; font-size: 42px; }
+  .opt-talk-sign .opt-talk-key { font-size: 72px; }
+  .opt-talk-sign .opt-talk-long { font-size: 40.2px; }
+  .opt-talk-keeper { width: auto; height: clamp(130px, 100vh - 440px, 340px); }
+  .opt-talk-ground .wrap { padding-block: 16px 24px; }
+}
+@media (min-width: 761px) and (max-width: 1160px) and (max-height: 840px) {
+  .opt-talk-keeper { height: clamp(110px, 100vh - 490px, 300px); }
+  .opt-talk-ground .wrap { gap: 16px; }
+  .opt-talk-does { margin-bottom: 12px; }
+  .opt-talk-does legend { margin-bottom: 8px; font-size: 24px; }
+  .opt-talk-pick legend { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+}
+@media (max-width: 760px) and (max-height: 720px) {
+  .opt-talk-keeper { width: auto; height: clamp(84px, 100vh - 535px, 179px); }
+}
+@media (max-width: 760px) and (max-height: 620px) {
+  .opt-talk-sign { margin-bottom: 20px; padding: 8px 20px 12px 10px; font-size: 32px; }
+  .opt-talk-sign .opt-talk-key { font-size: 54px; }
+  .opt-talk-sign .opt-talk-long { font-size: 30.1px; }
+  .opt-talk-ground .wrap { gap: 10px; padding-top: 8px; }
+  .opt-talk-does legend { font-size: 20px; }
+  .opt-talk-pick { gap: 12px; }
+  .opt-talk-pick span { min-height: 46px; }
+}
+@media (forced-colors: active) {
+  .opt-talk-ground label span { border: 1px solid ButtonBorder; }
+  .opt-talk-ground :checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .opt-talk-ground :focus-visible + span { outline-color: CanvasText; }
 }

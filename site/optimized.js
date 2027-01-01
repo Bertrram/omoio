@@ -455,12 +455,14 @@ function startTalk(scene) {
   const does = scene.querySelector(".opt-talk-does");
   const pick = scene.querySelector(".opt-talk-pick");
   const still = matchMedia("(prefers-reduced-motion: reduce)");
-  const hint = matchMedia("(hover: hover) and (pointer: fine)").matches ? "Press a letter, or pick one here." : "Tap yours.";
+  const hint = matchMedia("(hover: hover) and (pointer: fine)").matches ? "Pick yours, then try a letter key." : "Tap yours.";
   const was = { Talk: { name: "ZR" }, Jump: { name: "B", round: true }, Attack: { name: "Y", round: true } };
   const now = { ...was };
   let action = "Talk";
+  // What the buttons were when the arrow keys began to move through the choices.
+  let before;
 
-  // A on a controller and A on a keyboard are two buttons.
+  // A on a controller is drawn round and A on a keyboard square.
   const same = (a, b) => a.name === b.name && Boolean(a.round) === Boolean(b.round);
   const label = (cap, { name, round = false }) => {
     cap.textContent = name;
@@ -474,7 +476,11 @@ function startTalk(scene) {
     sign.querySelector("span").textContent = action;
     label(old, was[action]);
     old.hidden = !changed;
-    for (const choice of does.querySelectorAll("input")) choice.nextElementSibling.querySelector("kbd").textContent = now[choice.value].name;
+    for (const choice of does.querySelectorAll("input")) {
+      const cap = choice.nextElementSibling.querySelector("kbd");
+      cap.textContent = now[choice.value].name;
+      cap.classList.toggle("opt-talk-round", Boolean(now[choice.value].round));
+    }
     for (const choice of pick.querySelectorAll("input")) choice.checked = same(mine, { name: choice.value, round: "round" in choice.dataset });
     said.textContent = changed ? `${action} is ${mine.name} now, so the sign says ${mine.name}.` : `${mine.name} was the old console's button. ${hint}`;
   }
@@ -497,10 +503,14 @@ function startTalk(scene) {
   };
 
   function choose(button) {
+    // An arrow key picks every button it passes, so a passed one goes back to
+    // the action that had it.
+    if (before) Object.assign(now, before);
     const mine = now[action];
     const first = old.hidden;
     const from = key.getBoundingClientRect();
-    const other = Object.keys(now).find((each) => each !== action && same(now[each], button));
+    // By letter alone: two actions that both say B would look like a mistake.
+    const other = Object.keys(now).find((each) => each !== action && now[each].name === button.name);
     if (other) now[other] = mine;
     now[action] = button;
     show();
@@ -524,13 +534,18 @@ function startTalk(scene) {
   does.hidden = false;
   pick.hidden = false;
   show();
+  // A click anywhere here gives the part the focus, so the letter keys work.
+  scene.tabIndex = -1;
+  scene.addEventListener("pointerdown", () => { before = undefined; });
+  pick.addEventListener("keydown", ({ key: pressed }) => { before = pressed.startsWith("Arrow") ? before ?? { ...now } : undefined; });
+  pick.addEventListener("focusout", ({ relatedTarget }) => { if (!pick.contains(relatedTarget)) before = undefined; });
   does.addEventListener("change", ({ target }) => { action = target.value; show(); });
   pick.addEventListener("change", ({ target }) => choose({ name: target.value, round: "round" in target.dataset }));
-  // Letters and numbers only, and only while the mouse or the focus is here. The
-  // browser still gets every key, so scrolling, Tab and shortcuts work as before.
-  addEventListener("keydown", (event) => {
+  // Letters and numbers only, and only while the focus is here. The browser still
+  // gets every key, so scrolling, Tab and shortcuts work as before.
+  scene.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.repeat || event.isComposing) return;
-    if (!/^[\p{L}\p{N}]$/u.test(event.key) || !scene.matches(":hover, :focus-within")) return;
+    if (!/^[\p{L}\p{N}]$/u.test(event.key)) return;
     choose({ name: event.key.toUpperCase() });
   });
 }
