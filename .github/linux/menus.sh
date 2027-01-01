@@ -9,6 +9,11 @@ export OMOIO_PAD=$proof/pad
 rm -rf "$HOME"
 mkdir -p "$HOME" "$OMOIO_PICTURES"
 size=1280x720
+# Omoio's own Cemu and a Wii U program that uses the portal, where the workflow
+# has brought them. Without them the game is one made up for Dolphin.
+if [ -f "$proof/cemu.AppImage" ]; then
+  export OMOIO_CEMU=$proof/cemu.AppImage OMOIO_WIIU_PROGRAM=$proof/title.rpx
+fi
 
 run() {
   pulseaudio --start --exit-idle-time=-1 --load="module-null-sink" || true
@@ -34,9 +39,11 @@ wayland() {
 }
 
 case $desktop in
-  openbox | kwin_x11)
+  openbox | openbox-nvidia | kwin_x11)
+    # As Omoio does for NVIDIA's driver (linux::mind_nvidia).
+    [ $desktop = openbox-nvidia ] && export WEBKIT_DISABLE_DMABUF_RENDERER=1
     export OMOIO_OTHER=xterm
-    xvfb-run -s "-screen 0 ${size}x24" bash -c "$desktop > /tmp/$desktop.log 2>&1 & sleep 4; '$0' $desktop '$proof' inside"
+    xvfb-run -s "-screen 0 ${size}x24" bash -c "${desktop%-nvidia} > /tmp/$desktop.log 2>&1 & sleep 4; '$0' $desktop '$proof' inside"
     ;;
   kwin)
     wayland
@@ -56,6 +63,12 @@ case $desktop in
     XAUTHORITY=$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
     export XAUTHORITY
     "$0" $desktop "$proof" inside
+    ;;
+  gamescope)
+    wayland
+    export OMOIO_SHOT="$here/shot-gamescope.sh"
+    gamescope --backend headless -W 1280 -H 720 -w 1280 -h 720 -- "$0" $desktop "$proof" inside > /tmp/$desktop.out 2>&1
+    cat /tmp/$desktop.out
     ;;
 esac
 echo "::group::What $desktop said"; tail -50 /tmp/$desktop.log 2>/dev/null; echo "::endgroup::"

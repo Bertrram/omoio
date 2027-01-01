@@ -63,6 +63,27 @@ pub fn start_on_x11() {
 /// docs.gtk.org).
 const GTK_ON: &str = "GDK_BACKEND";
 
+/// Whether this is the Steam Deck's Game Mode, or another gamescope. It shows
+/// one window at a time and picks it itself: one that isn't minimised, and of
+/// those the one shown last (steamcompmgr.cpp, `is_focus_priority_greater`,
+/// master, read 1 January 2027). It sets this for what runs in it (main.cpp).
+pub fn in_gamescope() -> bool {
+    std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY").is_some()
+}
+
+/// Keeps WebKit from handing pictures to the screen through the graphics card's
+/// own memory where that is NVIDIA's driver, with which Omoio's window can stay
+/// empty (tauri-apps/tauri issue 9394). Left alone where the player has chosen: 0
+/// switches it back on (WebKit, UIProcess/gtk/AcceleratedBackingStore.cpp).
+/// Called as `start_on_x11` is.
+pub fn mind_nvidia() {
+    const OFF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+    if std::env::var_os(OFF).is_none() && Path::new("/proc/driver/nvidia/version").exists() {
+        // SAFETY: as in `start_on_x11`.
+        unsafe { std::env::set_var(OFF, "1") };
+    }
+}
+
 /// Takes that choice out of what another program gets, which has its own.
 fn without_own_choice(command: &mut std::process::Command) {
     if CHOSE_X11.load(Ordering::Relaxed) {

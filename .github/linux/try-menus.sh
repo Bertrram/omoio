@@ -18,18 +18,18 @@ sudo chmod a+rw /dev/input/event* "$proof/pad"
 ls -la /dev/input /dev/dri || true
 
 case $desktop in
-  openbox | kwin_x11)
-    wm=$([ "$desktop" = openbox ] && echo openbox || echo kwin-x11)
+  openbox* | kwin_x11)
+    wm=$([ "$desktop" = kwin_x11 ] && echo kwin-x11 || echo openbox)
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb "$wm" xterm xdotool \
       mesa-vulkan-drivers libgl1-mesa-dri imagemagick dbus dbus-x11 libegl1 libopengl0 pulseaudio xdg-utils > /dev/null
     dbus-run-session -- "$here/menus.sh" "$desktop" "$proof"
     ;;
   *)
-    desk=$([ "$desktop" = kwin ] && echo "kwin python-dbus python-pillow" || echo "gnome-shell")
+    declare -A needs=([kwin]="kwin python-dbus python-pillow" [gnome]=gnome-shell [gamescope]=gamescope)
     docker run --rm --privileged --shm-size=2g -v /dev/input:/dev/input -v /run/udev:/run/udev:ro -v "$here:$here" -v "$proof:$proof" \
       archlinux:latest bash -ec "
         pacman -Syu --noconfirm --needed dbus gtk3 webkit2gtk-4.1 mesa vulkan-swrast ttf-dejavu xorg-xwayland xdotool libglvnd \
-          libsm pulseaudio xdg-utils foot $desk > /dev/null
+          libsm pulseaudio xdg-utils foot ${needs[$desktop]} > /dev/null
         dbus-run-session -- '$here/menus.sh' $desktop '$proof'"
     ;;
 esac

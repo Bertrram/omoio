@@ -416,8 +416,19 @@ pub fn fill_the_screen_of(window: isize, host: isize) {
 /// it a game that fills the screen can come over a window that is only kept
 /// above the others.
 pub fn lay_over(menu: isize, game: isize) {
-    // SAFETY: only takes numbers.
-    of(|x| unsafe { (x.x.XSetTransientForHint)(x.display, menu as c_ulong, game as c_ulong) });
+    of(|x| {
+        let menu = menu as c_ulong;
+        // SAFETY: only takes numbers.
+        unsafe { (x.x.XSetTransientForHint)(x.display, menu, game as c_ulong) };
+        // gamescope draws one window over the one it shows by this property
+        // (steamcompmgr.cpp, `EXTERNAL_OVERLAY_PROP`, master).
+        if super::in_gamescope() {
+            let (name, one) = (x.atom("GAMESCOPE_EXTERNAL_OVERLAY"), 1 as c_ulong);
+            let value = (&raw const one).cast();
+            // SAFETY: the number outlives the call, which copies it.
+            unsafe { (x.x.XChangeProperty)(x.display, menu, name, xlib::XA_CARDINAL, 32, xlib::PropModeReplace, value, 1) };
+        }
+    });
     fill_the_screen(menu);
 }
 

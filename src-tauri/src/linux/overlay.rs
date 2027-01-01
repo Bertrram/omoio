@@ -6,7 +6,7 @@
 //! moment of the player's to go by, and a window manager may then leave the
 //! game in front.
 
-use crate::linux::{x11, OwnWindow};
+use crate::linux::{in_gamescope, x11, OwnWindow};
 pub use crate::linux::x11::{enabled, exists, front, has_owner, process_of};
 use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -14,6 +14,9 @@ use tauri::WebviewWindow;
 
 /// The game's window, once it has been seen to fill the screen.
 static FILLED: AtomicIsize = AtomicIsize::new(0);
+
+/// Omoio's own window, which the game was started over.
+static OMOIO: AtomicIsize = AtomicIsize::new(0);
 
 /// Which window was to come to the front last, so an older wish doesn't take it
 /// from a newer one.
@@ -28,6 +31,7 @@ pub fn has_game_window(pid: u32, is_game: &dyn Fn(&str) -> bool) -> bool {
 }
 
 pub fn attach(game: isize, host: isize) {
+    OMOIO.store(host, Ordering::Relaxed);
     x11::fill_the_screen_of(game, host);
 }
 
@@ -61,13 +65,20 @@ pub fn ours_has_focus(game: isize, _host: isize) -> bool {
 }
 
 /// Minimised, so the window manager keeps it and it can still be closed.
+/// gamescope shows Omoio's window once that is shown anew
+/// (`big_picture::set`), and wouldn't bring back a game minimised there.
 pub fn hide(game: isize) {
-    x11::minimise(game);
+    if !in_gamescope() {
+        x11::minimise(game);
+    }
 }
 
-/// A minimised window comes back only in front.
+/// A minimised window comes back only in front. gamescope goes back to the game
+/// when Omoio's window makes way.
 pub fn show(game: isize, activate: bool) {
-    if activate || !x11::visible(game) {
+    if in_gamescope() {
+        x11::minimise(OMOIO.load(Ordering::Relaxed));
+    } else if activate || !x11::visible(game) {
         bring_to_front(game);
     }
 }
@@ -95,6 +106,10 @@ pub fn bring_own_to_front(window: &WebviewWindow, game: Option<isize>) {
             if let Some(shown) = window.hwnd().ok().map(|it| it.0).filter(|&it| x11::visible(it)) {
                 if let Some(game) = game.filter(|_| !std::mem::replace(&mut laid, true)) {
                     x11::lay_over(shown, game);
+                    // Drawn over the game, which keeps the front.
+                    if in_gamescope() {
+                        return;
+                    }
                 }
                 if take_front(shown) {
                     return;
