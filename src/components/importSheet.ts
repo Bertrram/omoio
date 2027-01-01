@@ -38,6 +38,7 @@ import { showRun } from "./runProgress";
 import { openSheet } from "./sheet";
 import { fileSize } from "../sizeText";
 import { number, plural, said, t } from "../language";
+import { endings } from "../fileEndings";
 
 /// Disc images, which are played where they are: the PS3's, which RPCS3
 /// boots, the Wii U's, which Cemu reads with the user's keys, and the Wii's
@@ -424,7 +425,7 @@ function sheet(dropped?: string[]): void {
       directory: false,
       title: t("Choose a game file"),
       filters: [
-        { name: t("Games"), extensions: ["7z", "zip", "cia", ...INSIDE_A_GAME, ...PLAYED_IN_PLACE] },
+        { name: t("Games"), extensions: endings("7z", "zip", "cia", ...INSIDE_A_GAME, ...PLAYED_IN_PLACE) },
         // A file Omoio can't take gets its reason only once it is picked.
         { name: t("All files"), extensions: ["*"] },
       ],

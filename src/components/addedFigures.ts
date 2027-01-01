@@ -4,6 +4,7 @@ import { plural, t } from "../language";
 import { node } from "../menu/dom";
 import { row } from "./settingRow";
 import { openSheet } from "./sheet";
+import { endings } from "../fileEndings";
 
 /// Adding figure files the player has: what they pick, and what came of each.
 
@@ -12,7 +13,7 @@ export async function pickFigureFiles(): Promise<string[]> {
     multiple: true,
     directory: false,
     title: t("Choose your figure files"),
-    filters: [{ name: t("Figure files"), extensions: ["sky", "bin", "dump", "dmp"] }],
+    filters: [{ name: t("Figure files"), extensions: endings("sky", "bin", "dump", "dmp") }],
   });
   return Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
 }

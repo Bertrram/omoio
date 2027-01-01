@@ -10,6 +10,7 @@ import { button, confirming, factRow, row, section } from "../components/setting
 import { store } from "../state";
 import type { View } from "./view";
 import { plural, t } from "../language";
+import { endings } from "../fileEndings";
 
 function packageRow(installed: InstalledPackage): HTMLElement {
   const line = factRow(
@@ -70,7 +71,7 @@ export async function renderHomebrew(): Promise<View> {
     const picked = await open({
       multiple: false,
       directory: false,
-      filters: [{ name: t("PS3 package"), extensions: ["pkg"] }],
+      filters: [{ name: t("PS3 package"), extensions: endings("pkg") }],
     });
     if (typeof picked === "string" && !installing) await install(picked);
   });

@@ -18,6 +18,7 @@ import {
 import { button, confirming } from "./settingRow";
 import { openSheet } from "./sheet";
 import { plural, said, saidAs, t } from "../language";
+import { endings } from "../fileEndings";
 
 const STAGE: Record<InstallProgress["stage"], string> = {
   checking: t("Finding the newest packs…"),
@@ -295,7 +296,7 @@ export async function openPacks(titleId: string, title: string, console: Console
         multiple: false,
         directory: false,
         title: t("Choose a pack"),
-        filters: [{ name: t("Packs"), extensions: ["zip", "7z"] }],
+        filters: [{ name: t("Packs"), extensions: endings("zip", "7z") }],
       });
       if (typeof picked === "string") await add(picked);
     });

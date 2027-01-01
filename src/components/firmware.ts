@@ -11,6 +11,7 @@ import {
 import { store } from "../state";
 import { percentOf } from "./emulatorInstall";
 import { t } from "../language";
+import { endings } from "../fileEndings";
 
 const SONY = "https://www.playstation.com/en-us/support/hardware/ps3/system-software/";
 
@@ -118,7 +119,7 @@ async function chooseFirmware(): Promise<void> {
     multiple: false,
     directory: false,
     title: t("Choose the PS3 firmware file"),
-    filters: [{ name: t("PS3 firmware"), extensions: ["pup"] }],
+    filters: [{ name: t("PS3 firmware"), extensions: endings("pup") }],
   });
   if (typeof picked !== "string" || installing) return;
   looking = null;
