@@ -4,7 +4,7 @@ name: Linux
 # ready on its own branch. No signing key comes near this.
 on:
   push:
-    branches: [070-linux, 070-pads]
+    branches: [070-linux]
 
 permissions: {}
 

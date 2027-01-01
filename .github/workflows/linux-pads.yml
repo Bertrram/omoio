@@ -5,7 +5,7 @@ name: Linux pads
 # nothing while a menu of Omoio's is open (src-tauri/src/linux/pads_proof.rs).
 on:
   push:
-    branches: [070-linux, 070-pads]
+    branches: [070-linux]
     paths:
       - .github/workflows/linux-pads.yml
       - .github/linux-pads/**
