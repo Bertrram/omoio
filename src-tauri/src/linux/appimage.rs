@@ -155,12 +155,13 @@ fn starts(name: &str, exe: &Path) -> std::result::Result<(), String> {
     Err(format!("{name} can't start on this Linux. It may need a newer version of it. The Logs page has the reason."))
 }
 
-/// Runs a program to its end, and ends one that takes longer than `limit`: set-up
-/// would wait for it for ever.
+/// Runs a program until it has said something or ended well, and ends one that
+/// does neither within `limit`: set-up would wait for it for ever. What it says is
+/// enough, as Cemu 2.6 may say its version and then never end.
 fn ends_well(command: &mut Command, limit: Duration) -> std::result::Result<(), String> {
     use std::io::Read;
     let began = Instant::now();
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|why| why.to_string())?;
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|why| why.to_string())?;
     // Read on a thread of its own, as a program stops once nobody reads what it says.
     let (say, heard) = std::sync::mpsc::channel();
     let mut stderr = child.stderr.take();
@@ -169,7 +170,20 @@ fn ends_well(command: &mut Command, limit: Duration) -> std::result::Result<(), 
         let _ = stderr.as_mut().map(|from| from.read_to_end(&mut said));
         let _ = say.send(said);
     });
+    let (answer, answered) = std::sync::mpsc::channel();
+    let mut stdout = child.stdout.take();
+    std::thread::spawn(move || {
+        let mut said = [0; 256];
+        while let Some(Ok(1..)) = stdout.as_mut().map(|from| from.read(&mut said)) {
+            let _ = answer.send(());
+        }
+    });
     let status = loop {
+        if answered.try_recv().is_ok() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(());
+        }
         match child.try_wait().map_err(|why| why.to_string())? {
             Some(status) if status.success() => return Ok(()),
             Some(status) => break status.to_string(),
@@ -229,6 +243,7 @@ mod tests {
         assert_eq!(sh("exit 0"), Ok(()));
         assert_eq!(sh("echo no room >&2; exit 3"), Err("exit status: 3, no room".to_string()));
         let began = Instant::now();
+        assert_eq!(sh("echo 2.6; exec sleep 30"), Ok(()));
         assert!(sh("sleep 30").unwrap_err().starts_with("no answer in 1 s"));
         assert!(began.elapsed() < Duration::from_secs(10));
     }
