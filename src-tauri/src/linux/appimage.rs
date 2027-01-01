@@ -162,7 +162,8 @@ fn starts(name: &str, exe: &Path) -> std::result::Result<(), String> {
 
 /// Runs a program to its end, and ends one that takes longer than `limit`: set-up
 /// would wait for it for ever. One that has said something and then doesn't end is
-/// well too, as Cemu 2.6 may say its version and hang after it.
+/// well too: Cemu 2.6 says its version and now and then, 5 times in 1,200 on
+/// GitHub, waits for its own file writer for ever (`~_FileCacheAsyncWriter`).
 fn ends_well(command: &mut Command, limit: Duration) -> std::result::Result<(), String> {
     use std::io::Read;
     let began = Instant::now();

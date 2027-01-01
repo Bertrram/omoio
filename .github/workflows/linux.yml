@@ -103,3 +103,53 @@ jobs:
           name: omoio-linux
           path: made
           retention-days: 14
+
+  # A Wii U program of our own, to play with no game at hand.
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          docker run --rm -v "$PWD/.github/linux-pads/title:/title" devkitpro/devkitppc:latest bash -ec '
+            cd /title
+            /opt/devkitpro/portlibs/wiiu/bin/powerpc-eabi-cmake -B build
+            cmake --build build' | tail -3
+          mkdir made && cp .github/linux-pads/title/build/hears.rpx made/
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: title
+          path: made
+          retention-days: 14
+
+  # That file as a player has it: started from Downloads with an empty home
+  # folder, set up with the mouse, a game played, and the menu opened over it.
+  player:
+    needs: [appimage, title]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        desktop: [openbox, kwin]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: made
+          merge-multiple: true
+      - run: bash .github/linux/player/start.sh ${{ matrix.desktop }} made/*.AppImage made/hears.rpx seen
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: player-${{ matrix.desktop }}
+          path: seen
+          retention-days: 14
