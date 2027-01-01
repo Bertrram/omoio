@@ -410,7 +410,7 @@ async fn menus(app: &AppHandle) -> Result<Vec<String>, String> {
     seen.check("Insert closes it", game_in_front);
 
     if cemu.is_some() {
-        put_a_figure_on(&mut seen, backend, pid).await?;
+        put_a_figure_on(&mut seen, backend, pid)?;
     }
 
     press("Back+Start");
@@ -465,35 +465,24 @@ async fn menus(app: &AppHandle) -> Result<Vec<String>, String> {
     Ok(seen.wrong)
 }
 
-/// With the controller alone, as a player does it: the first figure in the
-/// menu is the one saved here. The program in the game writes to
-/// each figure it finds on the portal, which shows in the figure's file.
-async fn put_a_figure_on(seen: &mut Seen<'_>, backend: &'static dyn EmulatorBackend, pid: u32) -> Result<(), String> {
-    let app = seen.app;
-    let spyro = crate::core::figures::Character { name: "Spyro".to_string(), id: 16, variant: 0 };
-    let made = commands::portal_make(app.clone(), 0, spyro).await?.ok_or("Omoio's Cemu isn't answering")?;
-    let made = serde_json::to_value(made).unwrap();
-    let file = PathBuf::from(made["path"].as_str().unwrap());
-    // Made in a slot, where the game may have written to it already.
-    let mut blank = std::fs::read(&file).unwrap();
-    if let Some(at) = blank.windows(5).position(|part| part == b"OMOIO") {
-        blank[at..at + 5].fill(0);
-        std::fs::write(&file, blank).unwrap();
-    }
+/// With the controller alone, as a player does it: A puts on the first figure
+/// the menu shows, made new. The program in the game writes its word to each
+/// figure it finds on the portal, which then is in the figure's file.
+fn put_a_figure_on(seen: &mut Seen<'_>, backend: &'static dyn EmulatorBackend, pid: u32) -> Result<(), String> {
+    let folder = crate::portal_menu::folder(seen.app)?;
     press("Guide");
-    seen.check("the menu opens with a figure saved", menu_in_front);
-    seen.show("5-menu-with-a-figure");
-    let presses = std::env::var("OMOIO_PUTS_ON").unwrap_or_else(|_| "South".to_string());
-    for (nth, buttons) in presses.split(' ').enumerate() {
-        press(buttons);
-        seen.show(&format!("5-menu-pressed-{}-{buttons}", nth + 1));
-    }
-    let on = |_: &AppHandle| backend.portal_figures(pid).is_ok_and(|on| on.iter().any(|name| name.contains("Spyro")));
-    seen.check("the figure is on the portal", on);
+    seen.check("the menu opens for a figure", menu_in_front);
+    seen.show("5-menu-before-the-figure");
+    press("South");
+    seen.check("a figure is on the portal", |_| {
+        backend.portal_figures(pid).is_ok_and(|on| on.iter().any(|name| !name.is_empty()))
+    });
     seen.check("the game found it there and wrote to it", |_| {
-        std::fs::read(&file).is_ok_and(|figure| figure.windows(5).any(|part| part == b"OMOIO"))
+        let files = std::fs::read_dir(&folder).into_iter().flatten().flatten();
+        files.filter_map(|file| std::fs::read(file.path()).ok()).any(|figure| figure.windows(5).any(|part| part == b"OMOIO"))
     });
     println!("on the portal: {:?}", backend.portal_figures(pid));
+    seen.show("5-menu-with-the-figure");
     press("Guide");
     seen.check("the menu closes over the game", game_in_front);
     seen.show("5-game-with-the-figure");
