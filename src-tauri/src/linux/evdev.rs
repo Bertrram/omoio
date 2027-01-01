@@ -12,6 +12,7 @@
 //! Read in SDL's source for the two versions the emulators have, 2.30.3 and
 //! 3.4.20 (src/joystick/linux/SDL_sysjoystick.c), 1 January 2027.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::os::fd::{AsRawFd, RawFd};
 use std::path::{Path, PathBuf};
@@ -189,16 +190,24 @@ impl Device {
         let mut line = format!("{id},{},", name.replace(',', " "));
         for (place, field) in SDL_FIELDS {
             let code = places.iter().find(|(one, _)| *one == place).map(|(_, code)| (code >> 16, *code as u16));
+            // A d-pad of axes that SDL doesn't take for one is half an axis
+            // each way, up and left the lower half.
+            let half = match place {
+                "Up" | "Left" => "-",
+                "Down" | "Right" => "+",
+                _ => "",
+            };
             let number = match code {
                 Some((EV_KEY, key)) => self.sdl_button(key).map(|at| format!("b{at}")),
-                Some((EV_ABS, axis)) => self.sdl_axis(axis).map(|at| format!("a{at}")),
+                Some((EV_ABS, axis)) => self.sdl_axis(axis).map(|at| format!("{half}a{at}")),
                 _ => None,
             };
             if let Some(number) = number {
                 line.push_str(&format!("{field}:{number},"));
             }
         }
-        if !places.iter().any(|(place, _)| *place == "Up") && self.is_hat(ABS_HAT0X) {
+        // gilrs has such a d-pad as axes, where SDL has a hat of its own.
+        if !line.contains(",dpup:") && self.is_hat(ABS_HAT0X) {
             line.push_str("dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,");
         }
         line
@@ -312,6 +321,7 @@ fn pads() -> MutexGuard<'static, Vec<Pad>> {
 /// Looks at what is plugged in, just before gilrs is started and does, and gives
 /// the lines it is to know them by.
 pub fn look() -> String {
+    *LOOK_AFTER.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now() + Duration::from_secs(1));
     let mut devices = Device::all();
     let lines: Vec<String> = devices.iter().filter_map(Device::gilrs_line).collect();
     // SDL has Steam's first, and the others as they came.
@@ -321,6 +331,22 @@ pub fn look() -> String {
         .map(|device| Pad { device, omoios: String::new(), line: String::new(), kept: false, let_go: None })
         .collect();
     lines.join("\n")
+}
+
+/// When what is plugged in is to be looked at again, if it is.
+static LOOK_AFTER: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Whether other pads are plugged in now than when gilrs was started, looked at
+/// once, a second after. It misses one plugged in just as it starts, as it
+/// listens for new ones only once it has listed those there (gilrs-core 0.6.8).
+pub fn changed() -> bool {
+    let mut after = LOOK_AFTER.lock().unwrap_or_else(PoisonError::into_inner);
+    if after.is_none_or(|at| Instant::now() < at) {
+        return false;
+    }
+    *after = None;
+    let now: BTreeSet<u32> = Device::all().iter().map(|device| device.number).collect();
+    now != pads().iter().map(|pad| pad.device.number).collect()
 }
 
 /// gilrs' pads in the order the emulators count them, without those that Steam
@@ -347,7 +373,8 @@ fn which(found: &[([u8; 16], &str)], devices: &[&Device]) -> Vec<Option<usize>> 
     let same = |(uuid, name): &([u8; 16], &str)| {
         let mut same: Vec<usize> =
             (0..devices.len()).filter(|&at| devices[at].uuid() == *uuid && devices[at].name == *name).collect();
-        same.sort_by_key(|&at| &devices[at].place);
+        // By letter, as libudev does, and not folder by folder as paths are.
+        same.sort_by_key(|&at| devices[at].place.as_os_str());
         same
     };
     let before = |at: usize| found[..at].iter().filter(|other| **other == found[at]).count();
@@ -540,7 +567,13 @@ mod tests {
             assert!(line.contains(&format!(",{field},")), "{field} in {line}");
         }
         assert!(line.starts_with("030000005e0400008e02000014010000,Microsoft X-Box 360 pad,"));
-        let places = [("South", EV_KEY << 16 | 0x130), ("West", EV_KEY << 16 | 0x133), ("LT", EV_ABS << 16 | 2), ("RS Y", EV_ABS << 16 | 4)];
+        let places = [
+            ("South", EV_KEY << 16 | 0x130),
+            ("West", EV_KEY << 16 | 0x133),
+            ("LT", EV_ABS << 16 | 2),
+            ("RS Y", EV_ABS << 16 | 4),
+            ("Up", EV_ABS << 16 | 0x11),
+        ];
         let told = pad.sdl_line("Xbox, mine", &places);
         let checksum = crate::backends::cemu::sdl::crc16(b"Microsoft X-Box 360 pad").to_le_bytes();
         let id = format!("0300{:02x}{:02x}5e0400008e02000014010000", checksum[0], checksum[1]);

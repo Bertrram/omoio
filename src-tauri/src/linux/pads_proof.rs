@@ -140,6 +140,8 @@ fn sdl_agrees(made_up: &mut MadeUp) -> Result<(), String> {
     if !within(Duration::from_secs(15), || pads::connected().len() == KINDS.len()) {
         return Err(format!("Omoio has only {:?}", pads::connected()));
     }
+    // Those of one name are numbered anew while the last ones come in.
+    std::thread::sleep(Duration::from_secs(2));
     let mut wrong = Vec::new();
     let mut known = Vec::new();
     for (kind, number) in KINDS.iter().zip(&numbers) {

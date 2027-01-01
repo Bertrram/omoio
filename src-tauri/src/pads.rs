@@ -896,6 +896,10 @@ fn watch() {
                         left |= cfg!(not(windows)) && matches!(event.event, gilrs::EventType::Connected);
                     }
                 }
+                #[cfg(not(windows))]
+                {
+                    left |= crate::linux::evdev::changed();
+                }
                 if left || asked {
                     match start() {
                         Ok(fresh) => gilrs = Ok(fresh),
