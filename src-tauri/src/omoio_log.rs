@@ -72,6 +72,10 @@ pub fn opened() {
 /// in the window.
 fn failed_at(came_to: u8) -> Option<&'static str> {
     match came_to {
+        NO_WINDOW if cfg!(not(windows)) => Some(
+            "Omoio couldn't open its window. Omoio draws it with WebKitGTK 4.1, which may be missing: install it with \
+             your system's own program for that, then start Omoio again.",
+        ),
         NO_WINDOW => Some(
             "Omoio couldn't open its window. Omoio draws it with Microsoft Edge WebView2, which may be missing \
              or damaged: reinstalling Omoio sets it up again.",
@@ -89,18 +93,29 @@ pub fn couldnt_open() {
     let Some(what) = failed_at(CAME_TO.load(Ordering::Relaxed)) else {
         return;
     };
+    let language = folder().map_or("en", |logs| own_language::current(&logs.with_file_name("settings.json")));
+    say_in_a_box(&format!("{}\n\n{}", own_language::say(language, what, &[]), own_language::say(language, IN_THE_LOG, &[])));
+}
+
+#[cfg(windows)]
+fn say_in_a_box(text: &str) {
     use windows::core::PCWSTR;
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let language = folder().map_or("en", |logs| own_language::current(&logs.with_file_name("settings.json")));
-    let text = wide(&format!("{}\n\n{}", own_language::say(language, what, &[]), own_language::say(language, IN_THE_LOG, &[])));
-    let title = wide("Omoio");
+    let (text, title) = (wide(text), wide("Omoio"));
     unsafe { MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR) };
 }
 
+#[cfg(not(windows))]
+use crate::linux::say_in_a_box;
+
 #[cfg(not(test))]
 fn folder() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("Omoio").join("logs"))
+    #[cfg(windows)]
+    let data = PathBuf::from(std::env::var_os("APPDATA")?);
+    #[cfg(not(windows))]
+    let data = crate::linux::data_dir()?;
+    Some(data.join("Omoio").join("logs"))
 }
 
 /// A test's lines go to the temporary folder: the code under test logs as it

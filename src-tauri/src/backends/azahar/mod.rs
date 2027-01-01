@@ -14,6 +14,7 @@ pub(crate) mod old;
 pub mod release;
 pub mod saves;
 pub mod settings;
+#[cfg_attr(not(windows), path = "../../linux/azahar_window.rs")]
 pub mod window;
 
 pub use install::install;

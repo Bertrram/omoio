@@ -345,6 +345,7 @@ pub(crate) mod tests {
         assert_eq!(listed(&at.0), ["C:/Games/One", "C:/Games/Two", "C:/Games/Three.iso"].map(PathBuf::from));
     }
 
+    #[cfg(windows)]
     #[test]
     fn saves_are_sorted_by_game_and_halves_left_out() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -384,6 +385,7 @@ pub(crate) mod tests {
         assert_eq!(look(&old, &at.0.join("omoio"), true).unwrap().saves[0].id, "BLES00001", "the one chosen");
     }
 
+    #[cfg(windows)]
     #[test]
     fn what_cant_be_read_is_said_and_not_taken_for_nothing() {
         use crate::core::trophies::tests::tropusr;
@@ -424,6 +426,7 @@ pub(crate) mod tests {
         assert_eq!((found.len(), found[0].kept_as.as_str(), found[0].saves.len()), (1, USER, 1));
     }
 
+    #[cfg(windows)]
     #[test]
     fn saves_and_trophies_behind_a_link_are_found() {
         use std::os::windows::process::CommandExt;

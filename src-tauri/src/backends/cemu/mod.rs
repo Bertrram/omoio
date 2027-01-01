@@ -6,6 +6,7 @@
 pub mod added_packs;
 pub mod compat;
 pub mod controllers;
+#[cfg_attr(not(windows), path = "../../linux/convert.rs")]
 pub mod convert;
 pub mod extras;
 pub mod game_profile;
@@ -17,6 +18,7 @@ pub mod packs;
 pub mod portal;
 pub mod release;
 pub mod sdl;
+#[cfg_attr(not(windows), path = "../../linux/start_errors.rs")]
 pub mod start_errors;
 pub mod toypad;
 pub mod wua;

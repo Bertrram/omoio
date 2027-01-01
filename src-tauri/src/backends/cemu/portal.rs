@@ -26,18 +26,28 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::core::BOOL;
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{
     GetThreadPriority, OpenThread, SetThreadPriority, THREAD_PRIORITY, THREAD_PRIORITY_HIGHEST,
     THREAD_QUERY_LIMITED_INFORMATION, THREAD_SET_LIMITED_INFORMATION,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GetClassNameW, GetDlgCtrlID, GetDlgItem, GetMenu, GetMenuItemCount, GetMenuItemID,
     GetMenuStringW, GetParent, GetSubMenu, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
     SendMessageTimeoutW, SetMenu, SetWindowPos, HMENU, MF_BYPOSITION, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOSIZE,
     SWP_NOZORDER, WM_CLOSE, WM_COMMAND, WM_GETTEXT, WM_SETTEXT,
 };
+#[cfg(not(windows))]
+use crate::linux::cemu_windows::*;
+#[cfg(not(windows))]
+pub use crate::linux::cemu_windows::tidy;
+#[cfg(not(windows))]
+use crate::linux::HWND;
 
 /// How many figures Cemu's portal holds (`MAX_SKYLANDERS`).
 pub const SLOTS: usize = 16;
@@ -588,6 +598,7 @@ pub(super) fn arrives(pid: u32, wanted: &str, limit: Duration) -> Option<HWND> {
     None
 }
 
+#[cfg(windows)]
 pub(super) fn text(window: HWND) -> String {
     let mut buffer = [0u16; 512];
     let mut copied = 0usize;
@@ -610,6 +621,7 @@ pub(super) fn text(window: HWND) -> String {
 /// A window's title as Windows keeps it, asked without sending Cemu
 /// anything, so a busy Cemu never holds up a look at its windows. Only for
 /// Cemu's windows themselves; a box or button inside one answers `text`.
+#[cfg(windows)]
 pub(super) fn title(window: HWND) -> String {
     let mut buffer = [0u16; 256];
     let length = unsafe { GetWindowTextW(window, &mut buffer) };
@@ -622,11 +634,13 @@ pub(super) fn title(window: HWND) -> String {
 /// of the list (`CreateSkylanderDialog`, wxWidgets' `wxChoice`), and while a
 /// game runs the thread shares the processor with it: 5.5 s to open against
 /// 0.4 s with no game.
+#[cfg(windows)]
 struct Hurried {
     thread: HANDLE,
     was: i32,
 }
 
+#[cfg(windows)]
 impl Hurried {
     fn new(window: HWND) -> Option<Self> {
         let id = unsafe { GetWindowThreadProcessId(window, None) };
@@ -641,6 +655,7 @@ impl Hurried {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Hurried {
     fn drop(&mut self) {
         unsafe {
@@ -650,6 +665,7 @@ impl Drop for Hurried {
     }
 }
 
+#[cfg(windows)]
 fn set_text(window: HWND, value: &str) {
     let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
@@ -674,6 +690,7 @@ const WM_CHAR: u32 = 0x0102;
 /// and saves under the name it had before (seen 13 September 2026). The
 /// characters are posted, so they arrive in order before anything posted
 /// after them.
+#[cfg(windows)]
 fn type_into(field: HWND, value: &str) {
     let _ = unsafe { PostMessageW(Some(field), EM_SETSEL, WPARAM(0), LPARAM(-1)) };
     for unit in value.encode_utf16() {
@@ -681,6 +698,7 @@ fn type_into(field: HWND, value: &str) {
     }
 }
 
+#[cfg(windows)]
 pub(super) fn class(window: HWND) -> String {
     let mut buffer = [0u16; 128];
     let length = unsafe { GetClassNameW(window, &mut buffer) };
@@ -691,6 +709,7 @@ pub(super) fn class(window: HWND) -> String {
 /// what the button itself does after a real click. A simulated mouse click
 /// (`BM_CLICK`) only counts in the window in front, and Cemu's windows are
 /// kept out of sight behind the game: in the figure maker it did nothing.
+#[cfg(windows)]
 pub(super) fn press(button: HWND) {
     let Ok(parent) = (unsafe { GetParent(button) }) else {
         return;
@@ -701,11 +720,13 @@ pub(super) fn press(button: HWND) {
     let _ = unsafe { PostMessageW(Some(parent), WM_COMMAND, WPARAM((BN_CLICKED << 16) | id), LPARAM(button.0 as isize)) };
 }
 
+#[cfg(windows)]
 pub(super) fn close(window: HWND) {
     let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
 }
 
 /// Far off the screen, where it still works but nobody sees it.
+#[cfg(windows)]
 pub(super) fn out_of_sight(window: HWND) {
     let _ = unsafe {
         SetWindowPos(
@@ -720,12 +741,14 @@ pub(super) fn out_of_sight(window: HWND) {
     };
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn collect(window: HWND, list: LPARAM) -> BOOL {
     let list = unsafe { &mut *(list.0 as *mut Vec<HWND>) };
     list.push(window);
     BOOL(1)
 }
 
+#[cfg(windows)]
 pub(super) fn children(window: HWND) -> Vec<HWND> {
     let mut list: Vec<HWND> = Vec::new();
     let _ = unsafe { EnumChildWindows(Some(window), Some(collect), LPARAM(&mut list as *mut Vec<HWND> as isize)) };
@@ -733,6 +756,7 @@ pub(super) fn children(window: HWND) -> Vec<HWND> {
 }
 
 /// Cemu's windows that are showing, in the order Windows keeps them.
+#[cfg(windows)]
 pub(super) fn windows_of(pid: u32) -> Vec<HWND> {
     let mut all: Vec<HWND> = Vec::new();
     let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut all as *mut Vec<HWND> as isize)) };
@@ -777,6 +801,7 @@ fn slot_now(window: HWND, slot: usize) -> String {
 
 /// The command a menu item sends, found by its text so it does not matter
 /// what number wxWidgets gave it this time.
+#[cfg(windows)]
 pub(super) fn menu_command(menu: HMENU, wanted: &str) -> Option<u32> {
     let count = unsafe { GetMenuItemCount(Some(menu)) };
     for at in 0..count.max(0) {
@@ -815,6 +840,7 @@ fn command(pid: u32, label: &str) -> Option<u32> {
 
 /// Cemu's main window, found whether or not it is showing: Big Picture hides
 /// the game's window while it is up.
+#[cfg(windows)]
 pub(super) fn main_window(pid: u32) -> Option<HWND> {
     let mut all: Vec<HWND> = Vec::new();
     let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut all as *mut Vec<HWND> as isize)) };
@@ -846,6 +872,7 @@ pub fn asks_back(pid: u32) -> bool {
 /// Learns the commands Omoio uses from Cemu's menu bar, then takes the bar off
 /// the window so it never shows over the game. Called while the game runs,
 /// since Cemu puts the bar back each time it leaves its own fullscreen.
+#[cfg(windows)]
 pub fn tidy(pid: u32) {
     let Some(main) = main_window(pid) else {
         return;
@@ -903,7 +930,10 @@ pub fn tidy(pid: u32) {
 /// any input settings window, which there is when the game was made deaf
 /// before the server answered.
 pub fn hush(pid: u32, hushed: bool) -> Result<(), String> {
+    #[cfg(windows)]
     let gone = move || main_window(pid).is_none();
+    #[cfg(not(windows))]
+    let gone = move || !crate::linux::runs(pid);
     let done = answered(pid).map(|server| hush_through(server, hushed, DEAF_AGAIN, gone));
     if !hushed {
         let mut quiet = quiet();
@@ -932,8 +962,9 @@ pub fn hush(pid: u32, hushed: bool) -> Result<(), String> {
         if !quiet.deaf {
             return Ok(());
         }
-        unsafe { PostMessageW(Some(main), WM_COMMAND, WPARAM(input as usize), LPARAM(0)) }
-            .map_err(|_| "Cemu isn't answering.".to_string())?;
+        if !post_command(main, input) {
+            return Err("Cemu isn't answering.".to_string());
+        }
         quiet.asked = Some((pid, Instant::now()));
         watch(pid, &mut quiet);
     }
@@ -1007,6 +1038,7 @@ fn quiet() -> MutexGuard<'static, Quiet> {
     QUIET.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(windows)]
 fn exists(window: isize) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::IsWindow;
     unsafe { IsWindow(Some(HWND(window as *mut _))) }.as_bool()
@@ -1103,11 +1135,21 @@ fn open(pid: u32) -> Result<HWND, String> {
     show_devices(pid, main, devices, START_WAIT).ok_or("Cemu's portal didn't open. Try again.".to_string())
 }
 
+#[cfg(windows)]
+fn post_command(main: HWND, command: u32) -> bool {
+    unsafe { PostMessageW(Some(main), WM_COMMAND, WPARAM(command as usize), LPARAM(0)) }.is_ok()
+}
+
+#[cfg(windows)]
+fn parent(window: HWND) -> Option<HWND> {
+    unsafe { GetParent(window) }.ok()
+}
+
 /// Sends the command at least once, however little of `limit` is left.
 fn show_devices(pid: u32, main: HWND, devices: u32, limit: Duration) -> Option<HWND> {
     let until = Instant::now() + limit;
     loop {
-        let _ = unsafe { PostMessageW(Some(main), WM_COMMAND, WPARAM(devices as usize), LPARAM(0)) };
+        post_command(main, devices);
         if let Some(window) = arrives(pid, WINDOW, RESEND) {
             return Some(window);
         }
@@ -1236,6 +1278,7 @@ pub(super) fn is_message(window: HWND, expected: &[&str]) -> bool {
 
 /// Clicks OK on a message Cemu put up, so it does not sit over the game, and
 /// hands on what it said.
+#[cfg(windows)]
 pub(super) fn dismiss_message(pid: u32, expected: &[&str]) -> Option<String> {
     let message = windows_of(pid).into_iter().find(|&w| is_message(w, expected))?;
     let said = children(message)
@@ -1314,6 +1357,7 @@ pub fn clear(pid: u32, slot: usize) -> Result<Vec<String>, String> {
 /// Open or Save button, and waits for it to close. The button is pressed
 /// once the name box shows the whole name, which the typed characters take
 /// a moment to fill in.
+#[cfg(windows)]
 pub(super) fn finish_file_window(pid: u32, picker: HWND, file: &Path) -> Result<(), String> {
     const DIFFERENT: &str = "Cemu's file window looks different from what Omoio knows.";
     out_of_sight(picker);
@@ -1336,6 +1380,7 @@ pub(super) fn finish_file_window(pid: u32, picker: HWND, file: &Path) -> Result<
     Ok(())
 }
 
+#[cfg(windows)]
 fn send(window: HWND, message: u32, wparam: usize, lparam: isize) -> usize {
     let mut result = 0usize;
     unsafe {
@@ -1509,7 +1554,7 @@ pub fn create(pid: u32, slot: usize, character: &Character, file: &Path) -> Resu
     // The id and variant boxes, not the typing box inside the list above them.
     let boxes: Vec<HWND> = children(creator)
         .into_iter()
-        .filter(|&c| class(c) == "Edit" && unsafe { GetParent(c) }.ok() == Some(creator))
+        .filter(|&c| class(c) == "Edit" && parent(c) == Some(creator))
         .collect();
     let (Some(&id_box), Some(&variant_box), 2) = (boxes.first(), boxes.get(1), boxes.len()) else {
         cancel_creator(creator);

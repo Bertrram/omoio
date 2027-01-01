@@ -29,7 +29,9 @@
 //! to 66).
 
 use crate::core::keys;
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, MapVirtualKeyExW, ToUnicodeEx, MAPVK_VSC_TO_VK_EX};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 /// A keyboard layout: for a key's scan code, the virtual key Windows gives it
@@ -179,6 +181,7 @@ pub fn button<'a>(inputs: impl Iterator<Item = &'a str>, layout: &Layout) -> Str
 /// key, such as ^ on a German keyboard, otherwise waits for the next key and
 /// changes what that one types. A dead key gives its own character, as Qt
 /// reads it (a result of -1).
+#[cfg(windows)]
 pub fn layout_now() -> impl Fn(u16) -> Option<(u16, char)> {
     const KEEP_STATE: u32 = 0x4;
     let thread = unsafe { GetWindowThreadProcessId(GetForegroundWindow(), None) };
@@ -195,6 +198,12 @@ pub fn layout_now() -> impl Fn(u16) -> Option<(u16, char)> {
         }
         char::from_u32(u32::from(typed[0])).map(|c| (virtual_key, c))
     }
+}
+
+/// Not known on Linux yet, so only the keys with fixed names are written.
+#[cfg(not(windows))]
+pub fn layout_now() -> impl Fn(u16) -> Option<(u16, char)> {
+    |_| None
 }
 
 /// A US keyboard: each place's virtual key and what it types.

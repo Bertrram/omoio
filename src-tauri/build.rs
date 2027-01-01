@@ -1,5 +1,9 @@
 fn main() {
     tauri_build::build();
+    // What follows is for Microsoft's linker.
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_none() {
+        return;
+    }
     // Windows looks for the app's own DLLs in System32 only (0x800,
     // LOAD_LIBRARY_SEARCH_SYSTEM32), never beside omoio.exe. Any program of
     // the player's can put a file there, and Omoio starts itself as

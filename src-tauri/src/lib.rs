@@ -1,3 +1,15 @@
+#![cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_mut,
+        unused_variables,
+        unreachable_code,
+        reason = "what works an emulator's windows has no use on Linux yet (linux/mod.rs)"
+    )
+)]
+
 pub mod archive;
 pub mod covers;
 mod auto_saves;
@@ -9,10 +21,12 @@ mod collection;
 mod commands;
 mod controllers;
 pub mod coop;
+#[cfg_attr(not(windows), path = "linux/cursor.rs")]
 mod cursor;
 mod dsu;
 mod duel_loans;
 pub mod core;
+#[cfg_attr(not(windows), path = "linux/event_log.rs")]
 mod event_log;
 mod figure_add;
 mod figure_change;
@@ -23,6 +37,8 @@ mod hat_stats;
 mod hid_pad;
 mod keyboard_pad;
 mod leftovers;
+#[cfg(not(windows))]
+mod linux;
 mod omoio_log;
 mod own_folders;
 mod own_language;
@@ -32,32 +48,41 @@ pub mod import;
 mod import_room;
 mod game_extras;
 mod net;
+#[cfg_attr(not(windows), path = "linux/pad_battery.rs")]
 mod pad_battery;
+#[cfg_attr(not(windows), path = "linux/pad_driver.rs")]
 mod pad_driver;
 mod pads;
+#[cfg_attr(not(windows), path = "linux/page_watch.rs")]
 mod page_watch;
 mod figure_pictures;
 mod fps_counter;
 mod portal_lock;
 mod portal_menu;
+#[cfg_attr(not(windows), path = "linux/process_watch.rs")]
 mod process_watch;
+#[cfg_attr(not(windows), path = "linux/raw_input.rs")]
 mod raw_input;
 mod read_through;
+#[cfg_attr(not(windows), path = "linux/real_portal.rs")]
 mod real_portal;
 mod report;
 mod runs;
 mod saves;
 mod self_update;
 pub mod session;
+#[cfg(windows)]
 mod signed;
 mod slow;
 mod no_sound;
 mod sony_pad;
 mod start_game;
 mod switch_pro;
+#[cfg_attr(not(windows), path = "linux/tied.rs")]
 mod tied;
 mod toy_menu;
 mod upgrades;
+#[cfg_attr(not(windows), path = "linux/vc_runtime.rs")]
 mod vc_runtime;
 mod whats_new;
 mod window_place;

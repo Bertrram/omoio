@@ -920,7 +920,12 @@ fn servers() -> Vec<SocketAddr> {
     servers
 }
 
+#[cfg(not(windows))]
+#[path = "../linux/network.rs"]
+mod outside;
+
 /// The socket and the adapters.
+#[cfg(windows)]
 mod outside {
     use super::{Net, Wire};
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};

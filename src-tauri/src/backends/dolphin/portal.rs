@@ -29,16 +29,24 @@ use crate::core::traps;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_CustomControlTypeId, UIA_EditControlTypeId,
     UIA_GroupControlTypeId, UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_RadioButtonControlTypeId,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_ESCAPE, VK_HOME,
     VK_LMENU, VK_NEXT, VK_RETURN, VK_TAB,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW, SetForegroundWindow, WM_CLOSE};
+#[cfg(not(windows))]
+use crate::backends::qt::{IUIAutomationElement, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_CustomControlTypeId, UIA_EditControlTypeId, UIA_GroupControlTypeId, UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_RadioButtonControlTypeId};
+#[cfg(not(windows))]
+use crate::linux::{HWND, VK_ESCAPE, VK_HOME, VK_NEXT, VK_RETURN, VK_TAB};
 
 /// How many figures Dolphin's portal holds (`MAX_SKYLANDERS` in
 /// Core/IOS/USB/Emulated/Skylanders/Skylander.h).
@@ -178,6 +186,7 @@ fn opened_by_omoio(title: &str) -> bool {
 /// window is in front. Windows lets a program change which window is in
 /// front only once it has had the last input, so a press of Alt, which no
 /// window acts on alone, goes first, as backends/rpcs3 does.
+#[cfg(windows)]
 pub fn give_back_to_game(pid: u32) {
     let front = unsafe { GetForegroundWindow() };
     // A message Dolphin put up is left in front, where it can be read.
@@ -203,6 +212,9 @@ pub fn give_back_to_game(pid: u32) {
         let _ = SetForegroundWindow(game);
     }
 }
+
+#[cfg(not(windows))]
+pub fn give_back_to_game(_pid: u32) {}
 
 /// Closes a message Dolphin put up, so it doesn't sit over the game, and
 /// says whether there was one. Dolphin's own words name the file's whole
@@ -338,7 +350,7 @@ pub fn tidy(pid: u32) {
 /// in backends/mod.rs), so a close sent when the game's window was only made
 /// again would end the game.
 pub fn close_after_game(pid: u32) -> bool {
-    main_window(pid).is_some_and(|main| unsafe { PostMessageW(Some(main), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok())
+    main_window(pid).is_some_and(qt::ask_to_close)
 }
 
 /// Asks Dolphin to stop the game and quit, as closing one of its windows
@@ -357,7 +369,7 @@ pub fn ask_to_close(pid: u32) -> bool {
             .into_iter()
             .find(|&window| !owned_by(pid, window) && is_game_title(&title(window)))
     });
-    window.is_some_and(|window| unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok())
+    window.is_some_and(qt::ask_to_close)
 }
 
 fn check(slot: usize) -> Result<(), String> {
@@ -522,7 +534,7 @@ pub(super) fn choose_file(automation: &Qt, picker: HWND, file: &Path, looks_diff
 }
 
 fn automation_id(element: &IUIAutomationElement) -> String {
-    unsafe { element.CurrentAutomationId() }.map(|id| id.to_string()).unwrap_or_default()
+    qt::id(element)
 }
 
 /// The figures on the portal, by slot.
@@ -703,7 +715,7 @@ fn whole_list(pid: u32) -> Result<Listed<Character>, String> {
     // The list takes no focus from UI Automation, as Qt gives it no actions
     // (`QWindowsUiaMainProvider::SetFocus`, qwindowsuiamainprovider.cpp lines
     // 749 to 763, Qt 6.8.3), but Tab does go on to it.
-    unsafe { before.SetFocus() }.map_err(|_| LOOKS_DIFFERENT)?;
+    qt::focus(&before).ok_or(LOOKS_DIFFERENT)?;
     key(window, VK_TAB);
     let names = page_through(&automation, window, &list);
     figure_list::paired(&names).map(Listed::whole).ok_or_else(|| {

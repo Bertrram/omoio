@@ -337,6 +337,7 @@ fn stays(copies: &[Backup], latest: u64, limits: &Limits, day: impl Fn(u64) -> u
 
 /// The player's own day at `made`, counted from 1970: in California a day by
 /// UTC changes in the afternoon, so an afternoon's play would count as two.
+#[cfg(windows)]
 fn local_day(made: u64) -> u64 {
     use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
@@ -356,6 +357,11 @@ fn local_day(made: u64) -> u64 {
         Ok((ticks / A_SECOND).saturating_sub(TO_1970))
     };
     local().unwrap_or(made) / 86_400
+}
+
+#[cfg(not(windows))]
+fn local_day(made: u64) -> u64 {
+    made.saturating_add_signed(crate::linux::ahead_of_utc(made as i64)) / 86_400
 }
 
 /// Writes down what saves a game has as it starts and once it is over. A

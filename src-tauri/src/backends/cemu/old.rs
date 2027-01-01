@@ -462,6 +462,7 @@ pub(crate) mod tests {
         assert_eq!(found.iter().map(|part| (part.kept_as.as_str(), part.saves.len())).collect::<Vec<_>>(), [(ACCOUNTS, 2), (BESIDE, 1)]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn settings_that_cant_be_read_stop_the_look() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -489,6 +490,7 @@ pub(crate) mod tests {
         assert!(looked(&at, &old).keys.is_none());
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_keys_txt_that_cant_be_used_says_why_and_the_saves_still_come() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -510,6 +512,7 @@ pub(crate) mod tests {
         drop(held);
     }
 
+    #[cfg(windows)]
     #[test]
     fn omoios_keys_txt_that_cant_be_read_is_kept() {
         use std::os::windows::fs::OpenOptionsExt;

@@ -31,8 +31,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB,
+};
+#[cfg(not(windows))]
+use crate::linux::{
+    OwnWindow, VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB,
 };
 
 const LABEL: &str = "portal";
@@ -124,9 +129,20 @@ fn key_went_down(was: bool, down: bool, tapped: bool) -> bool {
     !was && (down || tapped)
 }
 
+#[cfg(windows)]
+fn key_state(key: VIRTUAL_KEY) -> u16 {
+    unsafe { GetAsyncKeyState(i32::from(key.0)) as u16 }
+}
+
+/// Omoio doesn't hear keys pressed in other programs on Linux yet.
+#[cfg(not(windows))]
+fn key_state(_key: VIRTUAL_KEY) -> u16 {
+    0
+}
+
 /// Reads `key`, remembering in `was` whether it was down.
 pub(crate) fn menu_key_pressed(key: VIRTUAL_KEY, was: &mut bool) -> bool {
-    let state = unsafe { GetAsyncKeyState(i32::from(key.0)) } as u16;
+    let state = key_state(key);
     let down = state & 0x8000 != 0;
     let pressed = key_went_down(*was, down, state & 0x0001 != 0);
     *was = down;
@@ -144,7 +160,7 @@ fn omoio_or_game_in_front(game: Option<isize>) -> bool {
 }
 
 fn key_held(key: VIRTUAL_KEY) -> bool {
-    let state = unsafe { GetAsyncKeyState(i32::from(key.0)) } as u16;
+    let state = key_state(key);
     state & 0x8000 != 0
 }
 
@@ -788,6 +804,7 @@ pub(crate) fn copy_kept(figure: &Path, backups: &Path) -> bool {
 /// Moves a file to the Recycle Bin as Explorer's Delete does, without
 /// asking or showing anything: Windows' own file operation, with undo
 /// allowed.
+#[cfg(windows)]
 pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::UI::Shell::{
@@ -806,6 +823,12 @@ pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
         return Err("Couldn't move that figure to the Recycle Bin.".to_string());
     }
     Ok(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn to_recycle_bin(path: &Path) -> Result<(), String> {
+    use gtk::gio::{prelude::FileExt, Cancellable, File};
+    File::for_path(path).trash(Cancellable::NONE).map_err(|_| "Couldn't move that figure to the Recycle Bin.".to_string())
 }
 
 /// Copies one figure file into the figures folder in `data`, Omoio's own
@@ -1071,8 +1094,7 @@ pub fn restore(app: &AppHandle, figure: &str, copy: &str, left: Option<&str>) ->
     Ok(())
 }
 
-/// Windows' error for a file another program has open (ERROR_SHARING_VIOLATION).
-pub(crate) const IN_USE: i32 = 32;
+pub(crate) use crate::core::files::IN_USE;
 
 /// Held while Omoio changes, adds, renames or deletes a figure. The pages can
 /// ask for the next before the last is done, and each looks at what is there
@@ -1088,11 +1110,16 @@ pub(crate) fn one_at_a_time() -> MutexGuard<'static, ()> {
 /// Dolphin's `m_sky_file`), so while one has it this fails with `IN_USE`,
 /// whatever the menu believes is on. Another file can still be put in its
 /// place meanwhile (`put_in_place`), which Windows counts as a delete.
+#[cfg(windows)]
 pub(crate) fn hold(figure: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
     std::fs::OpenOptions::new().read(true).share_mode((FILE_SHARE_READ | FILE_SHARE_DELETE).0).open(figure)
 }
+
+/// On Linux only that none has it now: nothing keeps one from opening it.
+#[cfg(not(windows))]
+pub(crate) use crate::linux::open_alone as hold;
 
 /// How putting other data in a figure's file went wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2174,6 +2201,7 @@ mod tests {
     use super::*;
 
     /// As Dolphin has a figure on the portal: nobody else opens its file.
+    #[cfg(windows)]
     #[test]
     fn a_figure_held_by_the_game_is_read_from_its_newest_copy() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -2199,6 +2227,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_trap_on_dolphins_portal_shows_what_it_held_when_it_went_on() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -2497,6 +2526,7 @@ mod tests {
         figure
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_file_put_under_a_made_figures_name_is_what_it_says_it_is() {
         use std::os::windows::fs::OpenOptionsExt;

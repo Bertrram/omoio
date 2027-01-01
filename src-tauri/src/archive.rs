@@ -448,6 +448,10 @@ pub fn as_part(folder: &Path) -> PathBuf {
 /// left. Says whether it was free to go.
 pub fn clear(left: &Path) -> bool {
     let going = partial(left);
+    #[cfg(not(windows))]
+    let Some(_held) = hold(left) else {
+        return false;
+    };
     let free = std::fs::rename(left, &going).is_ok();
     if free {
         let _ = std::fs::remove_dir_all(extended_length(&going));
@@ -465,6 +469,7 @@ pub fn clear_partial(parent: &Path) {
 }
 
 /// Keeps a folder from being renamed or removed while this is open.
+#[cfg(windows)]
 fn hold(folder: &Path) -> Option<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE};
@@ -474,6 +479,13 @@ fn hold(folder: &Path) -> Option<std::fs::File> {
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
         .open(folder)
         .ok()
+}
+
+/// Linux renames a folder whoever has it open, so it is locked as well, and
+/// `clear` asks for the lock.
+#[cfg(not(windows))]
+fn hold(folder: &Path) -> Option<std::fs::File> {
+    std::fs::File::open(folder).ok().filter(|held| held.try_lock().is_ok())
 }
 
 /// Unpacks into `dest`, calling `progress` with bytes written so far.

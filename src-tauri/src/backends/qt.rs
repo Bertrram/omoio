@@ -33,7 +33,7 @@ use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
     PostMessageW, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GW_OWNER, SMTO_NORMAL,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, WM_KEYDOWN, WM_KEYUP, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, WM_CLOSE, WM_KEYDOWN, WM_KEYUP, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 /// How long a window or a widget may take to show.
@@ -501,6 +501,22 @@ pub fn step_through<T: PartialEq + Clone>(window: HWND, typing: &IUIAutomationEl
         }
     }
     Some(Steps { seen, whole: true })
+}
+
+/// Asks a window to close, as its own button does, and says whether it was
+/// asked.
+pub fn ask_to_close(window: HWND) -> bool {
+    unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()
+}
+
+/// A widget's name in the emulator's own code.
+pub fn id(element: &IUIAutomationElement) -> String {
+    unsafe { element.CurrentAutomationId() }.map(|id| id.to_string()).unwrap_or_default()
+}
+
+/// Gives a widget the keyboard.
+pub fn focus(element: &IUIAutomationElement) -> Option<()> {
+    unsafe { element.SetFocus() }.ok()
 }
 
 pub fn process_of(window: HWND) -> u32 {

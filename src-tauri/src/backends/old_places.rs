@@ -5,8 +5,11 @@
 use super::processes;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
+#[cfg(windows)]
 use windows::core::HSTRING;
+#[cfg(windows)]
 use windows::Win32::Foundation::ERROR_SUCCESS;
+#[cfg(windows)]
 use windows::Win32::System::Registry::{
     RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
@@ -81,10 +84,18 @@ pub fn shut(emulator: &str, folders: &[PathBuf]) -> Option<String> {
     Some(format!("Omoio couldn't open a folder {emulator} keeps its saves in, so some of them aren't listed here."))
 }
 
+/// Omoio doesn't know yet where a player's own copies are on Linux, so they
+/// pick the folder.
+#[cfg(not(windows))]
+pub fn programs(_app: &AppHandle, _exe: &str, _name: &str, _emudeck: &str) -> Vec<PathBuf> {
+    Vec::new()
+}
+
 /// The programs called `exe`, such as "rpcs3.exe". A shortcut is opened only
 /// when it, or the folder it is in, has `name` in its own name. `emudeck` is
 /// where EmuDeck puts the program among its emulators
 /// (functions/helperFunctions.ps1 line 14, EmuDeck/emudeck-we).
+#[cfg(windows)]
 pub fn programs(app: &AppHandle, exe: &str, name: &str, emudeck: &str) -> Vec<PathBuf> {
     let appdata = app.path().data_dir().ok();
     let menus = [appdata.clone(), std::env::var_os("ProgramData").map(PathBuf::from)];
@@ -123,6 +134,7 @@ fn in_menu(menu: &Path, exe: &str, name: &str) -> Vec<PathBuf> {
 }
 
 /// A text in the registry. An empty `value` is the key's own.
+#[cfg(windows)]
 pub fn registry_text(root: HKEY, key: &str, value: &str) -> Option<String> {
     let mut text = [0u16; 1024];
     let mut size = std::mem::size_of_val(&text) as u32;
@@ -142,6 +154,7 @@ pub fn registry_text(root: HKEY, key: &str, value: &str) -> Option<String> {
     (status == ERROR_SUCCESS && !held.is_empty()).then(|| String::from_utf16_lossy(held))
 }
 
+#[cfg(windows)]
 pub fn registry_number(root: HKEY, key: &str, value: &str) -> Option<u32> {
     let mut number = 0u32;
     let mut size = std::mem::size_of::<u32>() as u32;
@@ -227,6 +240,7 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn what_the_registry_lacks_is_none() {
         assert!(registry_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "SystemRoot").is_some());

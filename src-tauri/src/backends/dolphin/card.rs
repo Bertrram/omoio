@@ -12,7 +12,9 @@
 use super::disc;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
+#[cfg(windows)]
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+#[cfg(windows)]
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
 
 const BLOCK: usize = 0x2000;
@@ -137,6 +139,7 @@ fn escaped(name: &str) -> String {
 /// A save's own time: seconds since 2000 by the console's clock, which
 /// Dolphin sets to the PC's local time (Core/HW/EXI/EXI_DeviceIPL.cpp lines
 /// 401 to 427).
+#[cfg(windows)]
 fn saved_at(seconds: u32) -> Option<SystemTime> {
     const UNIX_EPOCH: u64 = 11_644_473_600;
     const YEAR_2000: u64 = UNIX_EPOCH + 946_684_800;
@@ -152,6 +155,15 @@ fn saved_at(seconds: u32) -> Option<SystemTime> {
     }
     let steps = u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
     Some(SystemTime::UNIX_EPOCH + Duration::from_secs((steps / STEPS).checked_sub(UNIX_EPOCH)?))
+}
+
+#[cfg(not(windows))]
+fn saved_at(seconds: u32) -> Option<SystemTime> {
+    use crate::linux::ahead_of_utc;
+    let local = 946_684_800 + i64::from(seconds);
+    // The clock is asked at about the time meant, and then at that time.
+    let about = local - ahead_of_utc(local);
+    Some(SystemTime::UNIX_EPOCH + Duration::from_secs((local - ahead_of_utc(about)).try_into().ok()?))
 }
 
 #[cfg(test)]

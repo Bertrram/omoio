@@ -64,8 +64,12 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE, POINT, RECT, WAIT_OBJECT_0};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+#[cfg(not(windows))]
+use crate::linux::{POINT, RECT};
 
 const SERVER: &[u8; 4] = b"DSUS";
 const CLIENT: &[u8; 4] = b"DSUC";
@@ -724,8 +728,24 @@ pub fn stop() {
 const START_WITHIN: Duration = Duration::from_secs(60);
 
 /// The emulator's process, watched for its end.
+#[cfg(windows)]
 struct Game(HANDLE);
 
+#[cfg(not(windows))]
+struct Game(u32);
+
+#[cfg(not(windows))]
+impl Game {
+    fn open(pid: u32) -> Option<Game> {
+        crate::linux::runs(pid).then_some(Game(pid))
+    }
+
+    fn ended(&self) -> bool {
+        !crate::linux::runs(self.0)
+    }
+}
+
+#[cfg(windows)]
 impl Game {
     fn open(pid: u32) -> Option<Game> {
         if pid == 0 {
@@ -740,6 +760,7 @@ impl Game {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Game {
     fn drop(&mut self) {
         let _ = unsafe { CloseHandle(self.0) };

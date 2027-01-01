@@ -48,6 +48,7 @@ pub fn remove(note: &Path, place: &Path) {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn a_folder_is_forgotten_only_once_it_is_gone() {
         let dir = std::env::temp_dir().join(format!("omoio-leftovers-{}", std::process::id()));

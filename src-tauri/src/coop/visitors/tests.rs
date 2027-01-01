@@ -442,6 +442,7 @@ fn everything_goes_home_at_the_end() {
     }
 }
 
+#[cfg(windows)]
 fn hold(file: &Path) -> std::fs::File {
     use std::os::windows::fs::OpenOptionsExt;
     std::fs::OpenOptions::new().read(true).share_mode(0).open(file).unwrap()
@@ -449,6 +450,7 @@ fn hold(file: &Path) -> std::fs::File {
 
 /// Dolphin lets nobody read a figure it has on, so it comes off first. What
 /// can't be read even then is never said to be the last.
+#[cfg(windows)]
 #[test]
 fn one_that_cannot_be_read_in_the_game_is_taken_off_first() {
     let mut one = Try::new("locked");
@@ -469,6 +471,7 @@ fn one_that_cannot_be_read_in_the_game_is_taken_off_first() {
 
 /// The session ends without the friend, in every way it can. What they
 /// haven't said they keep stays, for them alone, until they have.
+#[cfg(windows)]
 #[test]
 fn what_the_friend_never_got_waits_through_the_end_and_a_crash() {
     for crashes in [false, true] {

@@ -70,10 +70,16 @@ use crate::core::pad_layout::{self, Pad, Player, PLAYERS};
 use crate::keyboard_pad;
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, MapVirtualKeyExW, MAPVK_VSC_TO_VK_EX, VIRTUAL_KEY, VK_DECIMAL, VK_DOWN, VK_LEFT, VK_LSHIFT,
     VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8,
     VK_NUMPAD9, VK_RIGHT, VK_RSHIFT, VK_UP,
+};
+#[cfg(not(windows))]
+use crate::linux::{
+    VIRTUAL_KEY, VK_DECIMAL, VK_DOWN, VK_LEFT, VK_LSHIFT, VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4,
+    VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9, VK_RIGHT, VK_RSHIFT, VK_UP,
 };
 
 /// Games whose first player has to be a Wii U Pro Controller rather than the
@@ -354,8 +360,15 @@ fn cemu_key(name: &str, scan: u16, layout: &dyn Fn(u16) -> u32) -> Option<u64> {
 /// now, 0 for none. An extended key's scan code carries 0xE0 in its high
 /// byte, as core/keys.rs keeps it, which `MAPVK_VSC_TO_VK_EX` reads
 /// ("MapVirtualKeyExW function", Microsoft Learn, read 20 October 2026).
+#[cfg(windows)]
 fn layout_vk(scan: u16) -> u32 {
     unsafe { MapVirtualKeyExW(u32::from(scan), MAPVK_VSC_TO_VK_EX, Some(GetKeyboardLayout(0))) }
+}
+
+/// Not known on Linux yet.
+#[cfg(not(windows))]
+fn layout_vk(_scan: u16) -> u32 {
+    0
 }
 
 /// The arrow key that stands for the mouse moving one way. Cemu 2.6 reads

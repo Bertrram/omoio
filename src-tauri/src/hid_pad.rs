@@ -266,6 +266,7 @@ pub fn state(device: &str) -> Option<(Vec<&'static str>, Pushed)> {
     Some(imp::values(it.ids, it.nth)?.map_or_else(Default::default, |values| decode(&it.layout, &values)))
 }
 
+#[cfg(windows)]
 mod imp {
     use super::{Range, Values, KNOWN};
     use std::collections::HashSet;
@@ -476,6 +477,15 @@ mod imp {
             let _ = unsafe { HidD_FreePreparsedData(self.preparsed) };
         }
     }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    pub fn values(_ids: (u16, u16), _nth: usize) -> Option<Option<super::Values>> {
+        None
+    }
+
+    pub fn watch() {}
 }
 
 #[cfg(test)]

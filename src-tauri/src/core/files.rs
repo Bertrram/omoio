@@ -49,6 +49,7 @@ pub fn move_folder(from: &Path, to: &Path) -> io::Result<()> {
 /// Renames a file, failing rather than replacing one already there:
 /// MoveFileExW without MOVEFILE_REPLACE_EXISTING (Microsoft Learn), where
 /// `std::fs::rename` replaces.
+#[cfg(windows)]
 pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
@@ -59,11 +60,18 @@ pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The same on Linux: a second name for the file, which there must be none of
+/// yet (link(2)), and then the first one goes.
+#[cfg(not(windows))]
+pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::hard_link(from, to)?;
+    std::fs::remove_file(from)
+}
+
 /// What Windows says of a folder that can't be renamed because a program has
 /// a file in it open.
 pub fn in_use(error: &io::Error) -> bool {
-    const SHARING_VIOLATION: i32 = 32;
-    error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(SHARING_VIOLATION)
+    error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error() == Some(IN_USE)
 }
 
 /// `move_folder`, tried for as long as `keep_trying` says.
@@ -93,6 +101,7 @@ pub fn sha256_hex(path: &Path) -> io::Result<String> {
 
 /// The room free on the drive `path` is on, whether or not `path` is there
 /// yet. `None` when Windows won't say, as for some network drives.
+#[cfg(windows)]
 pub fn free_space(path: &Path) -> Option<u64> {
     let there = path.ancestors().find(|dir| dir.is_dir())?;
     let there = windows::core::HSTRING::from(there);
@@ -100,6 +109,35 @@ pub fn free_space(path: &Path) -> Option<u64> {
     unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&there, Some(&mut free), None, None) }.ok()?;
     Some(free)
 }
+
+#[cfg(not(windows))]
+pub fn free_space(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let there = path.ancestors().find(|dir| dir.is_dir())?;
+    let there = std::ffi::CString::new(there.as_os_str().as_bytes()).ok()?;
+    // SAFETY: an all zero `statvfs` is a valid one, and both outlive the call.
+    unsafe {
+        let mut drive: libc::statvfs = std::mem::zeroed();
+        (libc::statvfs(there.as_ptr(), &mut drive) == 0).then(|| drive.f_bavail * drive.f_frsize)
+    }
+}
+
+/// Opens a file to read, unless another program has it open.
+#[cfg(windows)]
+pub fn open_alone(file: &Path) -> io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).share_mode(0).open(file)
+}
+
+#[cfg(not(windows))]
+pub use crate::linux::open_alone;
+
+/// What the system says of a file another program has open. On Windows it is
+/// ERROR_SHARING_VIOLATION.
+#[cfg(windows)]
+pub const IN_USE: i32 = 32;
+#[cfg(not(windows))]
+pub const IN_USE: i32 = libc::ETXTBSY;
 
 /// A text file's text, to change and write back. One that isn't there is
 /// empty. Any other failure is an error, so a file Omoio couldn't read is
@@ -216,6 +254,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_write_that_fails_leaves_the_file_as_it_was() {
         let dir = scratch("whole");
@@ -263,6 +302,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_list_that_cant_be_opened_is_not_saved_over() {
         let dir = scratch("locked");

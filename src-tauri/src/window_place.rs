@@ -7,8 +7,11 @@
 
 use crate::core::settings::{Settings, WindowPlace as Place};
 use tauri::{AppHandle, Manager, WebviewWindow};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, RECT};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED,
     WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
@@ -51,6 +54,7 @@ fn placed(saved: Place, screens: &[Area]) -> Option<Place> {
 
 /// Windows gives that place counted from the corner of the part without the
 /// taskbar, which a taskbar at the top or left moves.
+#[cfg(windows)]
 fn from_corner(rect: RECT) -> (i32, i32) {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     // SAFETY: both only read the rectangle and fill in the struct given.
@@ -63,10 +67,12 @@ fn from_corner(rect: RECT) -> (i32, i32) {
 
 /// Tauri brings its own version of the `windows` crate, so its handle is
 /// taken over by value.
+#[cfg(windows)]
 fn handle(window: &WebviewWindow) -> Option<HWND> {
     window.hwnd().ok().map(|hwnd| HWND(hwnd.0))
 }
 
+#[cfg(windows)]
 fn now(hwnd: HWND) -> Option<Place> {
     let mut found = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
     // SAFETY: the handle is Omoio's own window's, and the struct has the size
@@ -82,6 +88,29 @@ fn now(hwnd: HWND) -> Option<Place> {
         height: rect.bottom - rect.top,
         maximized: shown == SW_SHOWMAXIMIZED.0 || (shown == SW_SHOWMINIMIZED.0 && found.flags.contains(WPF_RESTORETOMAXIMIZED)),
     })
+}
+
+#[cfg(not(windows))]
+fn handle(window: &WebviewWindow) -> Option<WebviewWindow> {
+    Some(window.clone())
+}
+
+/// Linux doesn't keep the size from before a window was maximised, so one
+/// closed like that has no place of its own. Wayland tells no program where
+/// its window is, and there the place is always the corner.
+#[cfg(not(windows))]
+fn now(window: WebviewWindow) -> Option<Place> {
+    if window.is_maximized().ok()? || window.is_minimized().ok()? {
+        return None;
+    }
+    let (at, size) = (window.outer_position().ok()?, window.inner_size().ok()?);
+    Some(Place { x: at.x, y: at.y, width: size.width as i32, height: size.height as i32, maximized: false })
+}
+
+#[cfg(not(windows))]
+fn put(window: WebviewWindow, place: Place) {
+    let _ = window.set_position(tauri::PhysicalPosition::new(place.x, place.y));
+    let _ = window.set_size(tauri::PhysicalSize::new(place.width, place.height));
 }
 
 /// Keeps where the window is, before anything that ends Omoio or fills the
@@ -137,6 +166,7 @@ pub fn restore(app: &AppHandle) {
 
 /// Moved first and sized after, since a window that comes to a screen with
 /// another scale is sized anew by Windows on the way.
+#[cfg(windows)]
 fn put(hwnd: HWND, place: Place) {
     // SAFETY: the handle is Omoio's own window's.
     unsafe {
@@ -170,6 +200,7 @@ mod tests {
     }
 
     /// Against Windows itself, with a window nobody sees.
+    #[cfg(windows)]
     #[test]
     fn a_window_put_somewhere_is_found_there_and_never_drifts() {
         use windows::core::w;

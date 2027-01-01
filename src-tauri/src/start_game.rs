@@ -183,7 +183,12 @@ pub fn file_name(title: &str) -> String {
     allowed.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches('.').to_string()
 }
 
+#[cfg(not(windows))]
+#[path = "linux/shortcut.rs"]
+pub(crate) mod shortcut;
+
 /// Windows' own shortcut files, through the shell's IShellLink.
+#[cfg(windows)]
 pub(crate) mod shortcut {
     use std::ffi::OsString;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};

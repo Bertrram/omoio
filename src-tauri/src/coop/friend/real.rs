@@ -29,6 +29,8 @@ use tauri::async_runtime::{spawn, spawn_blocking};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::{mpsc as presses, oneshot};
+#[cfg(not(windows))]
+use crate::linux::OwnWindow;
 
 const PAGE: &str = "visit.html";
 

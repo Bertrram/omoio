@@ -620,6 +620,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn settings_that_cant_be_opened_are_not_saved_over() {
         let dir = scratch("locked");

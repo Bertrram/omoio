@@ -17,8 +17,10 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 pub mod away;
+#[cfg_attr(not(windows), path = "../linux/capture.rs")]
 pub mod capture;
 pub mod commands;
+#[cfg_attr(not(windows), path = "../linux/encode.rs")]
 pub mod encode;
 mod friend;
 pub mod heard;
@@ -31,9 +33,11 @@ pub mod peer;
 pub mod relay;
 #[cfg(debug_assertions)]
 mod scripted;
+#[cfg_attr(not(windows), path = "../linux/sound.rs")]
 pub mod sound;
 mod strip;
 pub mod visitors;
+#[cfg_attr(not(windows), path = "../linux/xbox_pad.rs")]
 pub mod xbox_pad;
 
 use crate::backends::friend::WayIn;
@@ -170,6 +174,9 @@ const TAKING: Duration = Duration::from_secs(1);
 
 const NO_ADDRESS: &str = "This network didn't say what this PC's address is. Try another network.";
 const NONE_ON: &str = "There is no friend to do that with.";
+/// Without it the game's picture couldn't be sent, and the page that shows it
+/// has no way to receive it.
+pub(crate) const NOT_ON_LINUX: &str = "Playing with a friend doesn't work on Linux yet.";
 const VISITING: &str = "You are joining a friend. Leave that first.";
 
 fn hold<T: ?Sized>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -178,12 +185,20 @@ fn hold<T: ?Sized>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Microseconds on this PC's performance counter, which the pictures are
 /// stamped with too.
+#[cfg(windows)]
 fn clock_us() -> u64 {
     use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
     let (mut count, mut a_second) = (0, 0);
     let _ = unsafe { QueryPerformanceCounter(&mut count) };
     let _ = unsafe { QueryPerformanceFrequency(&mut a_second) };
     (count as u128 * 1_000_000 / (a_second as u128).max(1)) as u64
+}
+
+/// On Linux by the clock that is never set (clock_gettime(2)).
+#[cfg(not(windows))]
+fn clock_us() -> u64 {
+    let now = crate::linux::clock(libc::CLOCK_MONOTONIC);
+    now.as_micros() as u64
 }
 
 /// What the player is told of a long code that can't be used. `reply` is
@@ -520,6 +535,9 @@ fn end(app: &AppHandle, why: Why) {
 /// Whether a friend can be invited to this game now, and all the session has
 /// to know about it. With the friend's place, when the game runs already.
 fn look_at_game(app: &AppHandle, title_id: &str, way: Way) -> Result<(host::About, Option<(Sitting, Now)>), String> {
+    if cfg!(not(windows)) {
+        return Err(NOT_ON_LINUX.into());
+    }
     if state(app).side == Some(Who::Friend) && is_on(app) {
         return Err(VISITING.into());
     }

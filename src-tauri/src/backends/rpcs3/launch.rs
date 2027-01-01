@@ -260,6 +260,7 @@ fn with_cursor_for(existing: &str, keyboard: bool) -> String {
 /// program the player has just gone to. Nor while the player holds Shift,
 /// Ctrl, Alt or a Windows key: RPCS3 would read Ctrl+Shift+F9, which is no
 /// shortcut, and the lock would stay off. Asked again at the next look.
+#[cfg(windows)]
 pub fn lock_mouse(game: isize) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
@@ -285,6 +286,11 @@ pub fn lock_mouse(game: isize) -> bool {
     };
     let presses = [key(VK_CONTROL, false), key(VK_F9, false), key(VK_F9, true), key(VK_CONTROL, true)];
     unsafe { SendInput(&presses, std::mem::size_of::<INPUT>() as i32) == presses.len() as u32 }
+}
+
+#[cfg(not(windows))]
+pub fn lock_mouse(_game: isize) -> bool {
+    false
 }
 
 fn prepare_gui_settings(app: &AppHandle, keyboard: bool) -> Result<(), String> {
@@ -468,6 +474,7 @@ pub fn launch(app: &AppHandle, game: &Game) -> Result<Launched, String> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn rpcs3_gets_a_second_try_only_when_it_crashed_without_a_word() {
         use std::os::windows::process::ExitStatusExt;

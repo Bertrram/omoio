@@ -86,6 +86,7 @@ pub fn end_all(exe: &Path, close: &dyn Fn(u32) -> bool) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn a_copy_left_open_is_told_from_the_known_one_and_ended() {
         use std::os::windows::process::CommandExt;
@@ -120,6 +121,7 @@ mod tests {
 
     /// Windows' own ping, copied under a name of its own and started through
     /// a link to its folder, as an emulator is where Omoio's folder is one.
+    #[cfg(windows)]
     #[test]
     fn a_program_started_through_a_link_is_known_for_ours() {
         use std::os::windows::process::CommandExt;

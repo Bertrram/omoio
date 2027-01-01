@@ -1589,6 +1589,7 @@ mod tests {
         assert_eq!(here.copies(GAME).len(), 1);
     }
 
+    #[cfg(windows)]
     #[test]
     fn when_the_chosen_save_cant_be_read_the_other_isnt_used_instead() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -1807,6 +1808,7 @@ mod tests {
         assert_eq!((brought.why.as_deref(), brought.saves), (Some("opened"), 0));
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_save_that_cant_be_read_leaves_omoios_as_it_was() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -1825,6 +1827,7 @@ mod tests {
         assert!(here.copies(GAME).is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     fn an_old_save_that_cant_be_put_to_use_is_kept_once() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -1911,6 +1914,7 @@ mod tests {
         assert!(!all_files(&here.0).iter().any(|file| file.contains("omoio-part") || file.contains("bringing")));
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_link_inside_a_save_leaves_it_out_and_says_so() {
         use std::os::windows::process::CommandExt;
@@ -1933,6 +1937,7 @@ mod tests {
         assert_eq!(cards[0].problems, ["One: Omoio couldn't read its saves, so they stay where they are."]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn trophies_omoio_has_unlocked_stay() {
         let at = Folder::new("bring-trophies");
@@ -1979,6 +1984,7 @@ mod tests {
         assert!(both(&look_at(&here, &old).0).is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     fn trophies_of_omoios_that_cant_be_read_are_never_replaced() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -2052,6 +2058,7 @@ mod tests {
     }
 
     /// Two old copies often hold the same hours, one copied from the other.
+    #[cfg(windows)]
     #[test]
     fn time_played_is_added_once_and_only_for_games_omoio_has() {
         let at = Folder::new("bring-time");

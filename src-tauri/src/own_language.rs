@@ -68,6 +68,7 @@ pub fn first_set_up(settings: &mut Settings) {
 
 /// The languages Windows shows its own menus in, the one wanted most first,
 /// such as "da-DK". Not the region, which says only how dates are written.
+#[cfg(windows)]
 fn of_windows() -> Vec<String> {
     use windows::core::PWSTR;
     use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
@@ -84,6 +85,25 @@ fn of_windows() -> Vec<String> {
         }
         names.split(|unit| *unit == 0).filter(|name| !name.is_empty()).map(String::from_utf16_lossy).collect()
     }
+}
+
+/// The same on Linux, from what a program is started with, in the order gettext
+/// goes by ("Locale Environment Variables", its manual).
+#[cfg(not(windows))]
+fn of_windows() -> Vec<String> {
+    of_linux(|name| std::env::var(name).ok().filter(|set| !set.is_empty()))
+}
+
+#[cfg(any(test, not(windows)))]
+fn of_linux(set: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|name| set(name)).unwrap_or_default();
+    // "da_DK.UTF-8@euro" is "da-DK". "C" is no language.
+    let tag = |locale: &str| locale.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
+    if matches!(tag(&locale).as_str(), "" | "C" | "POSIX") {
+        return Vec::new();
+    }
+    let list = set("LANGUAGE").unwrap_or_default();
+    list.split(':').filter(|one| !one.is_empty()).chain([locale.as_str()]).map(tag).collect()
 }
 
 /// The language with the settings in `file`. Read past `Settings::load`,
@@ -195,7 +215,17 @@ mod tests {
             assert_eq!(as_windows(&windows(&[tag])), id);
         }
         assert_eq!(as_windows(&[]), "en");
+        #[cfg(windows)]
         assert!(!of_windows().is_empty(), "Windows says which it is in");
+    }
+
+    #[test]
+    fn linux_says_its_languages_as_it_starts_a_program() {
+        let of = |set: &[(&str, &str)]| of_linux(|name| set.iter().find(|(named, _)| *named == name).map(|(_, is)| is.to_string()));
+        assert_eq!(of(&[("LANG", "da_DK.UTF-8")]), ["da-DK"]);
+        assert_eq!(of(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "de_AT:fr")]), ["de-AT", "fr", "en-US"]);
+        assert_eq!(of(&[("LANG", "en_US.UTF-8"), ("LC_MESSAGES", "it_IT@euro"), ("LC_ALL", "es")]), ["es"]);
+        assert!(of(&[]).is_empty() && of(&[("LANG", "C.UTF-8"), ("LANGUAGE", "de")]).is_empty());
     }
 
     #[test]

@@ -247,8 +247,18 @@ pub async fn get_rpcs3_version(app: AppHandle) -> Result<Option<String>, String>
     off_the_window(move || rpcs3::detect_version(&app)).await
 }
 
+/// Each emulator's build for Linux is a file of its own, which Omoio doesn't
+/// fetch yet.
+fn can_set_up() -> Result<(), String> {
+    #[cfg(not(windows))]
+    return Err(crate::linux::NO_EMULATORS.to_string());
+    #[cfg(windows)]
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn install_rpcs3(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
+    can_set_up()?;
     refuse_while_playing(&app, &rpcs3::Rpcs3)?;
     let _installing = state.begin_install(&rpcs3::Rpcs3)?;
     state.cancel.store(false, Ordering::Relaxed);
@@ -3335,6 +3345,7 @@ pub async fn emulator_updates(app: AppHandle, asked: bool) -> Vec<EmulatorUpdate
 /// last.
 #[tauri::command]
 pub async fn install_cemu(app: AppHandle, state: State<'_, InstallState>, build: Option<crate::backends::cemu::release::Build>) -> Result<String, String> {
+    can_set_up()?;
     refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
     let _installing = state.begin_install(&crate::backends::cemu::Cemu)?;
     // Asked once marked as installing, as for Dolphin below.
@@ -3372,6 +3383,7 @@ pub fn cancel_cemu_install(state: State<'_, InstallState>) {
 
 #[tauri::command]
 pub async fn install_dolphin(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
+    can_set_up()?;
     refuse_while_playing(&app, &crate::backends::dolphin::WII)?;
     let _installing = state.begin_install(&crate::backends::dolphin::WII)?;
     // Asked only once marked as installing, as a copy is marked before it
@@ -3412,6 +3424,7 @@ pub fn cancel_dolphin_install(state: State<'_, InstallState>) {
 
 #[tauri::command]
 pub async fn install_azahar(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
+    can_set_up()?;
     refuse_while_playing(&app, &crate::backends::azahar::Azahar)?;
     let _installing = state.begin_install(&crate::backends::azahar::Azahar)?;
     state.cancel_azahar.store(false, Ordering::Relaxed);
@@ -4265,6 +4278,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_game_unpacked_but_not_added_is_added_later() {
         use crate::core::ctr::tests::{program, TITLE};

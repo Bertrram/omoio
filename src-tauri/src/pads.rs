@@ -628,10 +628,17 @@ pub fn has_switch_2() -> bool {
     crate::switch_pro::game_controllers().iter().any(|&(vendor, product)| crate::switch_pro::is_switch_2(vendor, product))
 }
 
+/// Whether Linux has a Bluetooth radio, each of which has a folder here.
+#[cfg(not(windows))]
+pub fn has_bluetooth() -> bool {
+    std::fs::read_dir("/sys/class/bluetooth").is_ok_and(|mut radios| radios.next().is_some())
+}
+
 /// Whether Windows has a Bluetooth radio to use now, asked the way Dolphin
 /// asks before it looks for Wii Remotes (`EnumerateRadios`, Core/HW/
 /// WiimoteReal/IOWin.cpp line 196, Dolphin 2609a). Looked up as it is needed,
 /// not linked, so a Windows without that DLL still starts Omoio.
+#[cfg(windows)]
 pub fn has_bluetooth() -> bool {
     use windows::core::{s, w};
     use windows::Win32::Devices::Bluetooth::BLUETOOTH_FIND_RADIO_PARAMS;

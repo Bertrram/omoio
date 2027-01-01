@@ -11,6 +11,7 @@ pub mod friend;
 pub mod old_places;
 pub mod portal_ipc;
 pub mod processes;
+#[cfg_attr(not(windows), path = "../linux/qt.rs")]
 pub mod qt;
 pub mod rpcs3;
 
@@ -33,9 +34,14 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{IsHungAppWindow, PostMessageW, WM_CLOSE};
+#[cfg(not(windows))]
+use crate::linux::HWND;
 
 /// A file an install needs only while it runs, deleted however it ends, so a
 /// failed one doesn't go on filling the drive. Made before the file is
@@ -1206,6 +1212,7 @@ pub fn close(backend: &dyn EmulatorBackend, pid: u32, limit: Duration) -> bool {
 /// asked. One a dialog is open over is waited for, as Omoio's own errands in
 /// an emulator open one for a moment. One still held up then, or that has
 /// hung, wouldn't take it.
+#[cfg(windows)]
 fn ask_window(window: HWND) -> bool {
     const FREE_WITHIN: Duration = Duration::from_secs(1);
     let free = || rpcs3::overlay::enabled(window.0 as isize);
@@ -1216,6 +1223,11 @@ fn ask_window(window: HWND) -> bool {
     free()
         && !unsafe { IsHungAppWindow(window) }.as_bool()
         && unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()
+}
+
+#[cfg(not(windows))]
+fn ask_window(_window: HWND) -> bool {
+    false
 }
 
 /// Ends every copy of the emulator still open before a game starts: the game
@@ -1285,8 +1297,24 @@ fn close_within(pid: u32, ask: &dyn Fn() -> bool, asks_back: &dyn Fn() -> bool, 
 }
 
 /// A process held by its handle, for waiting on its end.
+#[cfg(windows)]
 struct Process(HANDLE);
 
+#[cfg(not(windows))]
+struct Process(u32);
+
+#[cfg(not(windows))]
+impl Process {
+    fn open(pid: u32) -> Option<Self> {
+        crate::linux::runs(pid).then_some(Self(pid))
+    }
+
+    fn ends_within(&self, limit: Duration) -> bool {
+        qt::soon(limit, || (!crate::linux::runs(self.0)).then_some(())).is_some()
+    }
+}
+
+#[cfg(windows)]
 impl Process {
     fn open(pid: u32) -> Option<Self> {
         unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok().map(Self)
@@ -1299,6 +1327,7 @@ impl Process {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Process {
     fn drop(&mut self) {
         let _ = unsafe { CloseHandle(self.0) };
@@ -1804,6 +1833,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_dolphin_image_that_was_cut_short_is_said_so() {
         let root = std::env::temp_dir().join(format!("omoio-cut-short-{}", std::process::id()));
@@ -2019,6 +2049,12 @@ mod tests {
 
     /// A process that would run for half a minute, standing in for an
     /// emulator.
+    #[cfg(not(windows))]
+    fn long_process() -> std::process::Child {
+        std::process::Command::new("sleep").arg("30").spawn().unwrap()
+    }
+
+    #[cfg(windows)]
     fn long_process() -> std::process::Child {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -2113,6 +2149,7 @@ mod tests {
     }
 
     /// A window with a message over it, as an emulator's is, takes no close.
+    #[cfg(windows)]
     #[test]
     fn a_window_is_asked_only_while_it_can_be_used() {
         use windows::core::w;

@@ -1,7 +1,6 @@
 pub mod account;
 pub mod compat;
 pub mod controllers;
-#[cfg(windows)]
 mod dimensions;
 pub mod firmware;
 pub mod firmware_downloads;
@@ -11,15 +10,13 @@ pub mod game_config;
 mod image_copy;
 pub use image_copy::{encrypted as image_encrypted, ENCRYPTED as ENCRYPTED_IMAGE};
 pub mod graphics;
-#[cfg(windows)]
 mod infinity;
 pub mod keyboard;
 pub mod launch;
-#[cfg(windows)]
+#[cfg_attr(not(windows), path = "../../linux/overlay.rs")]
 pub mod overlay;
 pub mod packages;
 pub mod patches;
-#[cfg(windows)]
 pub mod portal;
 pub mod portal_ipc;
 pub(crate) mod old;
@@ -238,10 +235,7 @@ pub fn open_in_explorer(folder: &Path) -> Result<(), String> {
         Ok(())
     }
     #[cfg(not(windows))]
-    {
-        let _ = folder;
-        Err("Only supported on Windows.".to_string())
-    }
+    crate::linux::open_folder(folder)
 }
 
 /// Opens the folder a file is in, with the file picked. The path is quoted by
@@ -256,7 +250,9 @@ pub fn show_in_explorer(file: &Path) {
         }
     }
     #[cfg(not(windows))]
-    let _ = file;
+    if let Some(Err(error)) = file.parent().map(crate::linux::open_folder) {
+        crate::omoio_log::line(&format!("couldn't show a file's folder: {error}"));
+    }
 }
 
 // RPCS3 is a console-less GUI binary; without this flag every call to it
@@ -569,7 +565,6 @@ impl super::EmulatorBackend for Rpcs3 {
             let _ = portal_ipc::get_ready(&config, skylanders);
             crate::fps_counter::prepare(app, &config.join("config.yml"), &fps::COUNTER);
         }
-        #[cfg(windows)]
         if skylanders {
             if let Ok(data) = app.path().data_dir() {
                 let kept = crate::core::figures::characters_file(crate::core::console::Console::Ps3);
@@ -734,7 +729,6 @@ impl super::EmulatorBackend for Rpcs3 {
         launch::refused_image(app, since).map(str::to_string)
     }
 
-    #[cfg(windows)]
     fn session_notes(&self, pid: u32) -> Vec<String> {
         portal::way_used(pid).map(str::to_string).into_iter().collect()
     }

@@ -1,15 +1,24 @@
 use crate::core::picture::Screen;
 use crate::core::types::{CpuInfo, DisplayInfo, GpuInfo, HardwareInfo, MemoryInfo};
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, System};
+#[cfg(windows)]
 use windows::core::PCWSTR;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, D3D11_FEATURE_D3D11_OPTIONS2, D3D11_FEATURE_DATA_D3D11_OPTIONS2, D3D11_SDK_VERSION,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
     EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS,
 };
+#[cfg(not(windows))]
+use crate::linux::hardware::detect_display;
+#[cfg(not(windows))]
+pub use crate::linux::hardware::{detect_gpu, power, shares_memory};
 
 pub fn detect() -> HardwareInfo {
     let (cpu, memory) = detect_cpu_and_memory();
@@ -63,6 +72,7 @@ pub struct Power {
     pub saving: bool,
 }
 
+#[cfg(windows)]
 pub fn power() -> Power {
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     let mut status = SYSTEM_POWER_STATUS::default();
@@ -75,6 +85,7 @@ pub fn power() -> Power {
 /// `ACLineStatus` is 0 on battery, 1 plugged in and 255 when unknown.
 /// `SystemStatusFlag` is 1 while Windows saves power (SYSTEM_POWER_STATUS,
 /// Microsoft Learn).
+#[cfg(windows)]
 fn power_of(line: u8, saver: u8) -> Power {
     Power { on_battery: line == 0, saving: saver == 1 }
 }
@@ -105,6 +116,7 @@ fn detect_cpu_and_memory() -> (CpuInfo, MemoryInfo) {
 // DXGI reports dedicated video memory as a 64-bit SIZE_T. The alternative,
 // WMI's Win32_VideoController.AdapterRAM, is a 32-bit field that silently
 // wraps on any card with more than 4 GB of VRAM - which is most of them.
+#[cfg(windows)]
 pub fn detect_gpu() -> Option<GpuInfo> {
     best_adapter().map(|(_, gpu)| gpu)
 }
@@ -113,6 +125,7 @@ pub fn detect_gpu() -> Option<GpuInfo> {
 /// processor's, which its size alone doesn't say: such a card can be given
 /// gigabytes. Asked of Direct3D once, since that starts the card's driver.
 /// `None` when Windows doesn't say.
+#[cfg(windows)]
 pub fn shares_memory() -> Option<bool> {
     static SHARES: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
     *SHARES.get_or_init(|| {
@@ -144,6 +157,7 @@ pub fn shares_memory() -> Option<bool> {
     })
 }
 
+#[cfg(windows)]
 fn best_adapter() -> Option<(IDXGIAdapter1, GpuInfo)> {
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
@@ -179,6 +193,7 @@ fn best_adapter() -> Option<(IDXGIAdapter1, GpuInfo)> {
 }
 
 /// The main screen without a device.
+#[cfg(windows)]
 fn detect_display(device: Option<&str>) -> Option<DisplayInfo> {
     let device = device.map(windows::core::HSTRING::from);
     let device = device.as_ref().map_or(PCWSTR::null(), |name| PCWSTR(name.as_ptr()));
@@ -216,6 +231,7 @@ mod tests {
         assert_eq!([0, 1].map(whole_rate), [None, None]);
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_a_pc_known_to_be_on_battery_is_said_to_be() {
         assert_eq!(power_of(0, 0), Power { on_battery: true, saving: false });

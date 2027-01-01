@@ -411,8 +411,16 @@ pub async fn visit_leave(app: AppHandle) -> Result<(), String> {
     coop_leave(app).await
 }
 
+#[cfg(not(windows))]
+mod clipboard {
+    pub fn text() -> Option<String> {
+        None
+    }
+}
+
 /// The text on Windows' clipboard. Read here and not by the page, which
 /// WebView2 would ask the player about.
+#[cfg(windows)]
 mod clipboard {
     use windows::Win32::Foundation::HGLOBAL;
     use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};

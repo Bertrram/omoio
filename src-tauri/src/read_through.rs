@@ -6,11 +6,13 @@
 use crate::archive::extended_length;
 use crate::session::Session;
 use std::io::{ErrorKind, Read};
+#[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
+#[cfg(windows)]
 use windows::Win32::Storage::FileSystem::FILE_FLAG_NO_BUFFERING;
 
 const GONE: &str = "This game's files went away while Omoio was reading them. Reconnect the drive, then check again.";
@@ -22,7 +24,13 @@ const BUSY: &str = "Omoio is already checking a game's files. Wait for it to fin
 /// file whose checksum is wrong, a fault in the drive itself, an I/O error, a
 /// read that failed even after Windows tried again, and a damaged file or file
 /// system (winerror.h).
+#[cfg(windows)]
 const BAD_DRIVE: [i32; 11] = [23, 25, 27, 30, 31, 323, 483, 1117, 1127, 1392, 1393];
+/// And Linux: an I/O error, a sector that couldn't be read, and a damaged file
+/// system or checksum (`blk_errors`, block/blk-core.c, and `EFSCORRUPTED` and
+/// `EFSBADCRC`, fs/ext4/ext4.h).
+#[cfg(not(windows))]
+const BAD_DRIVE: [i32; 4] = [libc::EIO, libc::ENODATA, libc::EUCLEAN, libc::EBADMSG];
 
 const PIECE: usize = 4 << 20;
 
@@ -90,9 +98,21 @@ fn files_in(roots: &[PathBuf], stop: &dyn Fn() -> Option<String>) -> Result<Vec<
 /// Opens a file to be read from the drive itself. Windows keeps what was read
 /// or copied lately in memory, and a game that only came from there would say
 /// nothing of the drive. A file system that can't do that is read the usual way.
+#[cfg(windows)]
 fn open(path: &Path) -> std::io::Result<std::fs::File> {
     let past_the_cache = std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_NO_BUFFERING.0).open(path);
     past_the_cache.or_else(|_| std::fs::File::open(path))
+}
+
+/// The same on Linux, which is told to forget what it has in memory of it
+/// (posix_fadvise(2)).
+#[cfg(not(windows))]
+fn open(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    let file = std::fs::File::open(path)?;
+    // SAFETY: only takes the number of a file that is open.
+    unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
+    Ok(file)
 }
 
 /// Reads all of `roots` and gives how much that was. `stop` says why to stop
@@ -228,6 +248,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_what_windows_puts_down_to_the_drive_is_said_of_it() {
         let dir = scratch("why");

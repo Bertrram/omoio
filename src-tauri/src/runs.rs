@@ -1422,6 +1422,7 @@ mod tests {
 
     /// As Dolphin has it on the portal, which must not read as a figure nobody
     /// played with.
+    #[cfg(windows)]
     #[test]
     fn a_figure_on_the_portal_is_told_from_one_that_is_gone() {
         use std::os::windows::fs::OpenOptionsExt;

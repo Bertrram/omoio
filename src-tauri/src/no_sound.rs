@@ -26,12 +26,16 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Manager};
+#[cfg(windows)]
 use windows::core::Interface;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{
     eConsole, eRender, AudioSessionStateActive, AudioSessionStateExpired, AudioSessionStateInactive, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume,
     MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED};
 
 const TURN_UP: &str = "turn-up";
@@ -76,7 +80,27 @@ struct Sound {
     gave: bool,
 }
 
+#[cfg(not(windows))]
+pub enum IMMDeviceEnumerator {}
+
+/// How loud a game is isn't read or set on Linux yet.
+#[cfg(not(windows))]
+pub fn devices() -> Option<IMMDeviceEnumerator> {
+    None
+}
+
+#[cfg(not(windows))]
+fn windows_own(all: &IMMDeviceEnumerator) -> Option<Level> {
+    match *all {}
+}
+
+#[cfg(not(windows))]
+fn listen(all: &IMMDeviceEnumerator, _pid: u32, _change: &mut dyn FnMut(&str, Level) -> Option<Level>) -> Sound {
+    match *all {}
+}
+
 /// Every sound device Windows has. Starts COM on this thread.
+#[cfg(windows)]
 pub fn devices() -> Option<IMMDeviceEnumerator> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -84,6 +108,7 @@ pub fn devices() -> Option<IMMDeviceEnumerator> {
     }
 }
 
+#[cfg(windows)]
 fn windows_own(all: &IMMDeviceEnumerator) -> Option<Level> {
     unsafe {
         let device = all.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
@@ -93,6 +118,7 @@ fn windows_own(all: &IMMDeviceEnumerator) -> Option<Level> {
 }
 
 /// What Windows calls a device, to tell whether two are one.
+#[cfg(windows)]
 fn name_of(device: &IMMDevice) -> Option<String> {
     unsafe {
         let name = device.GetId().ok()?;
@@ -119,6 +145,7 @@ fn in_use(open: &[Open]) -> Option<Level> {
 
 /// What the emulator has open on every device, each put on what `change`
 /// answers for it first, from the device's name and the level there now.
+#[cfg(windows)]
 fn listen(all: &IMMDeviceEnumerator, pid: u32, change: &mut dyn FnMut(&str, Level) -> Option<Level>) -> Sound {
     let mut sound = Sound { windows: windows_own(all), ..Sound::default() };
     let mut found = Vec::new();
@@ -361,7 +388,11 @@ fn rows(emulator: &str, windows: Option<Level>, last: Option<&Sound>) -> Vec<Row
 fn answer(app: &AppHandle, title_id: &str, turn_up: bool) -> Result<Slow, String> {
     let (backend, _) = game_and_emulator(app, title_id)?;
     let emulator = backend.name();
-    let all = devices().ok_or("Windows didn't say how its sound is set. Try again in a moment.")?;
+    let unheard = match cfg!(windows) {
+        true => "Windows didn't say how its sound is set. Try again in a moment.",
+        false => "Omoio can't see how the sound is set on Linux yet.",
+    };
+    let all = devices().ok_or(unheard)?;
     let session = app.state::<Session>();
     let pid = session.playing().filter(|playing| playing.title_id == title_id).and_then(|_| session.pid());
     let mut said = String::new();

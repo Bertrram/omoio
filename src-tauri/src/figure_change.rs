@@ -210,6 +210,7 @@ mod tests {
     use super::*;
     use crate::core::figure_data::tests::{made, one_played};
     use crate::portal_menu::copies_in;
+    #[cfg(windows)]
     use std::os::windows::fs::OpenOptionsExt;
 
     /// A figures folder of its own for one test, with a played Spyro in it.
@@ -296,6 +297,7 @@ mod tests {
 
     /// As each emulator has the file of a figure on its portal: open to write,
     /// letting others in or not.
+    #[cfg(windows)]
     #[test]
     fn a_figure_on_the_portal_is_left_alone() {
         let at = Folder::new("on");

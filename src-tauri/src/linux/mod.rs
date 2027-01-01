@@ -1,0 +1,205 @@
+//! Omoio on Linux, where it isn't the same as on Windows.
+//!
+//! Two kinds of files are in this folder. A file named like one of Omoio's own,
+//! such as `tied.rs`, takes that one's place on Linux with the same functions,
+//! chosen where the module is declared. This one has what code shared by both
+//! systems needs: names Windows gives, and the few things Linux is asked.
+//!
+//! Much of it says only that something can't be done yet. What is left to do
+//! is in docs/linux.md.
+
+pub mod cemu_windows;
+pub mod hardware;
+
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+pub const NO_EMULATORS: &str = "Omoio can't set up emulators on Linux yet.";
+pub(crate) use crate::coop::NOT_ON_LINUX as NO_FRIENDS;
+
+/// A window of another program. Omoio finds none on Linux yet, so there is
+/// never one of these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HWND(pub isize);
+
+/// Omoio's own window as Windows has it, asked for where a game is placed
+/// over it, which isn't done on Linux.
+pub trait OwnWindow {
+    fn hwnd(&self) -> io::Result<HWND> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+impl OwnWindow for tauri::WebviewWindow {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct POINT {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RECT {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// A key by Windows' number for it ("Virtual-Key Codes", Microsoft Learn).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(non_camel_case_types, reason = "Windows' name for it")]
+pub struct VIRTUAL_KEY(pub u16);
+
+pub const VK_TAB: VIRTUAL_KEY = VIRTUAL_KEY(0x09);
+pub const VK_RETURN: VIRTUAL_KEY = VIRTUAL_KEY(0x0D);
+pub const VK_SHIFT: VIRTUAL_KEY = VIRTUAL_KEY(0x10);
+pub const VK_CONTROL: VIRTUAL_KEY = VIRTUAL_KEY(0x11);
+pub const VK_MENU: VIRTUAL_KEY = VIRTUAL_KEY(0x12);
+pub const VK_ESCAPE: VIRTUAL_KEY = VIRTUAL_KEY(0x1B);
+pub const VK_NEXT: VIRTUAL_KEY = VIRTUAL_KEY(0x22);
+pub const VK_HOME: VIRTUAL_KEY = VIRTUAL_KEY(0x24);
+pub const VK_LEFT: VIRTUAL_KEY = VIRTUAL_KEY(0x25);
+pub const VK_UP: VIRTUAL_KEY = VIRTUAL_KEY(0x26);
+pub const VK_RIGHT: VIRTUAL_KEY = VIRTUAL_KEY(0x27);
+pub const VK_DOWN: VIRTUAL_KEY = VIRTUAL_KEY(0x28);
+pub const VK_INSERT: VIRTUAL_KEY = VIRTUAL_KEY(0x2D);
+pub const VK_LWIN: VIRTUAL_KEY = VIRTUAL_KEY(0x5B);
+pub const VK_RWIN: VIRTUAL_KEY = VIRTUAL_KEY(0x5C);
+pub const VK_NUMPAD0: VIRTUAL_KEY = VIRTUAL_KEY(0x60);
+pub const VK_NUMPAD1: VIRTUAL_KEY = VIRTUAL_KEY(0x61);
+pub const VK_NUMPAD2: VIRTUAL_KEY = VIRTUAL_KEY(0x62);
+pub const VK_NUMPAD3: VIRTUAL_KEY = VIRTUAL_KEY(0x63);
+pub const VK_NUMPAD4: VIRTUAL_KEY = VIRTUAL_KEY(0x64);
+pub const VK_NUMPAD5: VIRTUAL_KEY = VIRTUAL_KEY(0x65);
+pub const VK_NUMPAD6: VIRTUAL_KEY = VIRTUAL_KEY(0x66);
+pub const VK_NUMPAD7: VIRTUAL_KEY = VIRTUAL_KEY(0x67);
+pub const VK_NUMPAD8: VIRTUAL_KEY = VIRTUAL_KEY(0x68);
+pub const VK_NUMPAD9: VIRTUAL_KEY = VIRTUAL_KEY(0x69);
+pub const VK_DECIMAL: VIRTUAL_KEY = VIRTUAL_KEY(0x6E);
+pub const VK_F11: VIRTUAL_KEY = VIRTUAL_KEY(0x7A);
+pub const VK_LSHIFT: VIRTUAL_KEY = VIRTUAL_KEY(0xA0);
+pub const VK_RSHIFT: VIRTUAL_KEY = VIRTUAL_KEY(0xA1);
+
+/// Whether the process runs. One that has ended and waits for its parent to
+/// take note of it, a zombie, doesn't.
+pub fn runs(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| is_running(&stat))
+}
+
+/// The state comes after the program's name, which is in brackets and may
+/// hold any character itself (proc_pid_stat(5)).
+fn is_running(stat: &str) -> bool {
+    stat.rsplit_once(')').is_some_and(|(_, rest)| !matches!(rest.trim_start().chars().next(), None | Some('Z' | 'X')))
+}
+
+pub fn kill(pid: u32) {
+    if let Ok(pid) = libc::pid_t::try_from(pid) {
+        // SAFETY: only takes numbers. 0 and below would mean more than one process.
+        unsafe { libc::kill(pid.max(1), libc::SIGKILL) };
+    }
+}
+
+/// Opens a file to read, unless another program has it open. Windows refuses
+/// that by itself when it is asked to. Linux doesn't, so the files every
+/// program of the player's has open are gone through (proc_pid_fd(5)). Nothing
+/// keeps one from opening it a moment later.
+pub fn open_alone(file: &Path) -> io::Result<std::fs::File> {
+    let opened = std::fs::File::open(file)?;
+    let about = opened.metadata()?;
+    let own = std::process::id().to_string();
+    let in_folder = |folder: PathBuf| std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let others = in_folder("/proc".into()).filter(|one| {
+        let name = one.file_name();
+        name != *own && name.to_string_lossy().bytes().all(|letter| letter.is_ascii_digit())
+    });
+    let is_it = |held: PathBuf| held.metadata().is_ok_and(|held| (held.dev(), held.ino()) == (about.dev(), about.ino()));
+    if others.flat_map(|one| in_folder(one.path().join("fd"))).any(|held| is_it(held.path())) {
+        return Err(io::Error::from_raw_os_error(libc::ETXTBSY));
+    }
+    Ok(opened)
+}
+
+/// The folder the player's programs keep their data in, as Tauri has it
+/// (`data_dir`): XDG_DATA_HOME, or ~/.local/share (XDG Base Directory
+/// Specification).
+pub fn data_dir() -> Option<PathBuf> {
+    let set = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute());
+    set.or_else(|| Some(std::env::home_dir()?.join(".local/share")))
+}
+
+/// What one of Linux's clocks says (clock_gettime(2)).
+pub fn clock(which: libc::clockid_t) -> std::time::Duration {
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: fills in the struct given, which outlives the call.
+    unsafe { libc::clock_gettime(which, &mut now) };
+    std::time::Duration::new(now.tv_sec as u64, now.tv_nsec as u32)
+}
+
+/// How many seconds the player's clock is ahead of UTC at `at`, counted from
+/// 1970.
+pub fn ahead_of_utc(at: i64) -> i64 {
+    // SAFETY: an all zero `tm` is a valid one, and both outlive the call.
+    unsafe {
+        let mut here: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&at, &mut here).is_null() {
+            return 0;
+        }
+        here.tm_gmtoff
+    }
+}
+
+/// Opens a folder in the player's file manager.
+pub fn open_folder(folder: &Path) -> Result<(), String> {
+    tauri_plugin_opener::open_path(folder, None::<&str>).map_err(|why| why.to_string())
+}
+
+/// Says in a box that Omoio couldn't start. Only the thread that started GTK
+/// may, and a panic on another has its words in the log and the terminal.
+pub fn say_in_a_box(text: &str) {
+    use gtk::prelude::*;
+    eprintln!("{text}");
+    if gtk::is_initialized_main_thread() || (!gtk::is_initialized() && gtk::init().is_ok()) {
+        let none = gtk::Window::NONE;
+        let flags = gtk::DialogFlags::empty();
+        gtk::MessageDialog::new(none, flags, gtk::MessageType::Error, gtk::ButtonsType::Ok, text).run();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    #[test]
+    fn a_process_runs_until_it_has_ended() {
+        assert!(is_running("7 (a) b) S 1 7 7 0"), "brackets in its name");
+        assert!(!is_running("7 (cemu) Z 1 7 7 0") && !is_running("") && !is_running("7 (cemu)"));
+        let mut sleeps = Command::new("sleep").arg("60").spawn().unwrap();
+        assert!(runs(sleeps.id()));
+        kill(sleeps.id());
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while runs(sleeps.id()) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!runs(sleeps.id()), "a zombie by now");
+        sleeps.wait().unwrap();
+    }
+
+    #[test]
+    fn a_file_another_program_has_open_isnt_opened() {
+        let file = std::env::temp_dir().join(format!("omoio-open-alone-{}", std::process::id()));
+        std::fs::write(&file, b"a figure").unwrap();
+        let _own = std::fs::File::open(&file).unwrap();
+        assert!(open_alone(&file).is_ok(), "Omoio's own doesn't count");
+        let mut reads = Command::new("sleep").arg("60").stdin(Stdio::from(std::fs::File::open(&file).unwrap())).spawn().unwrap();
+        let taken = open_alone(&file);
+        reads.kill().unwrap();
+        reads.wait().unwrap();
+        assert_eq!(taken.unwrap_err().raw_os_error(), Some(libc::ETXTBSY));
+        assert!(open_alone(&file).is_ok());
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(open_alone(&file).unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+}

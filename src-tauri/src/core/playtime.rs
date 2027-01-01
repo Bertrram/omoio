@@ -240,6 +240,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn totals_wait_for_kept_sessions_that_cant_be_opened() {
         let dir = data("locked");

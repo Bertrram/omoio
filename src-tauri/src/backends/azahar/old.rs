@@ -332,6 +332,7 @@ pub(crate) mod tests {
         assert_eq!(found("other"), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn games_and_saves_come_from_its_folders_and_its_card() {
         let at = Folder::new("azahar-look");

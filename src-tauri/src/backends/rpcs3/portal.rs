@@ -34,14 +34,22 @@ use crate::core::figures::{self, Character};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
+#[cfg(not(windows))]
+use crate::backends::qt::{IUIAutomationElement};
+#[cfg(not(windows))]
+use crate::linux::{HWND, VK_ESCAPE, VK_RETURN};
 #[cfg(test)]
 use std::time::Instant;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+#[cfg(windows)]
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_ESCAPE,
     VK_LMENU, VK_RETURN,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW, SetForegroundWindow, WM_CLOSE};
 
 /// How many figures RPCS3's portal window holds (`UI_SKY_NUM`).
@@ -286,6 +294,7 @@ fn opened_by_omoio(title: &str) -> bool {
 /// which window is in front only once it has had the last input, so a press
 /// of Alt, which no window acts on alone, goes first, the way Tauri brings
 /// its own windows forward.
+#[cfg(windows)]
 pub fn give_back_to_game(pid: u32) {
     let front = unsafe { GetForegroundWindow() };
     // A message RPCS3 put up is left in front, where it can be read.
@@ -311,6 +320,9 @@ pub fn give_back_to_game(pid: u32) {
         let _ = SetForegroundWindow(game);
     }
 }
+
+#[cfg(not(windows))]
+pub fn give_back_to_game(_pid: u32) {}
 
 /// Closes a message RPCS3 put up, so it doesn't sit over the game, and says
 /// whether there was one.
@@ -467,7 +479,7 @@ pub fn tidy(pid: u32) {
 /// session, only when no game window has been there for a while, so a game
 /// window RPCS3 only made again never ends the game.
 pub fn close_after_game(pid: u32) -> bool {
-    main_window(pid).is_some_and(|main| unsafe { PostMessageW(Some(main), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok())
+    main_window(pid).is_some_and(qt::ask_to_close)
 }
 
 /// The window whose close stops the game and has RPCS3 quit: the main one,

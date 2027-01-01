@@ -14,12 +14,11 @@
 use super::read;
 use crate::core::coop::words::{Bytes, Bytes1024, Bytes16};
 use crate::core::figure_data;
-use crate::core::files::{change_list, read_list, replace};
+use crate::core::files::{change_list, open_alone, read_list, replace};
 use crate::core::roster;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -86,7 +85,7 @@ pub fn has(file: &Path, version: &Bytes1024) -> io::Result<()> {
 
 /// The figure, when no program has it open for anything.
 pub fn alone(file: &Path) -> Option<Bytes1024> {
-    let opened = std::fs::OpenOptions::new().read(true).share_mode(0).open(file).ok()?;
+    let opened = open_alone(file).ok()?;
     read(opened)
 }
 

@@ -688,6 +688,7 @@ mod tests {
         assert_eq!(back.every_game[0].pad, Pad::none());
     }
 
+    #[cfg(windows)]
     #[test]
     fn kept_layouts_that_cant_be_read_are_never_saved_over() {
         let dir = std::env::temp_dir().join(format!("omoio-layouts-{}", std::process::id()));

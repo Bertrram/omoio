@@ -11,8 +11,12 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+#[cfg(windows)]
 use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_F11;
+#[cfg(not(windows))]
+use crate::linux::{OwnWindow, VK_F11};
 
 /// Where the game picture sits inside our window: across the whole of it,
 /// below the bar at the top, which keeps showing what is running and the way
@@ -67,10 +71,16 @@ struct Awake(u64);
 
 impl Awake {
     fn now() -> Self {
-        let mut hundred_nanoseconds = 0;
-        // Fails only without somewhere to put the time.
-        let _ = unsafe { QueryUnbiasedInterruptTime(&mut hundred_nanoseconds) };
-        Self(hundred_nanoseconds)
+        #[cfg(windows)]
+        {
+            let mut hundred_nanoseconds = 0;
+            // Fails only without somewhere to put the time.
+            let _ = unsafe { QueryUnbiasedInterruptTime(&mut hundred_nanoseconds) };
+            Self(hundred_nanoseconds)
+        }
+        // On Linux this one stands still too (clock_gettime(2)).
+        #[cfg(not(windows))]
+        Self((crate::linux::clock(libc::CLOCK_MONOTONIC).as_nanos() / 100) as u64)
     }
 
     fn seconds_since(&self) -> u64 {
@@ -573,7 +583,7 @@ fn kill(pid: u32) {
 }
 
 #[cfg(not(windows))]
-fn kill(_pid: u32) {}
+use crate::linux::kill;
 
 fn still_running(pid: u32) -> bool {
     #[cfg(windows)]
@@ -590,10 +600,7 @@ fn still_running(pid: u32) -> bool {
         String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
     }
     #[cfg(not(windows))]
-    {
-        let _ = pid;
-        false
-    }
+    crate::linux::runs(pid)
 }
 
 /// How often a running game's play time is added to its total, so closing
@@ -935,6 +942,7 @@ impl Behind {
 /// (`wasapi_stream_render_loop`, src/cubeb_wasapi.cpp in the cubeb Dolphin
 /// 2609a is built with). The device's name may be the player's own, so it is
 /// left out. And whether Windows lets the emulator be heard (no_sound.rs).
+#[cfg(windows)]
 fn note_sound_output(app: &AppHandle, pid: u32) {
     use windows::Win32::Media::Audio::{eConsole, eRender};
     use windows::Win32::System::Com::CoTaskMemFree;
@@ -973,6 +981,9 @@ fn note_sound_output(app: &AppHandle, pid: u32) {
         }
     }
 }
+
+#[cfg(not(windows))]
+fn note_sound_output(_app: &AppHandle, _pid: u32) {}
 
 /// The sound device Windows has now, by its id, and the last one it had.
 struct SoundOutput {
@@ -1796,6 +1807,7 @@ mod tests {
         assert_eq!(phase_of(false, false, true), Phase::Away);
     }
 
+    #[cfg(windows)]
     #[test]
     fn omoios_own_log_stays_when_the_sessions_go() {
         let logs = std::env::temp_dir().join(format!("omoio-forget-kept-{}", std::process::id()));
@@ -1864,6 +1876,7 @@ mod tests {
         assert_eq!(none.look(id("tv")), Some("Windows has a sound device now"));
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_session_joins_the_list_without_costing_the_others() {
         let dir = std::env::temp_dir().join(format!("omoio-session-list-{}", std::process::id()));

@@ -1309,6 +1309,7 @@ mod tests {
         assert_eq!(base.borrow()[0], "Stitch");
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_file_the_emulator_would_turn_down_is_known_before_anything_comes_off() {
         use std::os::windows::fs::OpenOptionsExt;

@@ -120,6 +120,7 @@ mod tests {
 
     /// Opens the Achievements window of a copy of Dolphin, in the folder
     /// OMOIO_DOLPHIN_COPY names, and closes that copy again.
+    #[cfg(windows)]
     #[test]
     #[ignore = "starts a copy of Dolphin"]
     fn a_copy_of_dolphin_opens_its_achievements_window() {
