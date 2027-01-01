@@ -8,8 +8,10 @@
 //! Much of it says only that something can't be done yet. What is left to do
 //! is in docs/linux.md.
 
+pub mod appimage;
 pub mod cemu_windows;
 pub mod hardware;
+pub mod x11;
 
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -18,8 +20,7 @@ use std::path::{Path, PathBuf};
 pub const NO_EMULATORS: &str = "Omoio can't set up emulators on Linux yet.";
 pub(crate) use crate::coop::NOT_ON_LINUX as NO_FRIENDS;
 
-/// A window of another program. Omoio finds none on Linux yet, so there is
-/// never one of these.
+/// A window of another program, by X11's number for it (x11.rs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HWND(pub isize);
 
@@ -156,7 +157,12 @@ pub fn itself() -> io::Result<PathBuf> {
 
 /// Opens a folder in the player's file manager.
 pub fn open_folder(folder: &Path) -> Result<(), String> {
-    tauri_plugin_opener::open_path(folder, None::<&str>).map_err(|why| why.to_string())
+    let mut opener = std::process::Command::new("xdg-open");
+    appimage::clean(&mut opener);
+    let mut opened = opener.arg(folder).spawn().map_err(|why| why.to_string())?;
+    // Some file managers keep it until their window is closed.
+    std::thread::spawn(move || opened.wait());
+    Ok(())
 }
 
 /// Says in a box that Omoio couldn't start. Only the thread that started GTK

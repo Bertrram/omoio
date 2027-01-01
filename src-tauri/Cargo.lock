@@ -3353,6 +3353,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "windows 0.62.2",
+ "x11-dl",
  "yaml-rust2",
  "zip",
  "zstd",

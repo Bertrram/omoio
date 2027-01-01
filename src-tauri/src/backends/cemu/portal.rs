@@ -861,7 +861,11 @@ pub fn ask_to_close(pid: u32) -> bool {
         close_shown(pid, &mut quiet);
     }
     until(GONE_WAIT, || quiet().settled(Instant::now(), exists));
-    main_window(pid).is_some_and(crate::backends::ask_window)
+    #[cfg(windows)]
+    let main = main_window(pid);
+    #[cfg(not(windows))]
+    let main = frame(pid);
+    main.is_some_and(crate::backends::ask_window)
 }
 
 /// Whether a message is up over Cemu's window, which Cemu then can't close.

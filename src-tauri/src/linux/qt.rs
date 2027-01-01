@@ -1,8 +1,9 @@
-//! Omoio works the emulators' windows from outside on Windows only, so here
-//! there is never a window, and never one to read. Each emulator's own code
-//! then says that it couldn't reach it.
+//! The emulators' Qt windows on Linux: found, minimised and closed through X11
+//! (x11.rs). What is in them is read and pressed on Windows only, so here
+//! there is never a widget. Each emulator's own code then says that it couldn't
+//! reach it.
 
-use crate::linux::{HWND, VIRTUAL_KEY};
+use crate::linux::{x11, HWND, VIRTUAL_KEY};
 use std::time::{Duration, Instant};
 
 pub const WAIT: Duration = Duration::from_secs(5);
@@ -128,20 +129,20 @@ pub fn soon<T>(limit: Duration, mut ready: impl FnMut() -> Option<T>) -> Option<
     }
 }
 
-pub fn all_windows(_pid: u32) -> Vec<HWND> {
-    Vec::new()
+pub fn all_windows(pid: u32) -> Vec<HWND> {
+    x11::windows(pid).into_iter().map(HWND).collect()
 }
 
-pub fn showing(_pid: u32) -> Vec<HWND> {
-    Vec::new()
+pub fn showing(pid: u32) -> Vec<HWND> {
+    all_windows(pid).into_iter().filter(|&window| visible(window)).collect()
 }
 
-pub fn visible(_window: HWND) -> bool {
-    false
+pub fn visible(window: HWND) -> bool {
+    x11::visible(window.0)
 }
 
-pub fn title(_window: HWND) -> String {
-    String::new()
+pub fn title(window: HWND) -> String {
+    x11::title(window.0)
 }
 
 pub fn class(_window: HWND) -> String {
@@ -152,14 +153,18 @@ pub fn out_of_sight(_window: HWND) {}
 
 pub fn out_of_the_switcher(_window: HWND) {}
 
-pub fn hide(_window: HWND) {}
-
-pub fn ask_to_close(_window: HWND) -> bool {
-    false
+/// Minimised, as a window that is only hidden is no longer the window manager's
+/// and can't be found again to be closed.
+pub fn hide(window: HWND) {
+    x11::minimise(window.0);
 }
 
-pub fn gone(_window: HWND) -> bool {
-    true
+pub fn ask_to_close(window: HWND) -> bool {
+    x11::ask_to_close(window.0)
+}
+
+pub fn gone(window: HWND) -> bool {
+    soon(WAIT, || (!x11::exists(window.0)).then_some(())).is_some()
 }
 
 pub fn arrives(_pid: u32, _wanted: &str) -> Option<HWND> {
@@ -187,10 +192,10 @@ pub fn step_through<T>(_window: HWND, typing: &IUIAutomationElement, _read: impl
     match *typing {}
 }
 
-pub fn process_of(_window: HWND) -> u32 {
-    0
+pub fn process_of(window: HWND) -> u32 {
+    x11::process_of(window.0)
 }
 
-pub fn owned_by(_pid: u32, _window: HWND) -> bool {
-    false
+pub fn owned_by(_pid: u32, window: HWND) -> bool {
+    x11::has_owner(window.0)
 }

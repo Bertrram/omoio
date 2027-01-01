@@ -1,8 +1,8 @@
-//! Cemu's windows, of which Omoio finds none on Linux yet, so there is nothing
-//! here to read or press. What goes through the portal server of Omoio's own
+//! Cemu's windows, in which Omoio reads and presses nothing on Linux yet, so
+//! these find none. Only its main one is found, to close it (`frame`). What goes through the portal server of Omoio's own
 //! Cemu (backends/portal_ipc.rs) needs no window and is the same on both.
 
-use super::HWND;
+use super::{x11, HWND};
 use std::path::Path;
 
 /// The thread of Cemu's window, which is hurried on Windows while it opens one.
@@ -20,6 +20,12 @@ pub fn windows_of(_pid: u32) -> Vec<HWND> {
 
 pub fn main_window(_pid: u32) -> Option<HWND> {
     None
+}
+
+/// Cemu's main window, with a game in it or not.
+pub fn frame(pid: u32) -> Option<HWND> {
+    let is_it = |&window: &isize| !x11::has_owner(window) && x11::title(window).starts_with("Cemu ");
+    x11::windows(pid).into_iter().find(is_it).map(HWND)
 }
 
 pub fn children(_window: HWND) -> Vec<HWND> {

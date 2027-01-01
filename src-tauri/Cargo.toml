@@ -200,6 +200,9 @@ str0m = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
 # the box that says Omoio couldn't start. See linux/mod.rs.
 libc = "0.2"
 gtk = "0.18"
+# In the build already too, under Tauri's windows: the emulators' windows. It
+# looks for X11's library only once it is used. See linux/x11.rs.
+x11-dl = "2.21"
 
 # The tests of the short codes run the key exchange thousands of times, which
 # takes minutes when its sums aren't optimised.
