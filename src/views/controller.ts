@@ -302,7 +302,7 @@ function restoreFocus(content: HTMLElement): void {
 
 /// A keyboard-and-mouse player: every place in a list with the keys and
 /// mouse inputs on it, each changed by picking it and then pressing a key
-/// or a mouse button, and how fast the mouse turns a stick. `said` is a line
+/// or a mouse button, and how fast the mouse turns a stick. `told` is a line
 /// left from before the screen was drawn again.
 function keyboardBoard(
   view: ControllerView,
@@ -311,7 +311,7 @@ function keyboardBoard(
   layout: KeyLayout,
   head: HTMLElement,
   content: HTMLElement,
-  said: string | null
+  told: string | null
 ): { parts: HTMLElement[]; how: HTMLElement } {
   const number = shownPlayer + 1;
   const buttons: Record<string, string> = { ...player.buttons };
@@ -321,7 +321,7 @@ function keyboardBoard(
   const live = document.createElement("div");
   live.className = "note plain key-live";
   live.setAttribute("aria-live", "polite");
-  live.textContent = said ?? "";
+  live.textContent = told ?? "";
 
   const save = async (next: Record<string, string>, mouse = player.mouse) => {
     try {
