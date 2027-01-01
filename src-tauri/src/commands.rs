@@ -247,18 +247,8 @@ pub async fn get_rpcs3_version(app: AppHandle) -> Result<Option<String>, String>
     off_the_window(move || rpcs3::detect_version(&app)).await
 }
 
-/// Each emulator's build for Linux is a file of its own, which Omoio doesn't
-/// fetch yet.
-fn can_set_up() -> Result<(), String> {
-    #[cfg(not(windows))]
-    return Err(crate::linux::NO_EMULATORS.to_string());
-    #[cfg(windows)]
-    Ok(())
-}
-
 #[tauri::command]
 pub async fn install_rpcs3(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
-    can_set_up()?;
     refuse_while_playing(&app, &rpcs3::Rpcs3)?;
     let _installing = state.begin_install(&rpcs3::Rpcs3)?;
     state.cancel.store(false, Ordering::Relaxed);
@@ -1736,6 +1726,8 @@ impl crate::start_game::Steps for ToStart<'_> {
 
     fn launch(&mut self) -> Result<Self::Started, String> {
         self.starting.go_on()?;
+        #[cfg(not(windows))]
+        crate::linux::appimage::can_show()?;
         crate::omoio_log::line(&crate::report::start_line(self.app, self.backend, self.game));
         crate::auto_saves::write_down(self.app, self.backend, self.game, "as it starts");
         self.backend.launch(self.app, self.game)
@@ -3261,8 +3253,9 @@ pub struct EmulatorVersion {
     pub version: Option<String>,
     /// The player chose this release, and updates leave it alone.
     pub chosen: bool,
-    /// It is the emulator's own release, where Omoio has its own build too.
-    pub official: bool,
+    /// Whether it is the emulator's own release, where Omoio has its own build too.
+    /// `None` where there is only the one.
+    pub official: Option<bool>,
     /// Whether it is a faster build of Omoio's own that is still being tested.
     /// `None` where it isn't and there is none to switch to.
     pub faster: Option<bool>,
@@ -3345,7 +3338,6 @@ pub async fn emulator_updates(app: AppHandle, asked: bool) -> Vec<EmulatorUpdate
 /// last.
 #[tauri::command]
 pub async fn install_cemu(app: AppHandle, state: State<'_, InstallState>, build: Option<crate::backends::cemu::release::Build>) -> Result<String, String> {
-    can_set_up()?;
     refuse_while_playing(&app, &crate::backends::cemu::Cemu)?;
     let _installing = state.begin_install(&crate::backends::cemu::Cemu)?;
     // Asked once marked as installing, as for Dolphin below.
@@ -3383,7 +3375,6 @@ pub fn cancel_cemu_install(state: State<'_, InstallState>) {
 
 #[tauri::command]
 pub async fn install_dolphin(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
-    can_set_up()?;
     refuse_while_playing(&app, &crate::backends::dolphin::WII)?;
     let _installing = state.begin_install(&crate::backends::dolphin::WII)?;
     // Asked only once marked as installing, as a copy is marked before it
@@ -3424,7 +3415,6 @@ pub fn cancel_dolphin_install(state: State<'_, InstallState>) {
 
 #[tauri::command]
 pub async fn install_azahar(app: AppHandle, state: State<'_, InstallState>) -> Result<String, String> {
-    can_set_up()?;
     refuse_while_playing(&app, &crate::backends::azahar::Azahar)?;
     let _installing = state.begin_install(&crate::backends::azahar::Azahar)?;
     state.cancel_azahar.store(false, Ordering::Relaxed);

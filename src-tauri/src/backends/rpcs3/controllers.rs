@@ -377,7 +377,7 @@ fn display_name(handler: &str, device: &str) -> String {
 /// Where RPCS3 keeps its controller setups, in a folder for every game and
 /// one for each game with its own.
 fn setups(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(super::install_dir(app)?.join("config").join("input_configs"))
+    Ok(super::config_dir(app)?.join("input_configs"))
 }
 
 /// The file Omoio writes among them. An empty `title_id` is the profile that
@@ -1047,7 +1047,7 @@ fn made_there_notice(settings: &Path, setups: &Path, title_id: &str) -> Option<S
 }
 
 fn not_found(app: &AppHandle, title_id: &str) -> Option<String> {
-    let log = std::fs::read(super::install_dir(app).ok()?.join("log").join("RPCS3.log")).ok()?;
+    let log = std::fs::read(super::log_path(app).ok()?).ok()?;
     let log = String::from_utf8_lossy(&log);
     let profile = read_profile(&played_from(&setups(app).ok()?, title_id))?;
     let plugged = plugged();

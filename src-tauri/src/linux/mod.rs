@@ -17,7 +17,6 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-pub const NO_EMULATORS: &str = "Omoio can't set up emulators on Linux yet.";
 pub(crate) use crate::coop::NOT_ON_LINUX as NO_FRIENDS;
 
 /// A window of another program, by X11's number for it (x11.rs).

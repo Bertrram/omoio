@@ -55,8 +55,14 @@ pub fn install_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(local_data.join("Omoio").join("cemu"))
 }
 
+/// Where Cemu's program is in Omoio's folder for it.
+#[cfg(windows)]
+const PROGRAM: &str = "Cemu.exe";
+#[cfg(not(windows))]
+const PROGRAM: &str = "app/usr/bin/Cemu";
+
 fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(install_dir(app)?.join("Cemu.exe"))
+    Ok(install_dir(app)?.join(PROGRAM))
 }
 
 /// Whether player 1 has to be on a Pro Controller here
@@ -112,7 +118,11 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     // loose programs. Given a .wua, Cemu starts the title `game_in_wua`
     // picks (checked with Trap Team, 6 October 2026). Not `-f`: Omoio places the picture itself, in its window
     // or across the screen, the same as it does for RPCS3.
-    let child = command(&exe)
+    let mut command = command(&exe);
+    // On Linux it is Cemu that fills the screen: its menu bar stays otherwise.
+    #[cfg(not(windows))]
+    command.arg("-f");
+    let child = command
         .arg("-g")
         .arg(&game.path)
         .spawn()
@@ -134,7 +144,7 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
 
 pub fn detect_version(app: &AppHandle) -> Option<String> {
     let dir = install_dir(app).ok()?;
-    if !dir.join("Cemu.exe").is_file() {
+    if !dir.join(PROGRAM).is_file() {
         return None;
     }
     let tag = std::fs::read_to_string(dir.join(VERSION_FILE)).ok()?;
@@ -162,11 +172,6 @@ fn newest_version(app: &AppHandle) -> String {
 /// The Cemu the player chose last.
 fn chosen(app: &AppHandle) -> release::Build {
     release::Build::chosen(&settings_file(app).map(|file| Settings::load(&file)).unwrap_or_default())
-}
-
-/// Whether the official Cemu is installed, chosen or left by an older Omoio.
-pub fn on_official(app: &AppHandle) -> bool {
-    release::is_official(detect_version(app).as_deref())
 }
 
 /// The Cemu to try instead when games crash in the one installed.
@@ -250,13 +255,26 @@ pub async fn install(app: AppHandle, build: Option<release::Build>, cancel: Arc<
     std::fs::write(dir.join(VERSION_FILE), release.tag).map_err(not_written)?;
 
     emit(&app, "done", 1, 1);
-    detect_version(&app).ok_or_else(|| "Cemu unpacked, but Cemu.exe isn't where it should be.".to_string())
+    detect_version(&app).ok_or_else(|| "Cemu unpacked, but its program isn't where it should be.".to_string())
+}
+
+/// Cemu takes the folder its AppImage is in for the one its program is in
+/// (`DeterminePaths`, gui/CemuApp.cpp, v2.6), so it looks there for these.
+#[cfg(not(windows))]
+fn unpack(file: &Path, dest: &Path) -> Result<(), String> {
+    use crate::linux::appimage;
+    appimage::unpack("Cemu", file, dest, PROGRAM)?;
+    ["resources", "gameProfiles"]
+        .iter()
+        .try_for_each(|name| appimage::link(dest, name, &format!("usr/share/Cemu/{name}")))
+        .map_err(|why| not_written("Cemu", &why))
 }
 
 /// The release zip holds one folder, such as `Cemu_2.6/`, around everything.
 /// It is dropped, so Cemu.exe sits in Omoio's folder whatever the version.
 /// Nothing is ever unpacked into `portable`, where the saves, settings and
 /// keys are, so installing again can't touch them.
+#[cfg(windows)]
 fn unpack(zip_path: &Path, dest: &Path) -> Result<(), String> {
     let failed = |why: std::io::Error| not_unpacked("Cemu", &why);
     let file = std::fs::File::open(zip_path).map_err(failed)?;
@@ -287,6 +305,7 @@ fn unpack(zip_path: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn without_top_folder(path: &Path) -> Option<PathBuf> {
     let mut parts = path.components();
     parts.next()?;
@@ -1530,16 +1549,17 @@ fn prepared_graphics(portable: &Path, title_id: &str) -> Prepared {
 
 /// Cemu is a GUI program; without this every start of it from Omoio would
 /// flash a console window over whatever the user is looking at.
+#[cfg(windows)]
 fn command(exe: &Path) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut cmd = std::process::Command::new(exe);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
+    cmd.creation_flags(CREATE_NO_WINDOW);
     cmd
 }
+
+#[cfg(not(windows))]
+use crate::linux::appimage::command;
 
 /// Cemu's overlay as a counter of frames a second: where on the screen it is,
 /// 0 for nowhere and 1 for the top left, and whether it has the frames in it
@@ -1586,8 +1606,8 @@ impl super::EmulatorBackend for Cemu {
         release::builds().stays(chosen(app), detect_version(app).as_deref())
     }
 
-    fn on_official(&self, app: &AppHandle) -> bool {
-        on_official(app)
+    fn on_official(&self, app: &AppHandle) -> Option<bool> {
+        release::builds().on_official(detect_version(app).as_deref())
     }
 
     fn on_faster(&self, app: &AppHandle) -> Option<bool> {
@@ -1806,7 +1826,7 @@ impl super::EmulatorBackend for Cemu {
         let Ok(dir) = install_dir(app) else {
             return Ok(());
         };
-        if !dir.join("Cemu.exe").is_file() {
+        if !dir.join(PROGRAM).is_file() {
             return Ok(());
         }
         let portable = dir.join("portable");
@@ -3530,6 +3550,7 @@ Deluxe");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn unpacking_again_replaces_the_program_and_leaves_portable() {
         use std::io::Write;
@@ -3561,6 +3582,7 @@ Deluxe");
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_release_folder_is_dropped_when_unpacking() {
         assert_eq!(without_top_folder(Path::new("Cemu_2.6/Cemu.exe")), Some(PathBuf::from("Cemu.exe")));

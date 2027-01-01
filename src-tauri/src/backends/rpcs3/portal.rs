@@ -56,7 +56,10 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW,
 pub const SLOTS: usize = 8;
 
 /// What Qt's Windows platform is told, so RPCS3 opens Qt's own file windows.
+#[cfg(windows)]
 pub const QT_PLATFORM: &str = "windows:dialogs=none";
+#[cfg(not(windows))]
+pub const QT_PLATFORM: &str = "xcb";
 
 /// The start of RPCS3's main window title, which goes on with the version.
 pub const MAIN_TITLE: &str = "RPCS3 ";

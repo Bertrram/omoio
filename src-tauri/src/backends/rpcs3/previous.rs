@@ -21,6 +21,12 @@ use std::time::{Duration, SystemTime};
 /// goes back past it, since older builds fill the portal much slower.
 const PORTAL_SERVER: u32 = 20280;
 
+/// What a kept build can't do without.
+#[cfg(windows)]
+pub const PROGRAM: &str = "rpcs3.exe";
+#[cfg(not(windows))]
+pub const PROGRAM: &str = "RPCS3.AppImage";
+
 const APART: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const KEPT: usize = 2;
 
@@ -109,7 +115,7 @@ pub fn before(install: &Path, installed: &str) -> Vec<String> {
         .into_iter()
         .map(|(version, _)| version)
         .filter(|version| {
-            is_newer_release(installed, version) && folder(install).join(version).join("files").join("rpcs3.exe").is_file()
+            is_newer_release(installed, version) && folder(install).join(version).join("files").join(PROGRAM).is_file()
         })
         .collect();
     found.sort_by(|a, b| is_newer_release(b, a).cmp(&is_newer_release(a, b)));
@@ -151,7 +157,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("qt6")).unwrap();
         std::fs::create_dir_all(dir.join("config")).unwrap();
-        std::fs::write(dir.join("rpcs3.exe"), b"old").unwrap();
+        std::fs::write(dir.join(PROGRAM), b"old").unwrap();
         std::fs::write(dir.join("qt6").join("qwindows.dll"), b"old").unwrap();
         std::fs::write(dir.join("config").join("config.yml"), b"mine").unwrap();
         dir
@@ -162,7 +168,7 @@ mod tests {
     }
 
     fn exe() -> Vec<String> {
-        vec!["rpcs3.exe".to_string()]
+        vec![PROGRAM.to_string()]
     }
 
     fn kept_days_ago(dir: &Path, version: &str, days: u64) {
@@ -173,15 +179,15 @@ mod tests {
     #[test]
     fn going_back_puts_the_old_program_back_and_leaves_the_settings() {
         let dir = install("back");
-        let names = ["rpcs3.exe", "qt6", "qt6/qwindows.dll", "new.dll", "../outside.txt"].map(String::from);
+        let names = [PROGRAM, "qt6", "qt6/qwindows.dll", "new.dll", "../outside.txt"].map(String::from);
         keep(&dir, A, &names).unwrap();
         assert_eq!(before(&dir, B), [A]);
 
-        for name in ["rpcs3.exe", "qt6/qwindows.dll", "new.dll", "config/config.yml"] {
+        for name in [PROGRAM, "qt6/qwindows.dll", "new.dll", "config/config.yml"] {
             std::fs::write(dir.join(name), b"new").unwrap();
         }
         restore(&dir, A).unwrap();
-        assert_eq!(read(&dir, "rpcs3.exe"), "old");
+        assert_eq!(read(&dir, PROGRAM), "old");
         assert_eq!(read(&dir, "qt6/qwindows.dll"), "old");
         assert_eq!(read(&dir, "config/config.yml"), "new", "the player's own files stay");
         assert!(before(&dir, A).is_empty(), "nothing to go back to from the oldest one");

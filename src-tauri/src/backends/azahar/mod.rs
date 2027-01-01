@@ -329,7 +329,7 @@ impl super::EmulatorBackend for Azahar {
         if !game.path.exists() {
             return Err("This game isn't where it was. Reconnect the drive it's on.".to_string());
         }
-        let child = std::process::Command::new(&exe)
+        let child = install::command(&exe)
             .env("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "0")
             .arg("-f")
             .arg(&game.path)

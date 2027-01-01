@@ -133,10 +133,10 @@ pub trait EmulatorBackend: Sync {
         false
     }
 
-    /// Whether the emulator's own release is installed where Omoio has a
-    /// build of its own to put there instead.
-    fn on_official(&self, _app: &AppHandle) -> bool {
-        false
+    /// Whether the emulator's own release is the one installed. `None` where
+    /// Omoio has no build of its own to put there instead.
+    fn on_official(&self, _app: &AppHandle) -> Option<bool> {
+        None
     }
 
     /// Whether a faster build of Omoio's own that is still being tested is the
@@ -1226,8 +1226,10 @@ fn ask_window(window: HWND) -> bool {
 }
 
 #[cfg(not(windows))]
-fn ask_window(_window: HWND) -> bool {
-    false
+fn ask_window(window: HWND) -> bool {
+    const FREE_WITHIN: Duration = Duration::from_secs(1);
+    let asked = || (crate::linux::x11::enabled(window.0) && crate::linux::x11::ask_to_close(window.0)).then_some(());
+    qt::soon(FREE_WITHIN, asked).is_some()
 }
 
 /// Ends every copy of the emulator still open before a game starts: the game
@@ -1242,7 +1244,11 @@ pub fn end_left_open(app: &AppHandle, backend: &dyn EmulatorBackend) -> Result<(
         return Ok(());
     }
     let name = backend.name();
-    Err(format!("{name} is still open and couldn't be closed. End it in Windows' Task Manager, then press Play again."))
+    #[cfg(windows)]
+    let left = format!("{name} is still open and couldn't be closed. End it in Windows' Task Manager, then press Play again.");
+    #[cfg(not(windows))]
+    let left = format!("{name} is still open and couldn't be closed. Close it yourself, then press Play again.");
+    Err(left)
 }
 
 /// Each copy is asked to close first, where it can be (`ask_to_close`), so it

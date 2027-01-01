@@ -2685,8 +2685,9 @@ export interface EmulatorVersion {
   version: string | null;
   /// The player chose this release, and updates leave it alone.
   chosen: boolean;
-  /// It is the emulator's own release, where Omoio has its own build too.
-  official: boolean;
+  /// Whether it is the emulator's own release, where Omoio has its own build
+  /// too. Null where there is only the one.
+  official: boolean | null;
   /// It is a faster build of Omoio's own that is still being tested. Null
   /// when it isn't and there is none to switch to.
   faster: boolean | null;

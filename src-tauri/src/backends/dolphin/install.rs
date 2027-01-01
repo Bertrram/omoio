@@ -3,7 +3,9 @@
 //! folder, where it keeps everything of its own beside itself.
 
 use super::release;
-use crate::backends::{not_unpacked_7z, not_written, processes, Temporary};
+#[cfg(windows)]
+use crate::backends::not_unpacked_7z;
+use crate::backends::{not_written, processes, Temporary};
 use crate::core::types::Progress;
 use crate::net::{answer, or_cancelled, stopped};
 use futures_util::StreamExt;
@@ -23,12 +25,22 @@ pub fn install_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(local_data.join("Omoio").join("dolphin"))
 }
 
+/// Where Dolphin's two programs are in Omoio's folder for it.
+#[cfg(windows)]
+const PROGRAM: &str = "Dolphin.exe";
+#[cfg(windows)]
+const TOOL: &str = "DolphinTool.exe";
+#[cfg(not(windows))]
+const PROGRAM: &str = "app/usr/bin/dolphin-emu";
+#[cfg(not(windows))]
+const TOOL: &str = "app/usr/bin/dolphin-tool";
+
 pub fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(install_dir(app)?.join("Dolphin.exe"))
+    Ok(install_dir(app)?.join(PROGRAM))
 }
 
 pub fn tool_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(install_dir(app)?.join("DolphinTool.exe"))
+    Ok(install_dir(app)?.join(TOOL))
 }
 
 /// Where Dolphin keeps its settings, saves and logs. A file named
@@ -44,7 +56,7 @@ pub fn user_dir(app: &AppHandle) -> Result<PathBuf, String> {
 
 pub fn detect_version(app: &AppHandle) -> Option<String> {
     let dir = install_dir(app).ok()?;
-    if !dir.join("Dolphin.exe").is_file() {
+    if !dir.join(PROGRAM).is_file() {
         return None;
     }
     let version = std::fs::read_to_string(dir.join(VERSION_FILE)).ok()?;
@@ -128,17 +140,29 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
         .await
         .map_err(|e| e.to_string())??;
 
+    // On Linux it is told its folder as it starts (mod.rs, `launch`).
+    #[cfg(windows)]
     std::fs::write(dir.join("portable.txt"), "").map_err(not_written)?;
     std::fs::write(dir.join(VERSION_FILE), release::VERSION).map_err(not_written)?;
 
     emit(&app, "done", 1, 1);
-    detect_version(&app).ok_or_else(|| "Dolphin unpacked, but Dolphin.exe isn't where it should be.".to_string())
+    detect_version(&app).ok_or_else(|| "Dolphin unpacked, but its program isn't where it should be.".to_string())
+}
+
+/// Dolphin's own settings for each game, `Sys`, are linked to where they are on
+/// Windows, for Omoio to read.
+#[cfg(not(windows))]
+fn unpack(file: &Path, dest: &Path) -> Result<(), String> {
+    use crate::linux::appimage;
+    appimage::unpack("Dolphin", file, dest, PROGRAM)?;
+    appimage::link(dest, "Sys", "usr/share/dolphin-emu/Sys").map_err(not_written)
 }
 
 /// The archive holds one folder, `Dolphin-x64`, around everything. It is
 /// dropped, so Dolphin.exe sits in Omoio's folder whatever the release.
 /// Nothing is ever unpacked into the `User` folder, so settings and saves
 /// stay as they are through an update or a second install.
+#[cfg(windows)]
 fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
     let top = dest.join(release::TOP_FOLDER);
     sevenz_rust2::decompress_file_with_extract_fn(archive, dest, |entry, reader, path| {
@@ -156,18 +180,19 @@ fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
 /// Dolphin is a program with windows; without this every start of it from
 /// Omoio would flash a console window too. DolphinTool, which is a console
 /// program, runs out of sight the same way.
+#[cfg(windows)]
 pub fn command(exe: &Path) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut command = std::process::Command::new(exe);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    command.creation_flags(CREATE_NO_WINDOW);
     command
 }
 
-#[cfg(test)]
+#[cfg(not(windows))]
+pub use crate::linux::appimage::command;
+
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

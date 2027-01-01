@@ -63,12 +63,20 @@ pub struct Release {
 /// What everyone gets, made from Cemu's main branch as `FASTER` is. `OMOIO` is
 /// the earlier one a player can go back to, and `FASTER` is no longer offered.
 /// With its `download`, `file` and `sha256` empty it is as if it weren't there.
+#[cfg(windows)]
 pub const NEXT: Release = Release {
     tag: "v2.6-7",
     download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-7/cemu-2.6-7-windows-x64.zip",
     file: "cemu-2.6-7-windows-x64.zip",
     sha256: "9d09952f60dcf0efe14592a360389f18912a0b343a015d2c9e8295637968d9e3",
 };
+
+/// What everyone gets on Linux once it is out: Omoio's own build as an
+/// AppImage, published beside the Windows one. Until then these three are
+/// empty, and Cemu's own release is installed (`builds`). This is the only
+/// place to change. The tag goes after the dash, as on Windows.
+#[cfg(not(windows))]
+pub const NEXT: Release = Release { tag: "v2.6-7", download: "", file: "", sha256: "" };
 
 /// What everyone got until `NEXT`.
 pub const OMOIO: Release = Release {
@@ -81,11 +89,22 @@ pub const OMOIO: Release = Release {
 /// The official Cemu, which a player can switch to on the Emulators screen.
 /// It is what Omoio installed until 0.3.3, and the portal menu goes through
 /// its windows as it did then (portal.rs).
+#[cfg(windows)]
 pub const OFFICIAL: Release = Release {
     tag: "v2.6",
     download: "https://github.com/cemu-project/Cemu/releases/download/v2.6/cemu-2.6-windows-x64.zip",
     file: "cemu-2.6-windows-x64.zip",
     sha256: "a6bcc2bc42a362d10213819948f3152fae7d47f70067f25939b51d3ddcfb0896",
+};
+
+/// The official Cemu for Linux. GitHub publishes the same SHA-256 for it (read 1
+/// January 2027).
+#[cfg(not(windows))]
+pub const OFFICIAL: Release = Release {
+    tag: "v2.6",
+    download: "https://github.com/cemu-project/Cemu/releases/download/v2.6/Cemu-2.6-x86_64.AppImage",
+    file: "Cemu-2.6-x86_64.AppImage",
+    sha256: "0c20c4aeb800bb13d9bab9474ef45a6f8fcde6402cad9b32ac2a1bbd03186313",
 };
 
 /// The faster Cemu, which a player could switch to on the Emulators screen
@@ -138,11 +157,18 @@ pub struct Builds {
     faster: Option<&'static Release>,
 }
 
+#[cfg(windows)]
 pub fn builds() -> Builds {
     Builds::with(&NEXT)
 }
 
+#[cfg(not(windows))]
+pub fn builds() -> Builds {
+    Builds { usual: published(&NEXT).unwrap_or(&OFFICIAL), earlier: None, faster: None }
+}
+
 impl Builds {
+    #[cfg(any(windows, test))]
     fn with(next: &'static Release) -> Builds {
         match published(next) {
             Some(next) => Builds { usual: next, earlier: Some(&OMOIO), faster: None },
@@ -159,6 +185,12 @@ impl Builds {
             (Build::Earlier, _, Some(earlier)) => (build, earlier),
             _ => (Build::Omoio, self.usual),
         }
+    }
+
+    /// Whether the Cemu installed is the official one, for the Emulators
+    /// screen. `None` where Omoio has no build of its own to switch to.
+    pub fn on_official(&self, installed: Option<&str>) -> Option<bool> {
+        (self.usual.tag != OFFICIAL.tag).then(|| is_official(installed))
     }
 
     /// Whether the Cemu installed is the faster one, for the Emulators screen:
@@ -326,7 +358,9 @@ mod tests {
         for release in [Some(&OMOIO), Some(&OFFICIAL), published(&FASTER), published(&NEXT)].into_iter().flatten() {
             assert!(release.download.contains(&format!("/releases/download/{}/", release.tag)));
             assert!(release.download.ends_with(&format!("/{}", release.file)));
-            assert!(release.file.ends_with(&format!("-{}-windows-x64.zip", release.version())), "the Windows build");
+            let linux = release.file.ends_with(".AppImage");
+            assert_eq!(linux, cfg!(not(windows)) && [OFFICIAL.tag, NEXT.tag].contains(&release.tag), "this system's");
+            assert!(linux || release.file.ends_with(&format!("-{}-windows-x64.zip", release.version())), "the Windows build");
             assert_eq!(release.sha256.len(), 64);
             assert!(release.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
         }
@@ -356,6 +390,17 @@ mod tests {
         let (build, release) = builds.to_install(Build::Faster);
         assert_eq!(build, if out { Build::Faster } else { Build::Omoio });
         assert_eq!(release.tag, if out { FASTER.tag } else { OMOIO.tag });
+    }
+
+    #[test]
+    fn the_official_cemu_is_only_told_apart_where_there_is_another() {
+        assert_eq!(after().on_official(Some("2.6")), Some(true));
+        assert_eq!(after().on_official(Some("2.6-7")), Some(false));
+        let alone = Builds { usual: &OFFICIAL, earlier: None, faster: None };
+        assert_eq!(alone.on_official(Some("2.6")), None);
+        assert_eq!(alone.to_install(Build::Omoio).1.tag, OFFICIAL.tag);
+        assert_eq!(alone.other(Build::Omoio, Some("2.6")), None, "nothing else to try");
+        assert_eq!(alone.sdl(Some("2.6")), Some(Sdl::Two));
     }
 
     #[test]

@@ -56,7 +56,10 @@ pub const SLOTS: usize = 16;
 /// windows, which answer UI Automation like the rest of it, rather than
 /// Windows' own. Dolphin asks for its files through Qt's plain
 /// `QFileDialog` calls (`QtUtils/DolphinFileDialog.cpp`).
+#[cfg(windows)]
 pub const QT_PLATFORM: &str = "windows:dialogs=none";
+#[cfg(not(windows))]
+pub const QT_PLATFORM: &str = "xcb";
 
 /// Dolphin's windows, as `SkylanderPortalWindow.cpp` titles them.
 const MANAGER: &str = "Skylanders Manager";

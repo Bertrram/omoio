@@ -77,7 +77,7 @@ fn merged_list(existing: &str, title_id: &str, root: &Path) -> String {
 }
 
 pub fn register(app: &AppHandle, game: &Game) -> Result<(), String> {
-    let config_dir = super::install_dir(app)?.join("config");
+    let config_dir = super::config_dir(app)?;
     let list = config_dir.join("games.yml");
 
     let existing = crate::core::files::read_text(&list).map_err(|_| "Couldn't read RPCS3's list of games.".to_string())?;
@@ -336,10 +336,10 @@ fn switch_off(app: &AppHandle, key: &str) {
 
 /// One of RPCS3's settings in its config.yml, set before a game starts.
 fn set(app: &AppHandle, key: &str, value: &str) {
-    let Ok(dir) = super::install_dir(app) else {
+    let Ok(dir) = super::config_dir(app) else {
         return;
     };
-    let path = dir.join("config").join("config.yml");
+    let path = dir.join("config.yml");
     let Ok(config) = std::fs::read_to_string(&path) else {
         return;
     };
@@ -782,7 +782,7 @@ mod tests {
 /// (rpcs3.cpp, the boot from the command line; RPCS3/rpcs3 c365ea7, read 27
 /// October 2026).
 pub fn refused_image(app: &AppHandle, since: std::time::SystemTime) -> Option<&'static str> {
-    let log = super::install_dir(app).ok()?.join("log").join("RPCS3.log");
+    let log = super::log_path(app).ok()?;
     let log = this_run(&log, since);
     key_refusal(&log).or_else(|| boot_refusal(&log))
 }
@@ -831,9 +831,8 @@ fn key_refusal(log: &str) -> Option<&'static str> {
 /// Runs RPCS3 without a window to install `file`, and gives how it ended and
 /// what it logged. `what` is what Omoio's own log calls it.
 pub(super) fn headless(app: &AppHandle, what: &str, flag: &str, file: &Path) -> std::io::Result<(ExitStatus, String)> {
-    let dir = super::install_dir(app).map_err(std::io::Error::other)?;
     let exe = super::exe_path(app).map_err(std::io::Error::other)?;
-    let log = dir.join("log").join("RPCS3.log");
+    let log = super::log_path(app).map_err(std::io::Error::other)?;
     once_more_if_silent(what, || {
         let started = std::time::SystemTime::now();
         let ended = super::command(&exe).arg("--headless").arg(flag).arg(file).status()?;

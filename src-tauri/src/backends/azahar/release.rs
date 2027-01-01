@@ -14,14 +14,28 @@
 /// The release's tag, which is its name.
 pub const VERSION: &str = "2127.1.1";
 
+#[cfg(windows)]
 pub const DOWNLOAD: &str =
     "https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar-windows-mxe-2127.1.1.zip";
 
 /// The file's name, which is what it is saved as while it downloads.
+#[cfg(windows)]
 pub const FILE: &str = "azahar-windows-mxe-2127.1.1.zip";
 
 /// SHA-256 of `DOWNLOAD`, as hex. 94,281,880 bytes.
+#[cfg(windows)]
 pub const SHA256: &str = "1801ed086a66bc7150b372eda2586ad70c111349f71a84ab1e1ef0e8ed1b3294";
+
+/// The same release for Linux, which has no version in its name. The SHA-256 is
+/// GitHub's too (read 1 January 2027). 135,600,632 bytes.
+#[cfg(not(windows))]
+mod linux {
+    pub const DOWNLOAD: &str = "https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar.AppImage";
+    pub const FILE: &str = "azahar.AppImage";
+    pub const SHA256: &str = "0338235f2391744ec4ce11b624e5d4b1ff59b344175f91d5e7d7c2c65fd59641";
+}
+#[cfg(not(windows))]
+pub use linux::*;
 
 #[cfg(test)]
 mod tests {
@@ -30,6 +44,7 @@ mod tests {
 
     #[test]
     fn the_download_is_the_release() {
+        #[cfg(windows)]
         assert_eq!(FILE, format!("azahar-windows-mxe-{VERSION}.zip"));
         assert!(DOWNLOAD.ends_with(&format!("/releases/download/{VERSION}/{FILE}")));
         assert_eq!(SHA256.len(), 64);

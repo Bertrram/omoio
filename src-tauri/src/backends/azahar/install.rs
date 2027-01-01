@@ -22,21 +22,28 @@ pub fn install_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(local_data.join("Omoio").join("azahar"))
 }
 
+/// Where Azahar's program is in Omoio's folder for it.
+#[cfg(windows)]
+const PROGRAM: &str = "azahar.exe";
+#[cfg(not(windows))]
+const PROGRAM: &str = "app/usr/bin/azahar";
+
 pub fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(install_dir(app)?.join("azahar.exe"))
+    Ok(install_dir(app)?.join(PROGRAM))
 }
 
 /// Where Azahar keeps its settings, saves and logs. A folder named `user`
 /// beside azahar.exe has it keep them there rather than in %APPDATA%, where
 /// the user may already have an Azahar of their own (`SetUserPath` in
-/// src/common/file_util.cpp, Azahar 2127.1.1, read 22 December 2026).
+/// src/common/file_util.cpp, Azahar 2127.1.1, read 22 December 2026). On Linux
+/// it looks for it in the folder it is started in, which is this one too.
 pub fn user_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(install_dir(app)?.join("user"))
 }
 
 pub fn detect_version(app: &AppHandle) -> Option<String> {
     let dir = install_dir(app).ok()?;
-    if !dir.join("azahar.exe").is_file() {
+    if !dir.join(PROGRAM).is_file() {
         return None;
     }
     let version = std::fs::read_to_string(dir.join(VERSION_FILE)).ok()?;
@@ -112,12 +119,26 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     std::fs::write(dir.join(VERSION_FILE), release::VERSION).map_err(not_written)?;
 
     emit(&app, "done", 1, 1);
-    detect_version(&app).ok_or_else(|| "Azahar unpacked, but azahar.exe isn't where it should be.".to_string())
+    detect_version(&app).ok_or_else(|| "Azahar unpacked, but its program isn't where it should be.".to_string())
+}
+
+#[cfg(windows)]
+pub fn command(exe: &Path) -> std::process::Command {
+    std::process::Command::new(exe)
+}
+
+#[cfg(not(windows))]
+pub use crate::linux::appimage::command;
+
+#[cfg(not(windows))]
+fn unpack(file: &Path, dest: &Path) -> Result<(), String> {
+    crate::linux::appimage::unpack("Azahar", file, dest, PROGRAM)
 }
 
 /// The archive holds one folder around everything, which is dropped, so
 /// azahar.exe sits in Omoio's folder whatever the release. It carries nothing
 /// of the `user` folder, so settings and saves stay through an update.
+#[cfg(windows)]
 fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
     let failed = |why: std::io::Error| not_unpacked("Azahar", &why);
     let file = std::fs::File::open(archive).map_err(failed)?;
@@ -142,7 +163,7 @@ fn unpack(archive: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use std::io::Write;

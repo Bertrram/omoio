@@ -25,7 +25,7 @@ pub mod saves;
 mod trophies;
 pub mod updates;
 
-use super::{not_unpacked_7z, not_written, Temporary};
+use super::{not_written, Temporary};
 use crate::core::library::is_plain_id;
 use crate::core::types::Progress;
 use crate::net::{answer, or_cancelled, stopped};
@@ -40,13 +40,19 @@ use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
 
+#[cfg(windows)]
 const RELEASES_API: &str = "https://api.github.com/repos/RPCS3/rpcs3-binaries-win/releases/latest";
+#[cfg(not(windows))]
+const RELEASES_API: &str = "https://api.github.com/repos/RPCS3/rpcs3-binaries-linux/releases/latest";
 /// What RPCS3 itself asks for a newer build (rpcs3qt/update_manager.cpp,
 /// line 116, RPCS3/rpcs3 master, read 24 December 2026), from a build of no
 /// known commit. It names the newest one all the same, with a `return_code`
 /// of -1 for the commit it doesn't know.
+#[cfg(windows)]
 const UPDATE_API: &str =
     "https://update.rpcs3.net/?api=v3&c=00000000&os_type=windows&os_arch=x64&os_version=10.0.0";
+#[cfg(not(windows))]
+const UPDATE_API: &str = "https://update.rpcs3.net/?api=v3&c=00000000&os_type=linux&os_arch=x64&os_version=6.8";
 const USER_AGENT: &str = "Omoio";
 
 #[derive(Deserialize)]
@@ -61,7 +67,7 @@ struct Asset {
     digest: Option<String>,
 }
 
-/// RPCS3's newest build for Windows: its archive's name, where that is and
+/// RPCS3's newest build for this system: its archive's name, where that is and
 /// the SHA-256 its makers published for it.
 #[derive(Debug, PartialEq)]
 struct Build {
@@ -88,8 +94,8 @@ impl Build {
 
     fn from_rpcs3(text: &str) -> Option<Build> {
         let answer: serde_json::Value = serde_json::from_str(text).ok()?;
-        let windows = answer.pointer("/latest_build/windows")?;
-        Build::new(windows.get("download")?.as_str()?, windows.get("checksum")?.as_str()?)
+        let build = answer.get("latest_build")?.get(if cfg!(windows) { "windows" } else { "linux" })?;
+        Build::new(build.get("download")?.as_str()?, build.get("checksum")?.as_str()?)
     }
 }
 
@@ -113,8 +119,27 @@ fn prepared_graphics(install: &Path, title_id: &str) -> Prepared {
     Prepared { parts: folders_named(&folder.join(title_id), "shaders_cache"), folder }
 }
 
+/// RPCS3's settings. On Linux it has no folder of their own for them
+/// (`get_config_dir`, Utilities/File.cpp, v0.0.44, read 1 January 2027).
+fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = install_dir(app)?;
+    Ok(if cfg!(windows) { dir.join("config") } else { dir })
+}
+
+/// RPCS3's log, which on Linux is in the folder of its cache (`get_log_dir`,
+/// the same file).
+fn log_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(install_dir(app)?.join(if cfg!(windows) { "log/RPCS3.log" } else { "RPCS3.log" }))
+}
+
+/// Where RPCS3's program is in Omoio's folder for it.
+#[cfg(windows)]
+const PROGRAM: &str = "rpcs3.exe";
+#[cfg(not(windows))]
+const PROGRAM: &str = "app/usr/bin/rpcs3";
+
 fn exe_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(install_dir(app)?.join("rpcs3.exe"))
+    Ok(install_dir(app)?.join(PROGRAM))
 }
 
 /// The version `rpcs3.exe --version` last gave, with the size and time of the
@@ -163,7 +188,7 @@ pub fn detect_version(app: &AppHandle) -> Option<String> {
     let version = if let Some(version) = kept_version(&kept, stamp) {
         version
     } else if running(&exe) {
-        let log = super::first_bytes(&install_dir(app).ok()?.join("log").join("RPCS3.log"), 1024);
+        let log = super::first_bytes(&log_path(app).ok()?, 1024);
         log.and_then(|log| log_version(&String::from_utf8_lossy(&log))).unwrap_or_else(|| UNKNOWN_VERSION.to_string())
     } else {
         read_version(&exe, VERSION_LIMIT)?
@@ -257,13 +282,25 @@ pub fn show_in_explorer(file: &Path) {
 
 // RPCS3 is a console-less GUI binary; without this flag every call to it
 // flashes a console window over whatever the user is looking at.
+#[cfg(windows)]
 fn command(exe: &Path) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut cmd = std::process::Command::new(exe);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
+/// RPCS3 keeps its settings and saves in `rpcs3` under one of these two and its
+/// log and caches there under the other (`get_config_dir` and `get_cache_dir`,
+/// Utilities/File.cpp, v0.0.44). With both at Omoio's own folder that is the
+/// one RPCS3 is in, as on Windows, and never the player's own RPCS3's.
+#[cfg(not(windows))]
+fn command(exe: &Path) -> std::process::Command {
+    let mut cmd = crate::linux::appimage::command(exe);
+    // Omoio/rpcs3/ and then `PROGRAM`.
+    if let Some(omoio) = exe.ancestors().nth(5).filter(|_| exe.ends_with(PROGRAM)) {
+        cmd.env("XDG_CONFIG_HOME", omoio).env("XDG_CACHE_HOME", omoio);
     }
     cmd
 }
@@ -276,8 +313,9 @@ fn read_version(exe: &Path, limit: Duration) -> Option<String> {
 
 fn version_said(said: std::io::Result<String>) -> Option<String> {
     match said {
-        // "RPCS3 0.0.42-19884-3ef20ebb Alpha" -> "0.0.42-19884-3ef20ebb"
-        Ok(text) => text.split_whitespace().nth(1).map(str::to_string),
+        // "RPCS3 0.0.42-19884-3ef20ebb Alpha" -> "0.0.42-19884-3ef20ebb". On
+        // Linux a line about its AppImage comes first.
+        Ok(text) => text.lines().find_map(|line| line.strip_prefix("RPCS3 ")?.split_whitespace().next().map(str::to_string)),
         Err(why) => (why.kind() == std::io::ErrorKind::TimedOut).then(|| UNKNOWN_VERSION.to_string()),
     }
 }
@@ -316,7 +354,10 @@ fn said_within(program: &mut std::process::Command, limit: Duration) -> std::io:
     Ok(String::from_utf8_lossy(&said).into_owned())
 }
 
+#[cfg(windows)]
 const NO_BUILD: &str = "The newest RPCS3 release has no Windows build yet. Try again in a while.";
+#[cfg(not(windows))]
+const NO_BUILD: &str = "The newest RPCS3 release has no Linux build yet. Try again in a while.";
 
 async fn asked(client: &reqwest::Client, host: &str, url: &str) -> Result<String, String> {
     let answered = answer(host, "RPCS3", client.get(url).header("User-Agent", USER_AGENT)).await?;
@@ -342,8 +383,13 @@ async fn latest_build(client: &reqwest::Client, github: &str, rpcs3: &str) -> Re
 /// `--version` prints: `rpcs3-v0.0.42-19985-6ba56a52_win64_msvc.7z` is
 /// `0.0.42-19985-6ba56a52`.
 fn version_from_archive(name: &str) -> Option<&str> {
-    name.strip_prefix("rpcs3-v")?.strip_suffix("_win64_msvc.7z")
+    name.strip_prefix("rpcs3-v")?.strip_suffix(ARCHIVE_ENDS)
 }
+
+#[cfg(windows)]
+const ARCHIVE_ENDS: &str = "_win64_msvc.7z";
+#[cfg(not(windows))]
+const ARCHIVE_ENDS: &str = "_linux64.AppImage";
 
 pub async fn newest_version() -> Result<String, String> {
     let build = latest_build(&crate::net::client(), RELEASES_API, UPDATE_API).await?;
@@ -391,25 +437,51 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
     let _installing = Installing;
     let extract_dir = dest_dir.clone();
     let archive_path_clone = archive_path.clone();
-    let unpacked = tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         if let Some(before) = before {
             // An update goes on without a way back rather than not at all.
-            let kept = crate::archive::names(&archive_path_clone, crate::archive::Kind::SevenZip)
+            let kept = program_files(&archive_path_clone)
                 .and_then(|names| previous::keep(&extract_dir, &before, &names).map_err(|e| e.to_string()));
             if let Err(why) = kept {
                 crate::omoio_log::line(&format!("RPCS3: couldn't keep {before} to go back to: {why}"));
             }
         }
-        sevenz_rust2::decompress_file(&archive_path_clone, &extract_dir)
+        unpack(&archive_path_clone, &extract_dir)
     })
     .await
-    .map_err(|e| e.to_string())?;
-    unpacked.map_err(|e| not_unpacked_7z("RPCS3", e))?;
+    .map_err(|e| e.to_string())??;
 
     let exe = exe_path(&app)?;
     let version = new_version(&exe).ok_or("RPCS3 is unpacked, but didn't start. Another program, such as a virus scanner, may be in the way. Try again.")?;
     emit(&app, "done", 1, 1);
     Ok(version)
+}
+
+/// The files of Omoio's RPCS3 an update replaces, by what its archive holds.
+#[cfg(windows)]
+fn program_files(archive: &Path) -> Result<Vec<String>, String> {
+    crate::archive::names(archive, crate::archive::Kind::SevenZip)
+}
+
+/// The one file it came in, which it is unpacked from again on going back.
+#[cfg(not(windows))]
+fn program_files(_archive: &Path) -> Result<Vec<String>, String> {
+    Ok(vec![previous::PROGRAM.to_string()])
+}
+
+#[cfg(windows)]
+fn unpack(archive: &Path, dir: &Path) -> Result<(), String> {
+    sevenz_rust2::decompress_file(archive, dir).map_err(|e| super::not_unpacked_7z("RPCS3", e))
+}
+
+#[cfg(not(windows))]
+fn unpack(archive: &Path, dir: &Path) -> Result<(), String> {
+    let whole = dir.join(previous::PROGRAM);
+    crate::linux::appimage::unpack("RPCS3", archive, dir, PROGRAM)?;
+    if archive != whole {
+        std::fs::rename(archive, whole).map_err(|why| not_written("RPCS3", &why))?;
+    }
+    Ok(())
 }
 
 /// The builds from before the one installed that can be put back, the newest
@@ -429,10 +501,13 @@ pub fn go_back(app: &AppHandle, version: &str) -> Result<String, String> {
     }
     INSTALLING.store(true, Ordering::Relaxed);
     let _installing = Installing;
-    previous::restore(&install_dir(app)?, version).map_err(|e| {
+    let dir = install_dir(app)?;
+    previous::restore(&dir, version).map_err(|e| {
         crate::omoio_log::line(&format!("RPCS3: couldn't go back: {e}"));
         "Couldn't put the previous RPCS3 back. Try again, or reinstall RPCS3 to get the newest one.".to_string()
     })?;
+    #[cfg(not(windows))]
+    unpack(&dir.join(previous::PROGRAM), &dir)?;
     new_version(&exe_path(app)?).ok_or_else(|| "RPCS3 is back but didn't say its version. Reinstall RPCS3 to get the newest one.".to_string())
 }
 
@@ -561,7 +636,7 @@ impl super::EmulatorBackend for Rpcs3 {
         let skylanders =
             crate::core::figures::is_skylanders(&game.title) && !crate::own_portal::picked(app, &game.title_id);
         if exe_path(app)?.exists() {
-            let config = install_dir(app)?.join("config");
+            let config = config_dir(app)?;
             let _ = portal_ipc::get_ready(&config, skylanders);
             crate::fps_counter::prepare(app, &config.join("config.yml"), &fps::COUNTER);
         }
@@ -984,7 +1059,7 @@ impl super::EmulatorBackend for Rpcs3 {
     }
 
     fn log_file(&self, app: &AppHandle) -> Option<PathBuf> {
-        install_dir(app).ok().map(|dir| dir.join("log").join("RPCS3.log"))
+        log_path(app).ok()
     }
 
     fn catalogue(&self, app: &AppHandle) -> Option<Vec<crate::core::catalogue::Entry>> {
@@ -1092,21 +1167,30 @@ impl super::EmulatorBackend for Rpcs3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::LazyLock;
 
     /// Both as they answered on 24 December 2026, less what isn't read.
-    const GITHUB: &str = r#"{"name":"0.0.44-20783","assets":[
+    const ON_WINDOWS: &str = r#"{"name":"0.0.44-20783","assets":[
         {"name":"rpcs3-v0.0.44-20783-127867be_win64_msvc.7z.sha256","digest":"sha256:5d44f7396ab8a82b655fc9e5e04b6487f4aa00b7827b867267c3a3bb7ef601c1","browser_download_url":"https://github.com/RPCS3/rpcs3-binaries-win/releases/download/build-127867be7ace3eb40b2bdc0ac0b2e75bfedce18b/rpcs3-v0.0.44-20783-127867be_win64_msvc.7z.sha256"},
         {"name":"rpcs3-v0.0.44-20783-127867be_win64_msvc.7z","digest":"sha256:86704603ad1889da591bed5cfa05b57631681e931db2b3482f176e7be6fde79d","browser_download_url":"https://github.com/RPCS3/rpcs3-binaries-win/releases/download/build-127867be7ace3eb40b2bdc0ac0b2e75bfedce18b/rpcs3-v0.0.44-20783-127867be_win64_msvc.7z"}]}"#;
-    const RPCS3: &str = r#"{"return_code":-1,"latest_build":{"pr":20252,"version":"0.0.44-20783","windows":{
+    const FROM_RPCS3: &str = r#"{"return_code":-1,"latest_build":{"pr":20252,"version":"0.0.44-20783","windows":{
         "download":"https:\/\/github.com\/RPCS3\/rpcs3-binaries-win\/releases\/download\/build-127867be7ace3eb40b2bdc0ac0b2e75bfedce18b\/rpcs3-v0.0.44-20783-127867be_win64_msvc.7z",
         "size":36659823,"checksum":"86704603AD1889DA591BED5CFA05B57631681E931DB2B3482F176E7BE6FDE79D"}}}"#;
 
+    /// What was answered, with this system's file in it.
+    fn here(answer: &str) -> String {
+        answer.replace("_win64_msvc.7z", ARCHIVE_ENDS).replace("\"windows\"", if cfg!(windows) { "\"windows\"" } else { "\"linux\"" })
+    }
+
+    static GITHUB: LazyLock<String> = LazyLock::new(|| here(ON_WINDOWS));
+    static RPCS3: LazyLock<String> = LazyLock::new(|| here(FROM_RPCS3));
+
     #[test]
     fn both_places_name_the_same_build() {
-        let build = Build::from_github(GITHUB).unwrap();
+        let build = Build::from_github(&GITHUB).unwrap();
         assert_eq!(version_from_archive(&build.archive), Some("0.0.44-20783-127867be"));
         assert_eq!(build.sha256, "86704603ad1889da591bed5cfa05b57631681e931db2b3482f176e7be6fde79d");
-        assert_eq!(Build::from_rpcs3(RPCS3), Some(build));
+        assert_eq!(Build::from_rpcs3(&RPCS3), Some(build));
     }
 
     #[test]
@@ -1126,11 +1210,11 @@ mod tests {
             tauri::async_runtime::block_on(latest_build(&client(), &github, &rpcs3))
         };
         let limit = r#"{"message":"API rate limit exceeded"}"#;
-        let build = Build::from_github(GITHUB).unwrap();
+        let build = Build::from_github(&GITHUB).unwrap();
         for github in [says("403 Forbidden", limit), says("200 OK", r#"{"assets":[]}"#)] {
-            assert_eq!(ask(github, says("200 OK", RPCS3)), Ok(Build::from_rpcs3(RPCS3).unwrap()));
+            assert_eq!(ask(github, says("200 OK", &RPCS3)), Ok(Build::from_rpcs3(&RPCS3).unwrap()));
         }
-        assert_eq!(ask(says("200 OK", GITHUB), says("500 Internal Server Error", "")), Ok(build));
+        assert_eq!(ask(says("200 OK", &GITHUB), says("500 Internal Server Error", "")), Ok(build));
         let said = ask(says("403 Forbidden", limit), says("500 Internal Server Error", "")).unwrap_err();
         assert!(said.starts_with("GitHub isn't handing out RPCS3 right now."), "{said}");
     }
@@ -1159,10 +1243,10 @@ mod tests {
     #[test]
     fn a_builds_version_is_read_from_its_archive_name() {
         assert_eq!(
-            version_from_archive("rpcs3-v0.0.42-19985-6ba56a52_win64_msvc.7z"),
+            version_from_archive(&format!("rpcs3-v0.0.42-19985-6ba56a52{ARCHIVE_ENDS}")),
             Some("0.0.42-19985-6ba56a52")
         );
-        assert_eq!(version_from_archive("rpcs3-v0.0.42-19985-6ba56a52_win64_msvc.7z.sha256"), None);
+        assert_eq!(version_from_archive(&format!("rpcs3-v0.0.42-19985-6ba56a52{ARCHIVE_ENDS}.sha256")), None);
     }
 
     #[test]
@@ -1176,6 +1260,8 @@ mod tests {
         let mut quick = command(Path::new(said_by));
         let said = said_within(quick.args([if cfg!(windows) { "/c" } else { "-c" }, "echo RPCS3 0.0.42 Alpha"]), Duration::from_secs(20)).unwrap();
         assert_eq!(version_said(Ok(said)).as_deref(), Some("0.0.42"));
+        let on_linux = "Found AppImage path: /home/me/RPCS3.AppImage\nRPCS3 0.0.44-20820-cf7c9806 Alpha\n";
+        assert_eq!(version_said(Ok(on_linux.to_string())).as_deref(), Some("0.0.44-20820-cf7c9806"));
         assert_eq!(version_said(Ok(String::new())), None, "it doesn't start");
         let missing = said_within(&mut command(Path::new("omoio-no-such-program")), Duration::from_secs(20));
         assert_eq!(version_said(missing), None);
@@ -1210,11 +1296,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("omoio-rpcs3-archives-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["rpcs3-v0.0.43-20160-0850e0ff_win64_msvc.7z", "rpcs3.exe", "notes.7z"] {
+        let archive = format!("rpcs3-v0.0.43-20160-0850e0ff{ARCHIVE_ENDS}");
+        for name in [archive.as_str(), "rpcs3.exe", "notes.7z"] {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         remove_old_archives(&dir);
-        assert!(!dir.join("rpcs3-v0.0.43-20160-0850e0ff_win64_msvc.7z").exists());
+        assert!(!dir.join(&archive).exists());
         assert!(dir.join("rpcs3.exe").exists());
         assert!(dir.join("notes.7z").exists());
         let _ = std::fs::remove_dir_all(&dir);

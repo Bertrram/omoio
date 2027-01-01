@@ -93,7 +93,7 @@ fn username_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(super::install_dir(app)?.join("config").join("config.yml"))
+    Ok(super::config_dir(app)?.join("config.yml"))
 }
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {

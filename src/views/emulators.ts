@@ -194,6 +194,8 @@ async function cemuRows({ official, chosen, faster, earlier }: EmulatorVersion):
     return [keys.row, using.row, reinstallRow("wiiu")];
   }
 
+  if (official === null) return [keys.row, reinstallRow("wiiu")];
+
   // Omoio's own build of Cemu crashes as a game starts on some PCs, so the
   // official one can take its place. Updates leave that choice alone.
   const which = official

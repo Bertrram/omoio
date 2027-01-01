@@ -842,7 +842,7 @@ fn profile_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// writes it here too, which lasts only until the next game starts and
 /// writes its own.
 pub fn write(app: &AppHandle, _title_id: &str, players: &[Player]) -> Result<(), String> {
-    if !super::install_dir(app)?.join("Cemu.exe").is_file() {
+    if !super::install_dir(app)?.join(super::PROGRAM).is_file() {
         return Ok(());
     }
     let players = &friend::as_served(players)[..];
