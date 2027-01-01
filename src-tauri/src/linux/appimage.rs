@@ -147,7 +147,16 @@ fn starts(name: &str, exe: &Path) -> std::result::Result<(), String> {
         Err(why) => why.to_string(),
     };
     crate::omoio_log::line(&format!("{name} doesn't start here: {why}"));
+    if let Some(library) = missing(&why) {
+        return Err(format!("{name} needs {library}, which this Linux doesn't have. Install what it's in, then try again."));
+    }
     Err(format!("{name} can't start on this Linux. It may need a newer version of it. The Logs page has the reason."))
+}
+
+/// The library a program didn't start without, as the system's own loader names
+/// it (glibc, elf/dl-load.c). An AppImage leaves out those every desktop has.
+fn missing(said: &str) -> Option<&str> {
+    said.split("error while loading shared libraries: ").nth(1)?.split(": cannot open shared object file").next().filter(|name| !name.contains('\n'))
 }
 
 /// An emulator has to have an X server, its own or the desktop's XWayland.
@@ -171,6 +180,14 @@ mod tests {
         assert_eq!(rest("/usr/bin:/bin"), None);
         assert_eq!(rest("/tmp/.mount_Omoio12/usr"), None, "another program's");
         assert_eq!(rest("en_GB.UTF-8"), None);
+    }
+
+    #[test]
+    fn a_library_the_system_lacks_is_named() {
+        let said = "exit status: 127, app/AppRun.wrapped: error while loading shared libraries: libjack.so.0: cannot open shared \
+                    object file: No such file or directory";
+        assert_eq!(missing(said), Some("libjack.so.0"));
+        assert_eq!(missing("exit status: 1, symbol lookup error: undefined symbol: hb"), None);
     }
 
     /// A program that unpacks itself the way an AppImage does.

@@ -4404,5 +4404,6 @@
   "The newest RPCS3 release has no Linux build yet. Try again in a while.": "Den nyeste udgave af RPCS3 findes ikke til Linux endnu. Prøv igen om et stykke tid.",
   "{name} can't start on this Linux. It may need a newer version of it. The Logs page has the reason.": "{name} kan ikke starte på denne Linux. Den kræver måske en nyere version af systemet. Grunden står på siden Logfiler.",
   "{name} is still open and couldn't be closed. Close it yourself, then press Play again.": "{name} er stadig åben og kunne ikke lukkes. Luk den selv, og tryk så på Spil igen.",
+  "{name} needs {library}, which this Linux doesn't have. Install what it's in, then try again.": "{name} kræver {library}, som denne Linux ikke har. Installer det, den ligger i, og prøv så igen.",
   "Places in Skylanders": "Steder i Skylanders"
 }

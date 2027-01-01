@@ -4404,5 +4404,6 @@
   "The newest RPCS3 release has no Linux build yet. Try again in a while.": "La versión más nueva de RPCS3 aún no tiene edición para Linux. Vuelve a intentarlo dentro de un rato.",
   "{name} can't start on this Linux. It may need a newer version of it. The Logs page has the reason.": "{name} no puede iniciarse en este Linux. Puede que necesite una versión más nueva del sistema. La página Registros tiene el motivo.",
   "{name} is still open and couldn't be closed. Close it yourself, then press Play again.": "{name} sigue abierto y no se pudo cerrar. Ciérralo tú y vuelve a pulsar Jugar.",
+  "{name} needs {library}, which this Linux doesn't have. Install what it's in, then try again.": "{name} necesita {library}, que este Linux no tiene. Instala lo que lo incluye y vuelve a intentarlo.",
   "Places in Skylanders": "Lugares en Skylanders"
 }

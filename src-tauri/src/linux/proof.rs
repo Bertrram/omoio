@@ -35,19 +35,18 @@ fn a_3ds_game(dir: &Path) -> PathBuf {
     game
 }
 
-/// A GameCube disc's folder whose program goes back to itself. The disc's own
+/// A GameCube disc whose program goes back to itself. The disc's own
 /// loader says where that is, as YAGCD's chapter 13.2 has it.
 fn a_gamecube_game(dir: &Path) -> PathBuf {
     let big = |words: &[u32]| words.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<u8>>();
-    let game = dir.join("gamecube");
     let mut boot = vec![0; 0x440];
     boot[..6].copy_from_slice(b"GOMP01");
     boot[0x1C..0x20].copy_from_slice(&0xC233_9F3Du32.to_be_bytes());
     boot[0x20..0x27].copy_from_slice(b"Made up");
-    write(game.join("sys/boot.bin"), &boot);
+    // Where its program and its list of files are, and how long that is.
+    boot[0x420..0x430].copy_from_slice(&big(&[0x4000, 0x5000, 12, 12]));
     let mut settings = vec![0; 0x2000];
     settings[0x1B] = 2;
-    write(game.join("sys/bi2.bin"), &settings);
 
     let mut loader = b"2027/01/01\0\0\0\0\0\0".to_vec();
     let code = big(&[
@@ -63,14 +62,17 @@ fn a_gamecube_game(dir: &Path) -> PathBuf {
     ]);
     loader.extend(big(&[0x8120_0000, code.len() as u32, 0, 0]));
     loader.extend(&code);
-    write(game.join("sys/apploader.img"), &loader);
-
     let mut program = vec![0; 0x120];
     for (at, value) in [(0, 0x100u32), (0x48, 0x8000_3100), (0x90, 0x20), (0xE0, 0x8000_3100), (0x100, 0x4800_0000)] {
         program[at..at + 4].copy_from_slice(&value.to_be_bytes());
     }
-    write(game.join("sys/main.dol"), &program);
-    write(game.join("files/readme.txt"), b"made up");
+
+    let mut disc = vec![0; 0x8000];
+    for (at, part) in [(0, &boot), (0x440, &settings), (0x2440, &loader), (0x4000, &program), (0x5000, &big(&[0x0100_0000, 0, 1]))] {
+        disc[at..at + part.len()].copy_from_slice(part);
+    }
+    let game = dir.join("gamecube/Made up.iso");
+    write(game.clone(), &disc);
     game
 }
 
@@ -196,6 +198,10 @@ async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result
         let came = within(Duration::from_secs(90), || session.window().is_some());
         std::thread::sleep(Duration::from_secs(8));
         picture(name);
+        if !came {
+            let titles: Vec<String> = x11::windows(pid).into_iter().map(x11::title).collect();
+            println!("{name}: still runs: {}, its windows: {titles:?}", crate::linux::runs(pid));
+        }
         let window = session.window().filter(|_| came).ok_or("no game window came")?;
         let (title, fills) = (x11::title(window), x11::fills_the_screen(window));
         println!("{name}: the game's window is \"{title}\", fills the screen: {fills}, in front: {}", x11::front() == window);

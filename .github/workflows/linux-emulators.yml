@@ -20,6 +20,8 @@ jobs:
   play:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
     permissions:
       contents: read
     steps:
@@ -34,7 +36,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev libudev-dev \
-            xvfb openbox mesa-vulkan-drivers imagemagick dbus libegl1 libopengl0 gdb
+            xvfb openbox mesa-vulkan-drivers imagemagick dbus libegl1 libopengl0 gdb \
+            libjack-jackd2-0 pulseaudio
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: npm ci
       - run: npm run build
@@ -52,6 +55,9 @@ jobs:
           cat > prove.sh <<'T'
           export HOME=$1/home OMOIO_WIIU_PROGRAM=$1/snake.rpx OMOIO_PICTURES=$1/pictures-$2
           mkdir -p $HOME $OMOIO_PICTURES
+          # A sound card that isn't there.
+          pulseaudio --start --exit-idle-time=-1 --load="module-null-sink" || true
+          pactl info | grep "Default Sink"
           $1/omoio-tests --ignored --exact linux::proof::every_emulator_is_set_up_and_plays --nocapture
           ended=$?
           echo "::group::What Omoio logged"; cat /tmp/omoio-test-logs/*/omoio.log; echo "::endgroup::"
@@ -71,7 +77,8 @@ jobs:
         run: |
           sudo rm -rf proof/home
           docker run --rm -v "$PWD/proof:/proof" archlinux:latest bash -ec '
-            pacman -Syu --noconfirm --needed dbus gtk3 webkit2gtk-4.1 mesa vulkan-swrast ttf-dejavu weston xorg-xwayland imagemagick libglvnd gdb > /dev/null
+            pacman -Syu --noconfirm --needed dbus gtk3 webkit2gtk-4.1 mesa vulkan-swrast ttf-dejavu weston xorg-xwayland imagemagick libglvnd gdb \
+              qt6-base pipewire-jack alsa-lib libsm pulseaudio > /dev/null
             export XDG_RUNTIME_DIR=/tmp/run
             mkdir -m 700 $XDG_RUNTIME_DIR
             mkdir -p -m 1777 /tmp/.X11-unix

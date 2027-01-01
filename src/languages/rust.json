@@ -1505,6 +1505,7 @@
   "{name} is on the portal. Take it off first, then change it.": {},
   "{name} is safe, but couldn't go back in its place yet. Omoio tries again when it starts.": {},
   "{name} is still open and couldn't be closed. Close it yourself, then press Play again.": {},
+  "{name} needs {library}, which this Linux doesn't have. Install what it's in, then try again.": {},
   "{name} is still open and couldn't be closed. End it in Windows' Task Manager, then press Play again.": {},
   "{name} isn't a figure Omoio can send.": {},
   "{name} isn't in your figures folder any more.": {},
