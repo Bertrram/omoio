@@ -39,7 +39,9 @@ keep how-to
 click "Watch the guide"
 sleep 2
 echo "The browser got $(cat "$HOME/link.txt")"
-echo "Lines about the AppImage in what it was started with: $(grep -cE "mount_|^APPDIR|^APPIMAGE" "$HOME/link-env.txt")"
+echo "New in what it was started with:"
+not_the_players "$HOME/link-env.txt"
+! grep -q "\.mount_" "$HOME/link-env.txt" || fail "the browser got Omoio's own libraries"
 keep guide
 click "Play" 20 -1
 sleep 2
@@ -50,24 +52,29 @@ sleep 5
 keep playing
 pid=$(cemu)
 echo "Cemu is $pid: $(tr '\0' ' ' < /proc/$pid/cmdline)"
-echo "Lines about the AppImage in what it was started with: $(tr '\0' '\n' < /proc/$pid/environ | grep -E "mount_" | tee /dev/stderr | wc -l)"
+tr '\0' '\n' < /proc/$pid/environ > /tmp/cemu-env.txt
+echo "New in what it was started with:"
+not_the_players /tmp/cemu-env.txt
 echo "Files it uses from the AppImage: $(grep -c "mount_" /proc/$pid/maps)"
-front_is Cemu && echo "ok    the game is in front"
-xdotool getactivewindow getwindowname
+[ -n "$pid" ] && ! grep -q "\.mount_" /proc/$pid/maps /tmp/cemu-env.txt || fail "Cemu keeps to its own libraries"
+echo "ok    Cemu keeps to its own libraries"
+within "the game is in front" 10 front_is Cemu
 press South
 sleep 2
 keep button
 press Guide
 sleep 6
 keep menu
-xdotool getactivewindow getwindowname
+within "the menu is in front" 10 front_is Portal
+find_words "Game modes" 10 || fail "the menu is on the screen"
 press South
 sleep 2
 keep button-in-menu
 press Guide
 sleep 3
 keep playing-again
-xdotool getactivewindow getwindowname
+within "the game is in front again" 10 front_is Cemu
+find_words "test of controllers" 10 || fail "the game is on the screen again"
 press South
 sleep 2
 keep button-again
@@ -75,9 +82,9 @@ press Back+Start
 sleep 5
 keep big-picture
 click "Quit game"
-sleep 2
 keep quitting
-within "the game has ended" 30 eval '! pgrep -f "Omoio/cemu/app/.*Cemu"'
+click "Quit game" 10 -1
+within "the game has ended" 30 eval '! pgrep -x Cemu'
 sleep 3
 keep after
 tell_log
