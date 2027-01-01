@@ -184,7 +184,7 @@ pub async fn coop_start_game(app: AppHandle) -> Result<(), String> {
     }
     let step = state(&app).step;
     let title_id = title_id.filter(|title_id| super::sits_in(step, title_id, title_id)).ok_or("Your friend isn't ready yet.")?;
-    crate::commands::launch_game(app, title_id).await
+    crate::commands::playing::launch_game(app, title_id).await
 }
 
 /// Joins a friend with either kind of code. After a long one, the code to

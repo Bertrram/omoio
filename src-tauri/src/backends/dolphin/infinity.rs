@@ -27,7 +27,7 @@
 //! Common/IOFile.cpp line 73), which "can't open a file for sharing"
 //! (Microsoft Learn, fopen_s, _wfopen_s, Remarks, read 4 November 2026). So
 //! nothing here reads a figure's file, and it is backed up before it goes on
-//! (commands.rs, `toy_load`). Which figure a file holds, Omoio knows from its
+//! (commands/toys.rs, `toy_load`). Which figure a file holds, Omoio knows from its
 //! own record of the figures it had made, or from the name Dolphin shows in
 //! the place's box once it is on: the figure's number is encrypted in its
 //! file, and Omoio decrypts nothing.

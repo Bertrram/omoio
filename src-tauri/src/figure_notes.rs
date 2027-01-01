@@ -4,7 +4,7 @@
 //! which game, whether it is a favourite, and its earlier copies. Omoio only
 //! moves, renames and copies the files. The emulator makes every figure.
 
-use crate::commands::{note_portal, running_emulator};
+use crate::commands::{portal::note_portal, running_emulator};
 use crate::coop::away;
 use crate::core::figure_data;
 use crate::core::figure_notes::{Notes, Pair, Portal};

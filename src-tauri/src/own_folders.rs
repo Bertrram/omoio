@@ -4,7 +4,7 @@
 //! and the games are still there. A file in each of those folders has the
 //! uninstaller leave it whole (installer-hooks.nsh).
 
-use crate::commands::is_inside;
+use crate::commands::settings::is_inside;
 use crate::core::library::Library;
 use crate::core::settings::Settings;
 use std::path::{Path, PathBuf};

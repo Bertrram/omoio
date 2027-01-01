@@ -22,7 +22,7 @@
 //! All read on 25 December 2026. Not tried on a weak PC yet.
 
 use crate::backends::EmulatorBackend;
-use crate::commands::{compat_lists, game_and_emulator, library_path, off_the_window, settings_path};
+use crate::commands::{library::compat_lists, game_and_emulator, library_path, off_the_window, settings_path};
 use crate::core::catalogue::same_game;
 use crate::core::community::{Pack, PackChange};
 use crate::core::console::Console;

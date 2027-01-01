@@ -78,8 +78,8 @@ fn room(place: &Path, needed: u64) -> Result<(), String> {
     match free_space(place).filter(|free| *free < needed) {
         Some(free) => Err(format!(
             "This needs {}, and the drive the emulators are on has {} free. Free some room, then try again.",
-            commands::size_text(needed, true),
-            commands::size_text(free, false)
+            commands::importing::size_text(needed, true),
+            commands::importing::size_text(free, false)
         )),
         None => Ok(()),
     }
@@ -94,7 +94,7 @@ pub fn check_archive(app: &AppHandle, source: &Path) -> Result<(), String> {
     let names = archive::names(source, kind).unwrap_or_default();
     let read = |name: &str| archive::read_small(source, kind, name);
     if crate::backends::several_packed(&names, &read) {
-        return Err(commands::for_an_archive(crate::backends::SEVERAL_GAMES));
+        return Err(commands::importing::for_an_archive(crate::backends::SEVERAL_GAMES));
     }
     let Some((backend, extra)) = crate::backends::extra_packed(&names, &read) else {
         return Ok(());
@@ -118,7 +118,7 @@ pub fn add(
         return Err(if update { NOT_WHOLE } else { NOT_WHOLE_ADD_ONS }.to_string());
     }
     // For the reason `install_update` gives.
-    let saves = tauri::async_runtime::block_on(commands::back_up_saves(app.clone(), game.title_id.clone()));
+    let saves = tauri::async_runtime::block_on(commands::saves::back_up_saves(app.clone(), game.title_id.clone()));
     if let Err(why) = &saves {
         crate::omoio_log::line(&format!("couldn't back up the saves of {} before its update: {why}", game.title_id));
     }
@@ -126,7 +126,7 @@ pub fn add(
     // Copying them can take a while, and doesn't look for a Cancel.
     not_cancelled(cancel)?;
 
-    let (note, aside) = (commands::unpacking_note(app)?, aside_note(app)?);
+    let (note, aside) = (commands::importing::unpacking_note(app)?, aside_note(app)?);
     let part = archive::partial(&place);
     let whole = archive::partial(&place.with_extension("new"));
     let parent = place.parent().ok_or_else(|| not_added("no folder to put it in"))?;
@@ -134,7 +134,7 @@ pub fn add(
     // Any left by a run Omoio was closed in the middle of, once none of them
     // is one a game has lost its own to.
     {
-        let _turn = commands::nothing_starts();
+        let _turn = commands::saves::nothing_starts();
         put_back(&note, &aside);
     }
     if crate::leftovers::noted(&aside).iter().any(|old| old.parent() == Some(parent)) {
@@ -145,14 +145,14 @@ pub fn add(
         crate::leftovers::add(&note, ours);
     }
     let outcome = fill(&extra.root, &part, ours, cancel, &mut |done, total| {
-        commands::emit_import_progress(app, "copying", done, total)
+        commands::importing::emit_import_progress(app, "copying", done, total)
     })
     .and_then(|()| {
-        commands::emit_import_progress(app, "identifying", 0, 0);
+        commands::importing::emit_import_progress(app, "identifying", 0, 0);
         let_go(&part, &whole, cancel, archive::PATIENCE)
     })
     .and_then(|()| {
-        let _turn = commands::nothing_starts();
+        let _turn = commands::saves::nothing_starts();
         refuse_while_open(app, backend)?;
         not_cancelled(cancel)?;
         swap(&whole, &place, &note, &aside)
@@ -260,7 +260,7 @@ fn on_disk(at: &Path, stopped: &dyn Fn() -> bool, keep_trying: &dyn Fn() -> bool
 /// Where the ones moved aside are noted, apart from the parts, which are
 /// deleted at a start.
 fn aside_note(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(commands::unpacking_note(app)?.with_file_name("updates-aside.txt"))
+    Ok(commands::importing::unpacking_note(app)?.with_file_name("updates-aside.txt"))
 }
 
 /// What the one in `place` is called while a new one takes its place.
@@ -328,8 +328,8 @@ fn put_back(note: &Path, aside: &Path) {
 
 /// `put_back` as Omoio starts, before a game can.
 pub fn put_back_left_aside(app: &AppHandle) {
-    if let (Ok(note), Ok(aside)) = (commands::unpacking_note(app), aside_note(app)) {
-        let _turn = commands::nothing_starts();
+    if let (Ok(note), Ok(aside)) = (commands::importing::unpacking_note(app), aside_note(app)) {
+        let _turn = commands::saves::nothing_starts();
         put_back(&note, &aside);
     }
 }
@@ -382,11 +382,11 @@ pub async fn remove_extras(app: AppHandle, title_id: String, state: State<'_, In
     if let Some(why) = commands::game_and_emulator(&app, &title_id)?.0.extras_elsewhere(&app) {
         return Err(why.to_string());
     }
-    commands::back_up_saves(app.clone(), title_id.clone()).await?;
+    commands::saves::back_up_saves(app.clone(), title_id.clone()).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let (backend, game) = commands::game_and_emulator(&app, &title_id)?;
-        let note = commands::unpacking_note(&app)?;
-        let _turn = commands::nothing_starts();
+        let note = commands::importing::unpacking_note(&app)?;
+        let _turn = commands::saves::nothing_starts();
         refuse_while_open(&app, backend)?;
         let aside = aside_note(&app)?;
         put_back(&note, &aside);

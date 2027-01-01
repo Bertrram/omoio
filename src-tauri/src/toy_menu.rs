@@ -782,12 +782,12 @@ fn in_place_of(
     let was_full = is_full(&read()?);
     if was_full {
         let left = clear();
-        crate::commands::came_off();
+        crate::commands::portal::came_off();
         if is_full(&left?) {
             return Err("The figure in that place didn't come off. Try again.".to_string());
         }
     }
-    crate::commands::let_the_portal_settle();
+    crate::commands::portal::let_the_portal_settle();
     let put = put();
     if put.is_err() && was_full && read().is_ok_and(|places| !is_full(&places)) {
         back();

@@ -10,7 +10,7 @@
 //! stays as the game left it.
 
 use crate::backends::EmulatorBackend;
-use crate::commands::{game_and_emulator, make_aside, note_portal, running_emulator, take_off};
+use crate::commands::{game_and_emulator, running_emulator, portal::{make_aside, note_portal, take_off}};
 use crate::core::community::Check;
 use crate::core::draws::{self, DailyRule};
 use crate::core::figure_data;

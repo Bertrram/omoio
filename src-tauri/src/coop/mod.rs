@@ -524,7 +524,7 @@ fn look_at_game(app: &AppHandle, title_id: &str, way: Way) -> Result<(host::Abou
         return Err(VISITING.into());
     }
     let (backend, game) = crate::commands::game_and_emulator(app, title_id)?;
-    let offered = shown::with_friend(game.console, &game.title, crate::commands::has_portal_menu(app, backend, &game));
+    let offered = shown::with_friend(game.console, &game.title, crate::commands::library::has_portal_menu(app, backend, &game));
     let offered = offered.filter(|offered| offered.ways.contains(&way)).ok_or(NO_FRIENDS_YET)?;
     let running = app.state::<Session>().playing();
     let kept = hold(&app.state::<Coop>().on)
@@ -544,7 +544,7 @@ fn look_at_game(app: &AppHandle, title_id: &str, way: Way) -> Result<(host::Abou
     if encode::makers().is_empty() {
         return Err(Trouble::NoEncoder.says().into());
     }
-    let duels = shown::duels(game.console, &game.title, way, crate::commands::has_portal_menu(app, backend, &game));
+    let duels = shown::duels(game.console, &game.title, way, crate::commands::library::has_portal_menu(app, backend, &game));
     let pc = pc(app);
     let about = host::About {
         // Without a name to be found by, nothing could get home later.
@@ -589,7 +589,7 @@ fn has_to_restart(app: &AppHandle, title_id: &str, way: Way) -> Result<bool, Str
 fn is_for_friends(app: &AppHandle) -> bool {
     app.state::<Session>().playing().is_some_and(|running| {
         crate::commands::game_and_emulator(app, &running.title_id).is_ok_and(|(backend, game)| {
-            shown::with_friend(game.console, &game.title, crate::commands::has_portal_menu(app, backend, &game)).is_some()
+            shown::with_friend(game.console, &game.title, crate::commands::library::has_portal_menu(app, backend, &game)).is_some()
         })
     })
 }
