@@ -51,7 +51,7 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
   Cemu or Azahar you had before.
 - RPCS3, Cemu, Dolphin and Azahar installed for you. RPCS3 is kept up to date,
   and Dolphin and Azahar are updated to the newest version Omoio has been tested
-  with. Cemu is Omoio's own build of Cemu 2.6, which adds a portal server for the
+  with. Cemu is Omoio's own build, which adds a portal server for the
   Skylanders portal menu and plays Trap Team's portal speaker.
 - One controller layout for PS3, Wii U, Wii and 3DS games, set by pressing the
   buttons, for up to four players (one on 3DS).
@@ -518,10 +518,10 @@ PC version.
 <br>
 
 No. Omoio downloads them when it first starts, or from Emulators in Settings:
-RPCS3's, Dolphin's and Azahar's official builds, and for Cemu, Omoio's own build of Cemu
-2.6, which is Cemu 2.6 with a portal server, Imaginators' last level pieces
+RPCS3's, Dolphin's and Azahar's official builds, and for Cemu, Omoio's own build, which
+is Cemu's newest code from December 2026 with a portal server, Imaginators' last level pieces
 and Mystery Chests, and Trap Team's portal speaker added
-([source](https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc)). It keeps
+([source](https://github.com/Bertrram/Cemu/tree/omoio-on-upstream)). It keeps
 RPCS3 up to date, and updates Cemu, Dolphin and Azahar to the newest version Omoio has
 been tested with, so a new release waits until Omoio has been checked against
 it, and your controllers keep working. Omoio checks
@@ -964,10 +964,10 @@ Skylanders, Disney Infinity and LEGO Dimensions pictures only from your own copy
 no connection with Activision, who publish Skylanders, Disney, or the LEGO Group and Warner Bros.,
 who make Disney Infinity and LEGO Dimensions. RPCS3, Cemu, Dolphin and Azahar are separate projects, and all
 credit for the emulation goes to them. RPCS3, Dolphin and Azahar run as their
-official builds. Cemu runs as Omoio's build of Cemu 2.6, which mainly adds a portal server,
+official builds. Cemu runs as Omoio's own build, which mainly adds a portal server,
 Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker;
 it is under Cemu's licence, the MPL 2.0, with its source on
-[GitHub](https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc). Emulators
+[GitHub](https://github.com/Bertrram/Cemu/tree/omoio-on-upstream). Emulators
 in Settings shows each emulator's own icon, unchanged, under its project's
 licence; [the notice beside them](src/icons/emulators/NOTICE.md) lists which.
 

@@ -12,6 +12,7 @@
     "A game's page has a volume for that game alone, and a row for its picture and frame rate. Something wrong? puts a report about the game on the desktop, to share when you ask for help. Nothing is sent.",
     "Omoio says when a copy of a game is cut short, as you import it and on the game's page. Check the game's files reads them all once, to find a damaged file or a failing drive.",
     "When you play with a friend over a slow line, their picture should keep up better: Omoio sends half as many pictures a second rather than fall behind. We haven't tried it between two homes yet.",
+    "Wii U games now run in a newer Cemu, which Omoio gets by itself. Your saves, keys and settings stay. If a game or your controller works worse in it, switch to the earlier Cemu in Settings, under Emulators. We haven't tried it with a real PlayStation or Switch controller yet.",
     "Spyro's Adventure on Wii U, sold in Japan only, stopped hearing the controller after the title screen. A player found the setting that helps, and Omoio now uses it by itself."
   ],
   "earlier": {

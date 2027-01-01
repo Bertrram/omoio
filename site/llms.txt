@@ -81,7 +81,7 @@
 
 ## Emulators and files
 
-- Omoio is not an emulator. RPCS3, Dolphin and Azahar run as their official builds. Cemu runs as Omoio's own build of Cemu 2.6 (v2.6-4), which mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. Source, under the MPL 2.0: https://github.com/Bertrram/Cemu/tree/omoio-portal-ipc. A faster build, v2.6-6, still being tested, can be chosen under Emulators in Settings. In 4K on the maker's PC, SWAP Force ran 13 to 19 percent faster in it and Imaginators 8 to 19 percent, and Trap Team gained nothing clear. Source: https://github.com/Bertrram/Cemu/tree/omoio-on-upstream
+- Omoio is not an emulator. RPCS3, Dolphin and Azahar run as their official builds. Cemu runs as Omoio's own build (v2.6-7), made from Cemu's main branch as it was on 22 December 2026, which mainly adds a portal server, Imaginators' last level pieces and Mystery Chests, and Trap Team's portal speaker. In 4K on the maker's PC, the build before it from the same code ran SWAP Force 13 to 19 percent faster than v2.6-4 and Imaginators 8 to 19 percent, and Trap Team gained nothing clear. The earlier v2.6-4 can be chosen under Emulators in Settings. Source, under the MPL 2.0: https://github.com/Bertrram/Cemu/tree/omoio-on-upstream
 - PS3: a game's folder, a .zip or .7z of it, or a .iso. An encrypted .iso needs the .dkey that came with the dump. PS3 games need Sony's firmware, which the user downloads from Sony's page.
 - Wii U: unpacked folders and .wua. Disc images (.wud, .wux) need the user's own keys file. Downloads in NUS form aren't supported.
 - Wii and GameCube: .iso, .gcm, .wbfs, .rvz, .wia, .gcz, .ciso, .tgc and unpacked discs. Wii channels (.wad) aren't supported.
