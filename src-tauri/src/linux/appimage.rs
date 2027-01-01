@@ -35,6 +35,11 @@ pub fn clean(command: &mut Command) {
             None => continue,
         };
     }
+    // That start goes to a folder in there as well, which can't be let go of
+    // while a browser that Omoio opened stands in it.
+    if let Some(home) = std::env::home_dir().filter(|home| home.is_dir()) {
+        command.current_dir(home);
+    }
     // Set by the same start to what isn't a path (linuxdeploy-plugin-gtk.sh).
     for name in ["GTK_THEME", "APPIMAGE", "APPIMAGE_EXTRACT_AND_RUN", "ARGV0", "OWD"] {
         command.env_remove(name);
