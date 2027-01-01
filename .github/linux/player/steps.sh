@@ -20,7 +20,10 @@ keep import
 click "Choose a folder" 20 1
 sleep 3
 keep folder
-xdotool type --delay 60 "$2"
+# The line to type in only comes with the first letter, and takes its time.
+xdotool type "${2:0:1}"
+sleep 1
+xdotool type --delay 60 "${2:1}"
 sleep 1
 keep folder-typed
 click "Open"
@@ -44,7 +47,7 @@ sleep 2
 echo "The browser got $(cat "$HOME/link.txt")"
 echo "New in what it was started with:"
 not_the_players "$HOME/link-env.txt"
-! grep -q "\.mount_" "$HOME/link-env.txt" || echo "WRONG the browser got Omoio's own libraries"
+! grep -v "^PWD=" "$HOME/link-env.txt" | grep -q "\.mount_" || echo "WRONG the browser got Omoio's own libraries"
 keep guide
 click "Play" 20 -1
 sleep 2
@@ -87,7 +90,7 @@ keep big-picture
 click "Quit game"
 keep quitting
 click "Quit game" 10 -1
-within "the game has ended" 30 eval '! pgrep -x Cemu'
+within "the game has ended" 30 eval '! kill -0 $pid'
 sleep 3
 keep after
 tell_log

@@ -64,7 +64,7 @@ within() {
 }
 press() { echo "$1" > "$OMOIO_PAD"; }
 front_is() { xdotool getactivewindow getwindowname | grep -q "$1"; }
-cemu() { pgrep -x Cemu | head -1; }
+cemu() { xdotool getactivewindow getwindowpid; }
 # What in the environment a program got, in the file $1, isn't the player's own.
 not_the_players() { grep -vxFf <(env) "$1" | grep -v "^_=" | sed "s/=/ is /" | cut -c1-200; }
 
@@ -86,6 +86,6 @@ keep opened
       exit
     done
   done ) &
-. "$here/steps.sh"
+. "$here/${OMOIO_STEPS:-steps.sh}"
 
 kill $omoio
