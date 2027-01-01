@@ -108,8 +108,30 @@ impl Server {
     }
 
     /// The windows a player sees as windows: those the window manager keeps.
+    /// The Steam Deck's Game Mode and Weston have no list of them (gamescope's
+    /// steamcompmgr.cpp and Weston's window-manager.c, both master, read 1
+    /// January 2027), but give each its `WM_STATE`, in its frame or without.
     fn all(&self) -> Vec<c_ulong> {
-        self.numbers(self.root, "_NET_CLIENT_LIST")
+        let listed = self.numbers(self.root, "_NET_CLIENT_LIST");
+        if !listed.is_empty() {
+            return listed;
+        }
+        let kept = |window: &c_ulong| self.numbers(*window, "WM_STATE").first().is_some_and(|&state| state != 0);
+        let (kept_bare, frames): (Vec<_>, Vec<_>) = self.children(self.root).into_iter().partition(kept);
+        kept_bare.into_iter().chain(frames.into_iter().flat_map(|frame| self.children(frame)).filter(kept)).collect()
+    }
+
+    fn children(&self, window: c_ulong) -> Vec<c_ulong> {
+        let (mut root, mut parent, mut found, mut count) = (0, 0, null_mut(), 0);
+        // SAFETY: every pointer outlives the call, and `found` holds `count`.
+        unsafe {
+            if (self.x.XQueryTree)(self.display, window, &mut root, &mut parent, &mut found, &mut count) == 0 || found.is_null() {
+                return Vec::new();
+            }
+            let children = std::slice::from_raw_parts(found, count as usize).to_vec();
+            (self.x.XFree)(found.cast());
+            children
+        }
     }
 
     fn pid(&self, window: c_ulong) -> u32 {

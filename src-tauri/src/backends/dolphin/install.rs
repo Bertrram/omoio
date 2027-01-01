@@ -155,7 +155,7 @@ pub async fn install(app: AppHandle, cancel: Arc<AtomicBool>) -> Result<String, 
 fn unpack(file: &Path, dest: &Path) -> Result<(), String> {
     use crate::linux::appimage;
     appimage::unpack("Dolphin", file, dest, PROGRAM)?;
-    appimage::link(dest, "Sys", "usr/share/dolphin-emu/Sys").map_err(not_written)
+    appimage::link(dest, "Sys", "usr/share/dolphin-emu/Sys").map_err(|why| not_written("Dolphin", &why))
 }
 
 /// The archive holds one folder, `Dolphin-x64`, around everything. It is

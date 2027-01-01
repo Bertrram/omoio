@@ -40,7 +40,7 @@ jobs:
       - run: npm run build
       - run: npx tauri icon Images/Icon/omoio-icon-1024.png
       - run: |
-          cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format=json \
+          cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format=json-render-diagnostics \
             | jq -r 'select(.executable != null and .target.name == "omoio_lib") | .executable' > test.txt
           mkdir proof && cp "$(cat test.txt)" proof/omoio-tests && ls -la proof
       # A free game with its source open (MIT), for Cemu.
