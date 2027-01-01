@@ -939,7 +939,8 @@ pub fn named_in_cemu(install: &Path, title_id: &str) -> String {
         .collect()
 }
 
-fn names_a_controller(install: &Path, title_id: &str, player: usize) -> bool {
+/// Whether it names one that is there for `player`, counted from 0.
+pub(super) fn names_a_controller(install: &Path, title_id: &str, player: usize) -> bool {
     let profiles = install.join("portable").join("controllerProfiles");
     super::game_profile::controller(install, title_id, player)
         .is_some_and(|name| ["xml", "txt"].iter().any(|kind| profiles.join(format!("{name}.{kind}")).is_file()))

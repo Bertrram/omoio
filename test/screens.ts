@@ -1133,12 +1133,11 @@ const KEYS = { device: "Keyboard", name: "Keyboard and mouse", handler: "Keyboar
 
 /// A game with three actions, answered as src-tauri/src/game_buttons.rs does:
 /// a button in use swaps, and what is the same as the settings is not kept.
-function actionsOf(pad: typeof KEYS, settings: Record<string, string>): { asked: string[]; picked: Record<string, string> } {
+function actionsOf(pad: typeof KEYS, settings: Record<string, string>, why: string | null = null): { asked: string[]; picked: Record<string, string> } {
   const names: Record<string, string> = { West: "Attack 1", East: "Attack 2 and confirm", RT: "Interact" };
   const choices = Object.values(settings).concat(pad.family === "keyboard" ? ["KeyT", "MouseLeft"] : ["LS"]);
   const sign = (input: string) => ({ name: input, svg: "<svg xmlns='http://www.w3.org/2000/svg'/>" });
   const kept = { asked: [] as string[], picked: {} as Record<string, string> };
-  let why: string | null = null;
   const view = () => ({
     player: 1, players: [1], pad, devices: [pad], plays_with: pad, running: false,
     actions: Object.entries(names).map(([place, name]) => {
@@ -1171,6 +1170,22 @@ function actionsOf(pad: typeof KEYS, settings: Record<string, string>): { asked:
 
 const LETTERS = { West: "KeyJ", East: "KeyE", RT: "KeyG" };
 const press = (code: string) => window.dispatchEvent(new KeyboardEvent("keydown", { code, key: code, bubbles: true, cancelable: true }));
+
+test("A game's buttons say when the game can't show them, and when they don't count", async () => {
+  const says = async (why: string) => {
+    actionsOf(KEYS, LETTERS, why);
+    await openGameButtons({ title_id: "TRAP", title: "Trap Team" });
+    await until(() => document.querySelector(".scrim.on .sheet"), "the sheet");
+    const sheet = document.querySelector<HTMLElement>(".scrim.on .sheet")!;
+    const words = sheet.textContent!;
+    buttonSaying("Close", sheet).click();
+    await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+    return words;
+  };
+  check((await says("portal")).includes("This game is set to your own portal"), "the own portal");
+  const there = await says("set_there");
+  check(there.includes("that one counts") && !there.includes("Yours still work"), there);
+});
 
 test("A game's buttons are picked with the keyboard alone: one in use swaps, says so and can be undone", async () => {
   const kept = actionsOf(KEYS, LETTERS);

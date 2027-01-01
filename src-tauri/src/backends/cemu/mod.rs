@@ -28,6 +28,7 @@ use crate::core::console::{Console, Features};
 use crate::core::coop::turns::Way;
 use crate::core::files::{change_list, read_list};
 use crate::core::ending::OtherCemu;
+use crate::core::game_buttons::ButtonPictures;
 use crate::core::import_warning::Imported;
 use crate::core::library::Game;
 use crate::core::picture::{Picture, Screen};
@@ -125,11 +126,15 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     crate::dsu::follow(pid);
     let process = crate::process_watch::Watched::from_child(&child);
     start_errors::watch(child, game.path.to_string_lossy().into_owned());
+    let keeps_own = keeps_own_buttons(app, game);
+    if let (Some(why), Some(_)) = (keeps_own, button_signs::actions(&game.title, title_id_for(app, game).as_deref())) {
+        crate::omoio_log::line(&format!("{} shows its own buttons: {why:?}", game.title));
+    }
     // Any toy's figures go through the server, and so does keeping the game
     // deaf behind a menu (portal.rs, `hush`).
     if plugged_in(app, game).is_some() {
         portal::prepare(pid, release::lacks_toys(detect_version(app).as_deref()));
-        if let Some(process) = process {
+        if let Some(process) = process.filter(|_| keeps_own.is_none()) {
             button_signs::show(
                 app,
                 button_signs::Started {
@@ -1103,6 +1108,18 @@ fn toy(game: &Game) -> Option<Toy> {
 /// has on their own portal, which Cemu finds by itself (own_portal.rs).
 fn plugged_in(app: &AppHandle, game: &Game) -> Option<Toy> {
     toy(game).filter(|_| !crate::own_portal::picked(app, &game.title_id))
+}
+
+/// Why Omoio's buttons can't be shown in this game however it goes: player 1
+/// plays on a profile of Cemu's own, so they aren't the ones that work, or
+/// Cemu runs no server to ask. It starts one only for a toy it emulates
+/// (`SkylanderPortalIPC::Start`, SkylanderPortalIPC.cpp, v2.6-7).
+fn keeps_own_buttons(app: &AppHandle, game: &Game) -> Option<ButtonPictures> {
+    let in_cemu = || Some(controllers::names_a_controller(&install_dir(app).ok()?, &title_id_for(app, game)?, 0));
+    if in_cemu() == Some(true) {
+        return Some(ButtonPictures::SetInEmulator);
+    }
+    plugged_in(app, game).is_none().then_some(ButtonPictures::OwnPortal)
 }
 
 /// Where the inside of the element nested as `parents` sits in settings.xml,
@@ -2152,8 +2169,9 @@ impl super::EmulatorBackend for Cemu {
         button_signs::actions(&game.title, title_id_for(app, game).as_deref())
     }
 
-    fn button_pictures(&self, app: &AppHandle, game: &Game) -> Option<crate::core::game_buttons::ButtonPictures> {
-        button_signs::next_time(app, &game.title, &game.title_id, title_id_for(app, game).as_deref())
+    fn button_pictures(&self, app: &AppHandle, game: &Game) -> Option<ButtonPictures> {
+        let next = button_signs::next_time(app, &game.title, &game.title_id, title_id_for(app, game).as_deref())?;
+        Some(keeps_own_buttons(app, game).unwrap_or(next))
     }
 
     fn missing_first_player(

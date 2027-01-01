@@ -9,6 +9,10 @@
 //! controller: a key means nothing on a pad, and an Xbox pad isn't held as a
 //! PlayStation one is.
 //!
+//! Only what the player picked is kept. An action whose button was picked for
+//! another gets that one's in return, worked out each time (`with`), so
+//! everything not picked follows the settings when those change later.
+//!
 //! What a button looks like is named here too, for the page and for the
 //! pictures painted into a game (button_symbols.rs draws them). No I/O but
 //! the one file.
@@ -74,9 +78,15 @@ pub enum ButtonPictures {
     OtherEmulator,
     /// The game's own: this edition has other pictures than the known ones.
     OtherEdition,
+    /// The game's own: on the player's own portal the emulator has nothing
+    /// that could be asked for others.
+    OwnPortal,
+    /// The game's own: player 1 has buttons set in the emulator for this
+    /// game, and those win over Omoio's.
+    SetInEmulator,
 }
 
-/// What a player picked, by place. Only what differs from their layout.
+/// What a player picked, by place. What made way for it isn't in here.
 pub type Picked = BTreeMap<String, String>;
 
 fn is_false(value: &bool) -> bool {
@@ -152,34 +162,74 @@ impl AllKept {
     }
 }
 
-/// `player` with what they `picked` on top. A pick that means nothing on this
-/// kind of controller leaves its place as it was.
-pub fn with(player: &Player, picked: &Picked) -> Player {
-    let keyboard = player.pad.is_keyboard();
-    let means_something = |input: &str| match keyboard {
-        true => keys::normalise(input).is_some(),
-        false => INPUTS.contains(&input),
-    };
-    let mut buttons = player.buttons.clone();
-    buttons.extend(
-        picked
-            .iter()
-            .filter(|(_, input)| means_something(input))
-            .map(|(place, input)| (place.clone(), input.clone())),
-    );
-    Player { mouse: player.mouse, ..Player::with_buttons(player.pad.clone(), buttons) }
-}
-
-/// What the player presses for `place`, the first being the one shown. Only a
-/// keyboard has more than one: a stick's way on a pad has a space in its name.
-pub fn inputs<'a>(player: &'a Player, place: &'a str) -> Vec<&'a str> {
-    match player.pad.is_keyboard() {
-        true => player.keys(place).collect(),
-        false => Some(player.input(place)).filter(|input| !input.is_empty()).into_iter().collect(),
+/// What is on a place, one by one. Only a keyboard has more than one: a
+/// stick's way on a pad has a space in its name.
+fn each(keyboard: bool, inputs: &str) -> Vec<&str> {
+    match keyboard {
+        true => inputs.split_whitespace().collect(),
+        false => Some(inputs).filter(|input| !input.is_empty()).into_iter().collect(),
     }
 }
 
-/// A button that made way for the one picked.
+/// The picks that mean something on this kind of controller.
+fn understood(pad: &Pad, picked: &Picked) -> Picked {
+    let input = |input: &str| match pad.is_keyboard() {
+        true => keys::normalise(input),
+        false => INPUTS.contains(&input).then(|| input.to_string()),
+    };
+    let known = picked.iter().filter(|(place, _)| INPUTS.contains(&place.as_str()));
+    known.filter_map(|(place, picked)| Some((place.clone(), input(picked)?))).collect()
+}
+
+/// `player` with what they `picked` on top. A pick that means nothing on this
+/// kind of controller leaves its place as it was.
+///
+/// A place whose button was picked for another gets the one that other place
+/// had, so nothing is lost and no button does two things. One that would be
+/// left with none, as when a place takes two keys and had one, keeps its own.
+pub fn with(player: &Player, picked: &Picked) -> Player {
+    let keyboard = player.pad.is_keyboard();
+    let picked = understood(&player.pad, picked);
+    let taken = |input: &str| picked.values().any(|picked| each(keyboard, picked).contains(&input));
+    // What is there to have in the place of each button taken.
+    let mut instead: BTreeMap<&str, &str> = BTreeMap::new();
+    for (place, wanted) in &picked {
+        let (wanted, had) = (each(keyboard, wanted), inputs(player, place));
+        let given = had.iter().filter(|input| !wanted.contains(input));
+        for (wanted, given) in wanted.iter().filter(|input| !had.contains(input)).zip(given) {
+            instead.entry(wanted).or_insert(given);
+        }
+    }
+    // That one may be taken too, and then it is the next in the round.
+    let free = |input: &str| {
+        let next = |input: &&str| instead.get(input).copied();
+        std::iter::successors(next(&input), next).take(instead.len()).find(|input| !taken(input))
+    };
+    let mut buttons = player.buttons.clone();
+    for place in INPUTS.into_iter().filter(|place| !picked.contains_key(*place)) {
+        let has = inputs(player, place);
+        if !has.iter().any(|input| taken(input)) {
+            continue;
+        }
+        let mut left: Vec<&str> = Vec::new();
+        for input in has {
+            let input = if taken(input) { free(input) } else { Some(input) };
+            left.extend(input.filter(|input| !left.contains(input)));
+        }
+        if !left.is_empty() {
+            buttons.insert(place.to_string(), left.join(" "));
+        }
+    }
+    buttons.extend(picked.iter().map(|(place, input)| (place.clone(), input.clone())));
+    Player { mouse: player.mouse, ..Player::with_buttons(player.pad.clone(), buttons) }
+}
+
+/// What the player presses for `place`, the first being the one shown.
+pub fn inputs<'a>(player: &'a Player, place: &'a str) -> Vec<&'a str> {
+    each(player.pad.is_keyboard(), player.input(place))
+}
+
+/// A button that is another one after a change, besides the one changed.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Moved {
     pub place: String,
@@ -212,6 +262,13 @@ pub fn choices(pad: &Pad, place: &str) -> Vec<&'static str> {
     INPUTS.into_iter().filter(|input| !is_stick(input) && *input != "Guide").collect()
 }
 
+/// The buttons the game listens to that differ between two layouts, but for
+/// those at `places`.
+fn moved(actions: &Actions, before: &Player, after: &Player, places: &[&str]) -> Vec<Moved> {
+    let others = INPUTS.into_iter().filter(|other| !places.contains(other) && inputs(before, other) != inputs(after, other));
+    others.filter_map(|other| actions.moved(other, inputs(after, other).into_iter().map(str::to_string).collect())).collect()
+}
+
 /// Gives `place` the button `input`, on the keyboard one key or more of which
 /// the first is the one the game shows. Whatever had a button picked gets the
 /// one `place` had, so nothing the player can do is lost.
@@ -226,44 +283,43 @@ pub fn pick(
     place: &str,
     input: &str,
 ) -> Result<(Picked, Vec<Moved>), String> {
+    const ONLY_THAT: &str = "Something else in the game has only that button. Give it another one first.";
     if actions.on(place).is_none() {
         return Err(NOT_A_BUTTON.to_string());
     }
+    let keyboard = layout.pad.is_keyboard();
     let wanted: Vec<&str> = input.split_whitespace().collect();
     let allowed = choices(&layout.pad, place);
     if allowed.is_empty() {
         return Err(MOVES_BY_STICK.to_string());
     }
-    if let Some((_, why)) = keys::REFUSED.iter().find(|(key, _)| layout.pad.is_keyboard() && wanted.contains(key)) {
+    if let Some((_, why)) = keys::REFUSED.iter().find(|(key, _)| keyboard && wanted.contains(key)) {
         return Err(why.to_string());
     }
-    if wanted.is_empty() || wanted.iter().any(|input| !allowed.contains(input)) || (wanted.len() > 1 && !layout.pad.is_keyboard()) {
+    if wanted.is_empty() || wanted.iter().any(|input| !allowed.contains(input)) || (wanted.len() > 1 && !keyboard) {
         return Err(NOT_A_BUTTON.to_string());
     }
     let now = with(layout, picked);
-    let mut next = now.all_buttons();
-    let had: Vec<String> = inputs(&now, place).into_iter().map(str::to_string).collect();
-    let spare = had.iter().find(|had| !wanted.contains(&had.as_str()));
-    let mut moved = Vec::new();
-    for other in INPUTS.into_iter().filter(|other| *other != place) {
-        let has = inputs(&now, other);
-        if !has.iter().any(|input| wanted.contains(input)) {
-            continue;
+    let mut next = understood(&layout.pad, picked);
+    // Another one picked for this game swaps. Those that weren't are worked
+    // out from the layout.
+    let mut spare = inputs(&now, place).into_iter().filter(|had| !wanted.contains(had));
+    for (_, other) in next.iter_mut().filter(|(other, _)| *other != place) {
+        let has = each(keyboard, other).into_iter();
+        let left: Vec<&str> = has.filter_map(|input| if wanted.contains(&input) { spare.next() } else { Some(input) }).collect();
+        if left.is_empty() {
+            return Err(ONLY_THAT.to_string());
         }
-        let mut left: Vec<String> = Vec::new();
-        for input in has {
-            let input = if wanted.contains(&input) { spare.map(String::as_str) } else { Some(input) };
-            left.extend(input.map(str::to_string).filter(|input| !left.contains(input)));
-        }
-        if left.is_empty() && actions.is_live(other) {
-            return Err("Something else in the game has only that button. Give it another one first.".to_string());
-        }
-        next.insert(other.to_string(), left.join(" "));
-        moved.extend(actions.moved(other, left));
+        *other = left.join(" ");
     }
     next.insert(place.to_string(), wanted.join(" "));
     next.retain(|place, input| layout.input(place) != input);
-    Ok((next, moved))
+    let after = with(layout, &next);
+    let has_it_too = |other: &&str| *other != place && inputs(&after, other).iter().any(|input| wanted.contains(input));
+    if INPUTS.into_iter().filter(has_it_too).any(|other| actions.is_live(other)) {
+        return Err(ONLY_THAT.to_string());
+    }
+    Ok((next, moved(actions, &now, &after, &[place])))
 }
 
 /// Puts the action at `place` back on what the player's layout has for it.
@@ -271,20 +327,17 @@ pub fn pick(
 /// does two things.
 pub fn put_back(actions: &Actions, layout: &Player, picked: &Picked, place: &str) -> Result<(Picked, Vec<Moved>), String> {
     let action = actions.on(place).ok_or(NOT_A_BUTTON)?;
-    let mut left = picked.clone();
+    let keyboard = layout.pad.is_keyboard();
+    let mut left = understood(&layout.pad, picked);
     let mut back: Vec<String> = action.places.iter().map(|place| place.to_string()).collect();
-    let mut at = 0;
-    while let Some(place) = back.get(at).cloned() {
-        at += 1;
+    while let Some(place) = back.pop() {
         left.remove(&place);
         let needed = inputs(layout, &place);
-        let now = with(layout, &left);
-        let holds = |other: &&String| inputs(&now, other).iter().any(|input| needed.contains(input)) && !back.contains(other);
-        let also: Vec<String> = left.keys().filter(holds).cloned().collect();
-        back.extend(also);
+        let holds = left.iter().filter(|(_, input)| each(keyboard, input).iter().any(|input| needed.contains(input)));
+        back.extend(holds.map(|(other, _)| other.clone()));
     }
-    let of_layout = |place: &String| actions.moved(place, inputs(layout, place).into_iter().map(str::to_string).collect());
-    Ok((left, back[action.places.len()..].iter().filter_map(of_layout).collect()))
+    let moved = moved(actions, &with(layout, picked), &with(layout, &left), action.places);
+    Ok((left, moved))
 }
 
 /// The name of the symbol (button_symbols.rs) for `input` on a controller of
@@ -468,7 +521,8 @@ mod tests {
     fn a_button_in_use_swaps_and_keeps_the_others_beside_it() {
         // E is attack 2's, which has the middle click as well.
         let (picked, moved) = pick(&ACTIONS, &keyboard(), &Picked::new(), "RT", "KeyE").unwrap();
-        assert_eq!(picked, picks(&[("RT", "KeyE"), ("East", "KeyG MouseMiddle")]));
+        assert_eq!(picked, picks(&[("RT", "KeyE")]), "only what the player picked is kept");
+        assert_eq!(with(&keyboard(), &picked).input("East"), "KeyG MouseMiddle");
         assert_eq!(moved.len(), 1);
         assert_eq!((moved[0].action, moved[0].button), (Some("attack2"), "A"));
         assert_eq!(moved[0].inputs, ["KeyG", "MouseMiddle"]);
@@ -481,7 +535,8 @@ mod tests {
     fn on_a_pad_the_buttons_beside_the_actions_make_way_too() {
         let player = Player::on(pad("xbox"));
         let (picked, moved) = pick(&ACTIONS, &player, &Picked::new(), "RT", "RB").unwrap();
-        assert_eq!(picked, picks(&[("RT", "RB"), ("RB", "RT")]));
+        assert_eq!(picked, picks(&[("RT", "RB")]));
+        assert_eq!(with(&player, &picked).input("RB"), "RT");
         assert_eq!((moved[0].action, moved[0].button), (None, "R"));
         // The real d-pad has no job here, so nothing is said of it.
         let (_, moved) = pick(&ACTIONS, &player, &Picked::new(), "RT", "Up").unwrap();
@@ -514,7 +569,7 @@ mod tests {
         let before = Player::with_buttons(pad("xbox"), picks(&[("South", "East"), ("East", "South")])).with_mouse(140);
         let (picked, _) = pick(&ACTIONS, &before, &Picked::new(), "East", "North").unwrap();
         // Attack 2 was on South here.
-        assert_eq!(picked, picks(&[("East", "North"), ("North", "South")]));
+        assert_eq!(picked, picks(&[("East", "North")]));
         let now = with(&before, &picked);
         assert_eq!(now.input("South"), "East", "jump stays where the player had put it");
         assert_eq!((now.input("East"), now.input("North")), ("North", "South"));
@@ -537,7 +592,8 @@ mod tests {
         let (left, moved) = put_back(&ACTIONS, &layout, &round, "RT").unwrap();
         assert_eq!(left, picks(&[("LS Y+", "KeyT")]));
         let back: Vec<_> = moved.iter().map(|moved| (moved.action, moved.inputs[0].as_str())).collect();
-        assert_eq!(back, [(Some("attack1"), "KeyF"), (Some("attack2"), "KeyE")]);
+        assert_eq!(back.len(), 2);
+        assert!(back.contains(&(Some("attack1"), "KeyF")) && back.contains(&(Some("attack2"), "KeyE")), "{back:?}");
 
         // One nobody needs goes back alone, and a stick goes back whole.
         let (left, moved) = put_back(&ACTIONS, &layout, &picks(&[("RT", "KeyT"), ("East", "KeyY")]), "RT").unwrap();
@@ -547,6 +603,76 @@ mod tests {
         assert!(left.is_empty(), "{left:?}");
         assert_eq!(moved.len(), 1, "interact had W");
         assert!(put_back(&ACTIONS, &layout, &arrows, "LB").is_err());
+
+        // What made way goes back by taking its button from what has it.
+        let (left, moved) = put_back(&ACTIONS, &keyboard(), &picks(&[("RT", "KeyE")]), "East").unwrap();
+        assert!(left.is_empty());
+        assert_eq!((moved.len(), moved[0].action), (1, Some("interact")));
+    }
+
+    #[test]
+    fn what_made_way_follows_the_settings_when_those_change_later() {
+        let xbox = |pairs: &[(&str, &str)]| Player::with_buttons(pad("xbox"), picks(pairs));
+        let (picked, _) = pick(&ACTIONS, &xbox(&[]), &Picked::new(), "RT", "South").unwrap();
+        assert_eq!(with(&xbox(&[]), &picked).input("South"), "RT");
+        // A and B swapped under Settings, Controllers.
+        let now = with(&xbox(&[("South", "East"), ("East", "South")]), &picked);
+        assert_eq!((now.input("RT"), now.input("South"), now.input("East")), ("South", "East", "RT"));
+
+        let (picked, _) = pick(&ACTIONS, &keyboard(), &Picked::new(), "RT", "KeyE").unwrap();
+        let later = Player::with_buttons(Pad::keyboard(), picks(&[("East", "KeyC"), ("South", "KeyG"), ("RT", "Space")]));
+        let now = with(&later, &picked);
+        assert_eq!((now.input("RT"), now.input("East"), now.input("South")), ("KeyE", "KeyC", "KeyG"));
+    }
+
+    #[test]
+    fn picks_that_go_round_swap_and_a_free_button_lets_the_settings_back_in() {
+        let (picked, _) = pick(&ACTIONS, &keyboard(), &Picked::new(), "RT", "KeyE").unwrap();
+        // Attack 1 takes it from interact, which was picked too.
+        let (round, moved) = pick(&ACTIONS, &keyboard(), &picked, "West", "KeyE").unwrap();
+        assert_eq!(round, picks(&[("West", "KeyE"), ("RT", "MouseLeft")]));
+        assert_eq!(moved.iter().map(|moved| moved.action).collect::<Vec<_>>(), [Some("interact")], "attack 2 stays where it was");
+        let (free, moved) = pick(&ACTIONS, &keyboard(), &picked, "RT", "KeyT").unwrap();
+        assert_eq!(free, picks(&[("RT", "KeyT")]));
+        assert_eq!((moved[0].action, moved[0].inputs[0].as_str()), (Some("attack2"), "KeyE"));
+    }
+
+    /// Whatever is picked, and however the settings change between, every
+    /// action has a button of its own and a pick stays where it was put.
+    #[test]
+    fn no_button_ever_does_two_things() {
+        let mut seed = 7u64;
+        let mut roll = |below: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % below
+        };
+        let live = ["West", "East", "RT", "LB", "RB"];
+        for family in ["xbox", "keyboard"] {
+            let on = if family == "keyboard" { Pad::keyboard() } else { pad(family) };
+            let own = Player::on(on.clone());
+            let buttons = ["South", "East", "West", "North", "LB", "RB", "LT", "RT", "LS", "RS"];
+            let keys: Vec<String> = buttons.iter().map(|place| inputs(&own, place)[0].to_string()).collect();
+            let mut settings = keys.clone();
+            let mut picked = Picked::new();
+            for turn in 0..4000 {
+                let layout = Player::with_buttons(on.clone(), buttons.iter().map(|place| place.to_string()).zip(settings.clone()).collect());
+                let (place, input) = (live[roll(3)], &keys[roll(keys.len())]);
+                match roll(4) {
+                    0 => settings.swap(roll(keys.len()), roll(keys.len())),
+                    1 => picked = put_back(&ACTIONS, &layout, &picked, place).unwrap().0,
+                    _ => {
+                        picked = pick(&ACTIONS, &layout, &picked, place, input).unwrap().0;
+                        assert_eq!(with(&layout, &picked).input(place), input, "{family} {turn}");
+                    }
+                }
+                let now = with(&layout, &picked);
+                let mut all: Vec<&str> = buttons.iter().map(|place| now.input(place)).collect();
+                all.sort_unstable();
+                all.dedup();
+                assert_eq!(all.len(), buttons.len(), "{family} {turn}: {picked:?} on {:?}", layout.buttons);
+                assert!(picked.iter().all(|(place, input)| now.input(place) == input), "{family} {turn}");
+            }
+        }
     }
 
     #[test]

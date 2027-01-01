@@ -117,7 +117,8 @@ pub struct PlaceView {
     /// What the player presses for it, the first being what the game shows.
     inputs: Vec<String>,
     signs: Vec<Sign>,
-    /// Whether it was picked for this game.
+    /// Whether this game has another button for it than the player's layout:
+    /// one picked, or the one it got when its own was picked for another.
     changed: bool,
 }
 
@@ -151,6 +152,11 @@ pub enum Why {
     Edition,
     /// Player 1 has no controller.
     NoController,
+    /// The game is set to the player's own portal.
+    Portal,
+    /// Player 1's buttons are set in the emulator for this game, so the ones
+    /// here don't count.
+    SetThere,
     /// Not seen yet: the game's own are there until they have been saved.
     FirstStart,
 }
@@ -166,10 +172,13 @@ pub struct Pictures {
 
 fn pictures(wanted: bool, has_controller: bool, next: ButtonPictures) -> Pictures {
     let (yours, why) = match next {
+        // First, as it is the only one where the buttons don't work either.
+        ButtonPictures::SetInEmulator => (false, Some(Why::SetThere)),
         _ if !wanted => (false, Some(Why::Off)),
         _ if !has_controller => (false, Some(Why::NoController)),
         ButtonPictures::OtherEmulator => (false, Some(Why::Emulator)),
         ButtonPictures::OtherEdition => (false, Some(Why::Edition)),
+        ButtonPictures::OwnPortal => (false, Some(Why::Portal)),
         ButtonPictures::FirstStart => (true, Some(Why::FirstStart)),
         ButtonPictures::Yours => (true, None),
     };
@@ -289,17 +298,19 @@ impl Found {
     }
 }
 
-fn places(action: &Action, now: &Player, picked: &Picked, family: &str) -> Vec<PlaceView> {
+fn places(action: &Action, layout: &Player, now: &Player, picked: &Picked, family: &str) -> Vec<PlaceView> {
     let of = |place: &&'static str| {
         let inputs: Vec<String> = inputs(now, place).into_iter().map(str::to_string).collect();
         let signs = inputs.iter().map(|input| Sign::of(symbol_name(family, input, &prints))).collect();
-        PlaceView { place, inputs, signs, changed: picked.contains_key(*place) }
+        let changed = picked.contains_key(*place) || now.input(place) != layout.input(place);
+        PlaceView { place, inputs, signs, changed }
     };
     action.places.iter().map(of).collect()
 }
 
-fn action_view(action: &'static Action, now: &Player, picked: &Picked, family: &str) -> ActionView {
-    let at = places(action, now, picked, family);
+fn action_view(action: &'static Action, layout: &Player, picked: &Picked, family: &str) -> ActionView {
+    let now = &with(layout, picked);
+    let at = places(action, layout, now, picked, family);
     let firsts: Vec<&str> = at.iter().filter_map(|place| Some(place.inputs.first()?.as_str())).collect();
     let sign = match firsts[..] {
         [one] if at.len() == 1 => Some(symbol_name(family, one, &prints)),
@@ -316,7 +327,7 @@ fn view(app: &AppHandle, title_id: &str, number: usize, found: Found) -> GameBut
     GameButtons {
         player: number,
         players: found.players,
-        actions: found.actions.list.iter().map(|action| action_view(action, &now, &picked, &family)).collect(),
+        actions: found.actions.list.iter().map(|action| action_view(action, &found.layout, &picked, &family)).collect(),
         changed: !picked.is_empty(),
         choices: choices(&now.pad, "South")
             .into_iter()
@@ -419,6 +430,8 @@ mod tests {
         assert_eq!(says(true, true, ButtonPictures::FirstStart), (true, Some(Why::FirstStart)));
         assert_eq!(says(true, true, ButtonPictures::OtherEmulator), (false, Some(Why::Emulator)));
         assert_eq!(says(true, true, ButtonPictures::OtherEdition), (false, Some(Why::Edition)));
+        assert_eq!(says(true, true, ButtonPictures::OwnPortal), (false, Some(Why::Portal)));
+        assert_eq!(says(false, true, ButtonPictures::SetInEmulator), (false, Some(Why::SetThere)));
         assert_eq!(says(false, true, ButtonPictures::Yours), (false, Some(Why::Off)));
         assert_eq!(says(true, false, ButtonPictures::Yours), (false, Some(Why::NoController)));
     }
@@ -447,7 +460,7 @@ mod tests {
         static USE: Action = Action { id: "interact", name: "Interact", button: "ZR", places: &["RT"] };
         let keyboard = Player::on(Pad::keyboard());
         let picked: Picked = BTreeMap::from([("RT".to_string(), "Space".to_string())]);
-        let view = serde_json::to_value(action_view(&USE, &with(&keyboard, &picked), &picked, "keyboard")).unwrap();
+        let view = serde_json::to_value(action_view(&USE, &keyboard, &picked, "keyboard")).unwrap();
         assert_eq!(view["id"], "interact");
         assert_eq!(view["button"], "ZR");
         assert_eq!(view["fixed"], false);
@@ -455,6 +468,14 @@ mod tests {
         assert_eq!(view["at"][0]["changed"], true);
         assert_eq!(view["sign"]["name"], "key-space");
         assert!(view["sign"]["svg"].as_str().unwrap().starts_with("<svg"));
+
+        // Attack 2 made way for interact: another button than in the settings.
+        static ATTACK: Action = Action { id: "attack2", name: "Attack 2", button: "A", places: &["East"] };
+        let taken: Picked = BTreeMap::from([("RT".to_string(), "KeyE".to_string())]);
+        let view = serde_json::to_value(action_view(&ATTACK, &keyboard, &taken, "keyboard")).unwrap();
+        assert_eq!((&view["at"][0]["inputs"][0], &view["at"][0]["changed"]), (&"KeyG".into(), &true.into()));
+        let view = serde_json::to_value(action_view(&ATTACK, &keyboard, &picked, "keyboard")).unwrap();
+        assert_eq!(view["at"][0]["changed"], false);
 
         let pad = Player::on(crate::pads::xinput_slot(0));
         let view = serde_json::to_value(action_view(&MOVE, &pad, &Picked::new(), "xbox")).unwrap();

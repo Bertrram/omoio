@@ -4434,5 +4434,8 @@
   "Places in Skylanders": "Emplacements dans Skylanders",
   "Only your left Joy-Con is connected. Connect the right one over Bluetooth too, and they work as one controller.": "Seul ton Joy-Con gauche est connecté. Connecte aussi le droit en Bluetooth, et ils fonctionneront comme une seule manette.",
   "Only your right Joy-Con is connected. Connect the left one over Bluetooth too, and they work as one controller.": "Seul ton Joy-Con droit est connecté. Connecte aussi le gauche en Bluetooth, et ils fonctionneront comme une seule manette.",
-  "Joy-Cons work as a pair, with both connected over Bluetooth. Switch 2 Joy-Cons don't work yet.": "Les Joy-Con fonctionnent par paire, tous les deux connectés en Bluetooth. Les Joy-Con de la Switch 2 ne fonctionnent pas encore."
+  "Joy-Cons work as a pair, with both connected over Bluetooth. Switch 2 Joy-Cons don't work yet.": "Les Joy-Con fonctionnent par paire, tous les deux connectés en Bluetooth. Les Joy-Con de la Switch 2 ne fonctionnent pas encore.",
+  "This game is set to your own portal, so it shows its own buttons. Yours still work.": "Ce jeu est réglé sur ton propre portail, donc il affiche ses propres boutons. Les tiens marchent quand même.",
+  "The game shows its own buttons.": "Le jeu affiche ses propres boutons.",
+  "Player 1 has a controller profile of their own in the emulator for this game, and that one counts. Take it away there to use these buttons.": "Le joueur 1 a son propre profil de manette dans l'émulateur pour ce jeu, et c'est lui qui compte. Retire-le là-bas pour utiliser ces boutons."
 }

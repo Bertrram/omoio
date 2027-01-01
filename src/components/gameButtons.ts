@@ -37,6 +37,8 @@ export function picturesWords({ why }: GamePictures, player: number): string {
     emulator: t("The emulator installed can't show them, so the game shows its own buttons. Yours still work."),
     edition: t("Omoio doesn't know this edition's pictures, so the game shows its own buttons. Yours still work."),
     no_controller: t("Player 1 has no controller, so the game shows its own buttons."),
+    portal: t("This game is set to your own portal, so it shows its own buttons. Yours still work."),
+    set_there: t("The game shows its own buttons."),
     first_start: t("The first time you play, the game shows its own buttons until yours are ready."),
   };
   const says = why ? words[why] : t("The game shows them from the next time it starts.");
@@ -51,9 +53,12 @@ export function whenWords(title: string, running: boolean): string {
     : t("Only for {title}. It counts from the next time the game starts.", { title });
 }
 
-/// Said when the buttons shown are for another controller than the one this
-/// player would start with.
-export function otherPadWords({ player, pad, plays_with }: GameButtons): string {
+/// Said when the buttons shown aren't the ones this player would start with:
+/// they are for another controller, or the emulator has its own.
+export function otherPadWords({ player, pad, plays_with, pictures }: GameButtons): string {
+  if (player === 1 && pictures.why === "set_there") {
+    return t("Player 1 has a controller profile of their own in the emulator for this game, and that one counts. Take it away there to use these buttons.");
+  }
   if (pad.device === plays_with.device) return "";
   const name = said(pad.name);
   return plays_with.handler === "None"
@@ -140,11 +145,15 @@ export class ButtonsOf {
     const told = this.told.get(action.id);
     if (told) return told;
     if (action.fixed) return BY_STICK;
-    const from = action.at.some((each) => each.changed) ? ONLY_HERE : FROM_SETTINGS;
+    const from = this.source(action.id);
     // Two can meet on one button when it is changed in the settings later.
     const on = (other: GameAction) => other.at.flatMap(({ inputs }) => inputs);
     const same = this.now!.actions.find((other) => other.id !== action.id && on(other).some((input) => on(action).includes(input)));
     return same ? `${from}. ${t("{action} has the same button.", { action: said(same.name) })}` : from;
+  }
+
+  private source(id: string): string {
+    return this.now!.actions.find((each) => each.id === id)!.at.some((each) => each.changed) ? ONLY_HERE : FROM_SETTINGS;
   }
 
   /// Gives an action the button `ask` comes back with, or one for each way of
@@ -170,7 +179,9 @@ export class ButtonsOf {
           const buttons = moved.inputs.map((each) => this.name(each)).join(", ");
           swapped.set(action.id, t("The game's {button} button is on {buttons} now.", { button: moved.button, buttons }));
         } else if (moved.action !== action.id) {
-          swapped.set(moved.action, t("Swapped with {action}.", { action: said(action.name) }));
+          // A button no longer taken goes back to the action it was from.
+          const words = this.source(moved.action) === ONLY_HERE ? t("Swapped with {action}.", { action: said(action.name) }) : `${FROM_SETTINGS}.`;
+          swapped.set(moved.action, words);
         }
       }
     }
@@ -183,7 +194,7 @@ export class ButtonsOf {
     this.forget();
     const done = await this.make((device) => resetGameButton(this.game.title_id, this.now!.player, device, action.at[0].place));
     if (done) {
-      this.told = new Map([action.id, ...done.moved.flatMap((moved) => moved.action ?? [])].map((id) => [id, `${FROM_SETTINGS}.`]));
+      this.told = new Map([action.id, ...done.moved.flatMap((moved) => moved.action ?? [])].map((id) => [id, `${this.source(id)}.`]));
       Object.assign(this, { undo: done.undo, undoAt: action.id });
     }
     this.draw();

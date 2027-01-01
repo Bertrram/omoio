@@ -1794,7 +1794,8 @@ export interface GameAction {
   name: string;
   /// One for a button, or the four ways of a stick. `inputs` are what the
   /// player presses, the first being the one the game shows, with a sign for
-  /// each. `changed` is whether it was picked for this game.
+  /// each. `changed` is whether this game has another button for it than the
+  /// controller settings.
   at: { place: string; inputs: string[]; signs: ButtonSign[]; changed: boolean }[];
   /// The one sign the game shows for it, null while nothing is on it.
   sign: ButtonSign | null;
@@ -1805,7 +1806,7 @@ export interface GameAction {
 /// Whether a game shows the player's buttons, and why not.
 export interface GamePictures {
   on: boolean;
-  why: "first_start" | "off" | "emulator" | "edition" | "no_controller" | null;
+  why: "first_start" | "off" | "emulator" | "edition" | "no_controller" | "portal" | "set_there" | null;
 }
 
 /// What a player presses in one game (src-tauri/src/game_buttons.rs).

@@ -4434,5 +4434,8 @@
   "Places in Skylanders": "Steder i Skylanders",
   "Only your left Joy-Con is connected. Connect the right one over Bluetooth too, and they work as one controller.": "Kun din venstre Joy-Con er tilsluttet. Tilslut også den højre via Bluetooth, så virker de som én controller.",
   "Only your right Joy-Con is connected. Connect the left one over Bluetooth too, and they work as one controller.": "Kun din højre Joy-Con er tilsluttet. Tilslut også den venstre via Bluetooth, så virker de som én controller.",
-  "Joy-Cons work as a pair, with both connected over Bluetooth. Switch 2 Joy-Cons don't work yet.": "Joy-Cons virker som et par, når begge er tilsluttet via Bluetooth. Joy-Cons til Switch 2 virker ikke endnu."
+  "Joy-Cons work as a pair, with both connected over Bluetooth. Switch 2 Joy-Cons don't work yet.": "Joy-Cons virker som et par, når begge er tilsluttet via Bluetooth. Joy-Cons til Switch 2 virker ikke endnu.",
+  "This game is set to your own portal, so it shows its own buttons. Yours still work.": "Spillet er sat til din egen portal, så det viser sine egne knapper. Dine virker stadig.",
+  "The game shows its own buttons.": "Spillet viser sine egne knapper.",
+  "Player 1 has a controller profile of their own in the emulator for this game, and that one counts. Take it away there to use these buttons.": "Spiller 1 har sin egen controllerprofil i emulatoren til spillet, og det er den, der gælder. Fjern den dér for at bruge knapperne her."
 }
