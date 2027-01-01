@@ -138,6 +138,11 @@ pub fn run() {
         });
 }
 
+#[cfg(windows)]
+use tauri_plugin_opener::init as opener;
+#[cfg(not(windows))]
+use linux::opener;
+
 /// The app itself, before it runs.
 fn omoio() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
@@ -245,7 +250,7 @@ fn omoio() -> tauri::Builder<tauri::Wry> {
             });
         })
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(opener())
         .on_page_load(|webview, load| {
             use tauri::Manager;
             if webview.label() == "main" && load.event() == tauri::webview::PageLoadEvent::Finished {

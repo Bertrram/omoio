@@ -19,6 +19,7 @@ mod proof;
 pub mod x11;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::ffi::OsStr;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -217,12 +218,45 @@ pub fn itself() -> io::Result<PathBuf> {
 
 /// Opens a folder in the player's file manager.
 pub fn open_folder(folder: &Path) -> Result<(), String> {
+    open(folder.as_os_str())
+}
+
+/// Opens a folder or a link in the player's own program for it.
+fn open(what: &OsStr) -> Result<(), String> {
     let mut opener = std::process::Command::new("xdg-open");
     appimage::clean(&mut opener);
-    let mut opened = opener.arg(folder).spawn().map_err(|why| why.to_string())?;
+    let mut opened = opener.arg(what).spawn().map_err(|why| why.to_string())?;
     // Some file managers keep it until their window is closed.
     std::thread::spawn(move || opened.wait());
     Ok(())
+}
+
+/// A link the interface may open, as capabilities/default.json lists them. A *
+/// at the end stands for anything.
+#[derive(Debug, serde::Deserialize)]
+struct Link {
+    url: String,
+}
+
+impl Link {
+    fn allows(&self, url: &str) -> bool {
+        self.url.strip_suffix('*').map_or(url == self.url, |start| url.starts_with(start))
+    }
+}
+
+#[tauri::command]
+async fn open_url(links: tauri::ipc::CommandScope<Link>, url: String) -> Result<(), String> {
+    if !links.allows().iter().any(|link| link.allows(&url)) {
+        return Err(url);
+    }
+    open(OsStr::new(&url)).inspect_err(|why| crate::omoio_log::line(&format!("couldn't open {url}: {why}")))
+}
+
+/// Opens links in place of Tauri's own plugin of this name, which starts the
+/// browser with what Omoio's AppImage put in the environment (open 5.4.2,
+/// src/unix.rs). The browser would then load Omoio's old libraries.
+pub fn opener() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("opener").invoke_handler(tauri::generate_handler![open_url]).build()
 }
 
 /// Says in a box that Omoio couldn't start. Only the thread that started GTK
@@ -241,6 +275,15 @@ pub fn say_in_a_box(text: &str) {
 mod tests {
     use super::*;
     use std::process::{Command, Stdio};
+
+    #[test]
+    fn only_the_links_listed_are_opened() {
+        let link = |url: &str| Link { url: url.to_string() };
+        assert!(link("https://omoio.app/").allows("https://omoio.app/"));
+        assert!(!link("https://omoio.app/").allows("https://omoio.app/other"));
+        assert!(link("https://rawg.io/*").allows("https://rawg.io/games"));
+        assert!(!link("https://rawg.io/*").allows("file:///etc/passwd"));
+    }
 
     #[test]
     fn a_process_runs_until_it_has_ended() {

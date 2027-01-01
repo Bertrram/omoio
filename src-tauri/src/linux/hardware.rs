@@ -53,7 +53,9 @@ const NVIDIA: u32 = 0x10DE;
 
 /// In mebibytes, a line for each card (`nvidia-smi --help-query-gpu`).
 fn nvidia_memory() -> Option<u64> {
-    let asked = std::process::Command::new("nvidia-smi").args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"]).output();
+    let mut asks = std::process::Command::new("nvidia-smi");
+    super::appimage::clean(&mut asks);
+    let asked = asks.args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"]).output();
     let text = String::from_utf8(asked.ok()?.stdout).ok()?;
     text.lines().filter_map(|line| line.trim().parse::<u64>().ok()).max().map(|mebibytes| mebibytes << 20)
 }

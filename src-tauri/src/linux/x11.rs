@@ -58,7 +58,10 @@ impl Server {
         static XLIB: OnceLock<Option<Xlib>> = OnceLock::new();
         let x = XLIB.get_or_init(|| Xlib::open().ok()).as_ref()?;
         // SAFETY: a null name is the display DISPLAY names, and null comes back for none.
+        // Said first, as more than one thread has a connection (raw_input.rs), which
+        // libX11 before 1.8 has to be told (XInitThreads(3)).
         unsafe {
+            (x.XInitThreads)();
             let display = (x.XOpenDisplay)(std::ptr::null());
             if display.is_null() {
                 return None;
