@@ -473,6 +473,18 @@ pub trait EmulatorBackend: Sync {
         self.button_names().to_vec()
     }
 
+    /// What a player does in this game and on which button, for a page that
+    /// lets them pick their own. Nothing for a game Omoio doesn't know.
+    fn game_actions(&self, _app: &AppHandle, _game: &Game) -> Option<&'static crate::core::game_buttons::Actions> {
+        None
+    }
+
+    /// What the game's own pictures of those buttons show the next time it
+    /// starts. Nothing where they are always its own.
+    fn button_pictures(&self, _app: &AppHandle, _game: &Game) -> Option<crate::core::game_buttons::ButtonPictures> {
+        None
+    }
+
     /// Writes the players' layout into the emulator's own files. An empty
     /// `title_id` is the layout for every game.
     fn write_layout(&self, app: &AppHandle, title_id: &str, players: &[Player]) -> Result<(), String>;

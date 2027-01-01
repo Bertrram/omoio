@@ -4,11 +4,13 @@
 //! on its release. What was found, and how, is in docs/what-we-verified.md.
 
 pub mod added_packs;
+pub mod button_signs;
 pub mod compat;
 pub mod controllers;
 pub mod convert;
 pub mod extras;
 pub mod game_profile;
+pub mod gx2;
 pub mod infinity;
 pub mod keys;
 pub(crate) mod old;
@@ -121,11 +123,24 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     let launched = crate::process_watch::Launched::from_child(&child);
     let pid = launched.pid;
     crate::dsu::follow(pid);
+    let process = crate::process_watch::Watched::from_child(&child);
     start_errors::watch(child, game.path.to_string_lossy().into_owned());
     // Any toy's figures go through the server, and so does keeping the game
     // deaf behind a menu (portal.rs, `hush`).
     if plugged_in(app, game).is_some() {
         portal::prepare(pid, release::lacks_toys(detect_version(app).as_deref()));
+        if let Some(process) = process {
+            button_signs::show(
+                app,
+                button_signs::Started {
+                    title: game.title.clone(),
+                    library_id: game.title_id.clone(),
+                    title_id: title_id_for(app, game),
+                    process,
+                    stick_dpad: pro && gamepad != Some(0),
+                },
+            );
+        }
     }
     Ok(launched)
 }
@@ -2131,6 +2146,14 @@ impl super::EmulatorBackend for Cemu {
 
     fn button_names(&self) -> &'static [(&'static str, &'static str)] {
         &controllers::WII_U
+    }
+
+    fn game_actions(&self, app: &AppHandle, game: &Game) -> Option<&'static crate::core::game_buttons::Actions> {
+        button_signs::actions(&game.title, title_id_for(app, game).as_deref())
+    }
+
+    fn button_pictures(&self, app: &AppHandle, game: &Game) -> Option<crate::core::game_buttons::ButtonPictures> {
+        button_signs::next_time(app, &game.title, &game.title_id, title_id_for(app, game).as_deref())
     }
 
     fn missing_first_player(

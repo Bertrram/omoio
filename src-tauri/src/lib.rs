@@ -30,6 +30,7 @@ mod own_portal;
 mod prepared_graphics;
 pub mod import;
 mod import_room;
+mod game_buttons;
 mod game_extras;
 mod net;
 mod pad_battery;
@@ -511,6 +512,11 @@ pub fn run() {
             commands::set_auto_update,
             commands::set_auto_update_emulators,
             commands::set_buttons_shown_as,
+            game_buttons::game_buttons,
+            game_buttons::set_game_button,
+            game_buttons::reset_game_buttons,
+            game_buttons::undo_game_buttons,
+            game_buttons::show_game_buttons,
             commands::set_show_skylanders,
             commands::shows_skylanders,
             commands::pads_connected,

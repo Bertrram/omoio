@@ -576,7 +576,7 @@ fn xinput_slot(pad: &Pad) -> Option<u32> {
 /// one of the pad's, so the stick still steers as a stick; the pad's own
 /// d-pad then does nothing, which costs nothing in Trap Team, where it has no
 /// job of its own (darkspyro.net's controls for the Wii U).
-fn dpad_from_stick(place: &str) -> &str {
+pub fn dpad_from_stick(place: &str) -> &str {
     match place {
         "Up" => "LS Y+",
         "Down" => "LS Y-",

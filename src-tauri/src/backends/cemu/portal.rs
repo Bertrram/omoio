@@ -310,7 +310,7 @@ fn no_server(lacks_toys: bool, gave_up: bool) -> NoServer {
 /// go through instead: a Cemu that took longer than `SERVER_WAIT` to start
 /// its server is asked again each time the menu wants it, so a slow start
 /// doesn't leave the menu shut for the rest of the game.
-fn answered_late(pid: u32) -> Option<Server> {
+pub(super) fn answered_late(pid: u32) -> Option<Server> {
     answered(pid).or_else(|| ask_again(pid, ours()))
 }
 
