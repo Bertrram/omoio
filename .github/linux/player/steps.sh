@@ -17,7 +17,7 @@ click "Skip for now"
 keep first-game
 click "Import game"
 keep import
-click "Choose a folder"
+click "Choose a folder" 20 1
 sleep 3
 keep folder
 xdotool type --delay 60 "$2"

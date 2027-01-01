@@ -23,10 +23,15 @@ keep() {
   shot
   cp /tmp/shot.png "$pictures/$(printf %02d $step)-$1.png"
 }
+tell_log() {
+  echo "Omoio's log:"
+  cut -c1-1500 "$log"
+}
 fail() {
   echo "WRONG $1"
   keep wrong
   python3 "$here/look.py" /tmp/shot.png
+  tell_log
   exit 1
 }
 # Waits up to $2 seconds for the words $1, the one of number $3 if there are more.
