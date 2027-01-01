@@ -1,11 +1,14 @@
 name: Linux emulators
 
-# Looks at the emulators' own AppImages on a system without FUSE: what is in
-# them, and that they start with software drawing on a screen nobody sees.
+# Has Omoio set up each emulator, import a game to it, start that and close it
+# again, with the code of the app itself (src-tauri/src/linux/proof.rs), on a
+# screen nobody sees and without FUSE. The emulators come from their makers.
 on:
   push:
     branches: [070-linux]
-    paths: [.github/workflows/linux-emulators.yml]
+    paths:
+      - .github/workflows/linux-emulators.yml
+      - src-tauri/**
 
 permissions: {}
 
@@ -14,68 +17,70 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  look:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
+  play:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xdotool x11-utils wmctrl openbox mesa-vulkan-drivers imagemagick dbus libegl1 libopengl0
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libudev-dev \
+            xvfb openbox mesa-vulkan-drivers imagemagick dbus libegl1 libopengl0
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: npm ci
+      - run: npm run build
+      - run: npx tauri icon Images/Icon/omoio-icon-1024.png
       - run: |
-          mkdir got && cd got
-          get() { curl -fsSL -o "$1" "$2"; echo "$3  $1" | sha256sum -c; chmod +x "$1"; }
-          get rpcs3.AppImage https://github.com/RPCS3/rpcs3-binaries-linux/releases/download/build-cf7c9806a956d587f725139cfd479f3dea6ea229/rpcs3-v0.0.44-20820-cf7c9806_linux64.AppImage 877e34afdab885a612b60307c05be2cbeb0b80cdee699132991c042e95f66f4e
-          get cemu.AppImage https://github.com/cemu-project/Cemu/releases/download/v2.6/Cemu-2.6-x86_64.AppImage 0c20c4aeb800bb13d9bab9474ef45a6f8fcde6402cad9b32ac2a1bbd03186313
-          get azahar.AppImage https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar.AppImage 0338235f2391744ec4ce11b624e5d4b1ff59b344175f91d5e7d7c2c65fd59641
-          get dolphin.AppImage https://dl.dolphin-emu.org/releases/2612/dolphin-2612-x64.AppImage ed4559203f9212cd9a265dd5cdec08219b8918f5b7fea75f9a32a67ac688bd01
+          cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format=json \
+            | jq -r 'select(.executable != null and .target.name == "omoio_lib") | .executable' > test.txt
+          mkdir proof && cp "$(cat test.txt)" proof/omoio-tests && ls -la proof
+      # A free game with its source open (MIT), for Cemu.
       - run: |
-          cd got
-          for one in rpcs3 cemu azahar dolphin; do
-            echo "::group::$one"
-            mkdir $one && (cd $one && time ../$one.AppImage --appimage-extract > out.txt 2>&1; tail -3 out.txt; ls -la; du -sh .; ls -la */ | head -60; ls -la */usr/bin */bin */shared/bin 2>/dev/null | head -60)
-            echo "::endgroup::"
+          cd proof
+          curl -fsSL -o game.zip https://github.com/vgmoose/wiiu-space/releases/download/v1.1rpx/Space.Game.SPGM01.zip
+          echo "fc5a19d21732139c565a43a54fb0ab233cdacd4f02fbc8e24a6682f6280d271b  game.zip" | sha256sum -c
+          unzip -p game.zip 'Space Game*/code/space.rpx' > space.rpx
+          cat > prove.sh <<'T'
+          export HOME=$1/home OMOIO_WIIU_PROGRAM=$1/space.rpx OMOIO_PICTURES=$1/pictures-$2
+          mkdir -p $HOME $OMOIO_PICTURES
+          $1/omoio-tests --ignored --exact linux::proof::every_emulator_is_set_up_and_plays --nocapture
+          ended=$?
+          echo "::group::What Omoio logged"; cat $HOME/.local/share/Omoio/logs/omoio.log; echo "::endgroup::"
+          echo "::group::What was written at home"; find $HOME -maxdepth 7 -not -path '*/app/*' | head -300; echo "::endgroup::"
+          for log in cemu/portable/log.txt dolphin/User/Logs/dolphin.log azahar/user/log/azahar_log.txt rpcs3/RPCS3.log; do
+            echo "::group::$log"; head -c 20000 $HOME/.local/share/Omoio/$log; echo "::endgroup::"
           done
-          r=$(echo rpcs3/*/AppRun); d=$(dirname $r); file $r; head -c 3000 $r | strings | head -80
-          find $d -maxdepth 4 -not -name '*.so*' -not -path '*Icons*' | head -150; cat $d/.env || true; cat $d/bin/*.hook $d/bin/*.sh 2>/dev/null | head -150 || true
-      - run: |
-          cd got; root=$PWD
-          cat > ../try.sh <<'T'
-          openbox & sleep 2
-          root=$1
-          try() {
-            name=$1; exe=$2; shift 2
-            echo "=== $name: $exe $*"
-            "$exe" "$@" > $root/$name.txt 2>&1 & pid=$!
-            sleep 15
-            echo "spawned $pid exe $(readlink /proc/$pid/exe)"; tr '\0' ' ' < /proc/$pid/cmdline; echo
-            ps -ef --forest | grep -v "ps -ef\|grep" | tail -15
-            xprop -root _NET_CLIENT_LIST
-            for w in $(xprop -root _NET_CLIENT_LIST | grep -o '0x[0-9a-f]*'); do xprop -id $w _NET_WM_PID WM_NAME WM_CLASS WM_PROTOCOLS WM_CLIENT_MACHINE WM_TRANSIENT_FOR _NET_WM_WINDOW_TYPE; done
-            import -window root $root/$name.png
-            tail -30 $root/$name.txt
-            kill -TERM $pid; for n in 1 2 3 4 5 6 7 8 9 10; do kill -0 $pid 2>/dev/null || break; sleep 1; done; echo "gone after $n s of TERM"; kill -9 $pid 2>/dev/null
-            sleep 1
-          }
-          export QT_QPA_PLATFORM=xcb GDK_BACKEND=x11
-          R=$(dirname $(echo $root/rpcs3/*/AppRun))
-          mkdir -p $root/in/cemu/portable $root/in/azahar/user $root/in/home
-          (export XDG_CONFIG_HOME=$root/in XDG_CACHE_HOME=$root/in APPIMAGE=$root/in/rpcs3.AppImage APPDIR=$R; $R/AppRun --version; try rpcs3 $R/AppRun)
-          find $root/in/rpcs3 -maxdepth 2 | head -40
-          C=$root/cemu/squashfs-root; ln -s $C/usr/share/Cemu/resources $C/usr/share/Cemu/gameProfiles $root/in/cemu/
-          (export APPIMAGE=$root/in/cemu/Cemu.AppImage APPDIR=$C; $C/AppRun --version; try cemu $C/AppRun)
-          find $root/in/cemu | head -40; cat $root/in/cemu/portable/log.txt
-          A=$root/azahar/squashfs-root
-          (cd $root/in/azahar; export APPIMAGE=$root/in/azahar/a.AppImage APPDIR=$A; $A/AppRun --version; try azahar $A/AppRun)
-          find $root/in/azahar | head -40
-          D=$root/dolphin/squashfs-root
-          (export APPIMAGE=$root/in/d.AppImage APPDIR=$D; $D/AppRun --version; $D/usr/bin/dolphin-tool --help; try dolphin $D/AppRun --user $root/in/dolphin)
-          find $root/in/dolphin | head -40
-          find $root/in ~/.config ~/.local/share ~/.cache -maxdepth 2 | head -80
+          exit $ended
           T
-          dbus-run-session -- xvfb-run -s "-screen 0 1400x900x24" bash ../try.sh $root || true
+      - run: |
+          dbus-run-session -- xvfb-run -s "-screen 0 1280x720x24" bash -c '
+            openbox & sleep 2
+            bash proof/prove.sh "$PWD/proof" ubuntu'
+      # The same on Arch, which CachyOS is made from, on a Wayland desktop.
+      - if: always()
+        run: |
+          sudo rm -rf proof/home
+          docker run --rm -v "$PWD/proof:/proof" archlinux:latest bash -ec '
+            pacman -Syu --noconfirm --needed dbus gtk3 webkit2gtk-4.1 mesa vulkan-swrast ttf-dejavu weston xorg-xwayland imagemagick libglvnd > /dev/null
+            export XDG_RUNTIME_DIR=/tmp/run
+            mkdir -m 700 $XDG_RUNTIME_DIR
+            mkdir -p -m 1777 /tmp/.X11-unix
+            weston --backend=headless --renderer=pixman --xwayland --socket=wayland-9 --width=1280 --height=720 --debug 2> /tmp/weston.log &
+            sleep 5
+            export WAYLAND_DISPLAY=wayland-9 DISPLAY=:0
+            dbus-run-session -- bash /proof/prove.sh /proof arch'
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: looks
-          path: got/*.png
-          retention-days: 7
+          name: emulators-seen
+          path: proof/pictures-*
+          retention-days: 14

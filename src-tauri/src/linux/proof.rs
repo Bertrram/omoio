@@ -1,0 +1,242 @@
+//! Omoio's own way from nothing to a game and back, with the real emulators:
+//! each is installed, given a game, started, seen and closed as the app does
+//! it. Only on request, as it fetches them (.github/workflows/linux-emulators.yml).
+//!
+//! The games are made up here, apart from the Wii U's: a free one with its
+//! source open (github.com/vgmoose/wiiu-space, MIT), which the workflow fetches.
+
+use crate::backends::{self, EmulatorBackend};
+use crate::commands::{self, InstallState};
+use crate::core::console::Console;
+use crate::core::library::Library;
+use crate::linux::x11;
+use crate::session::Session;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager};
+
+fn write(file: PathBuf, bytes: &[u8]) {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, bytes).unwrap();
+}
+
+/// A 3DS program of one instruction, which goes back to itself.
+fn a_3ds_game(dir: &Path) -> PathBuf {
+    let words = |words: &[u32]| words.iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<u8>>();
+    let code = 0x1000u32;
+    let mut file = b"3DSX\x20\0\x08\0".to_vec();
+    file.extend(words(&[0, 0, code, 0, 0, 0]));
+    file.extend([0; 3 * 8]);
+    file.extend(words(&[0xEAFF_FFFE]));
+    file.resize(file.len() + code as usize - 4, 0);
+    let game = dir.join("3ds/Made up.3dsx");
+    write(game.clone(), &file);
+    game
+}
+
+/// A GameCube disc's folder whose program goes back to itself. The disc's own
+/// loader says where that is, as YAGCD's chapter 13.2 has it.
+fn a_gamecube_game(dir: &Path) -> PathBuf {
+    let big = |words: &[u32]| words.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<u8>>();
+    let game = dir.join("gamecube");
+    let mut boot = vec![0; 0x440];
+    boot[..6].copy_from_slice(b"GOMP01");
+    boot[0x1C..0x20].copy_from_slice(&0xC233_9F3Du32.to_be_bytes());
+    boot[0x20..0x27].copy_from_slice(b"Made up");
+    write(game.join("sys/boot.bin"), &boot);
+    let mut settings = vec![0; 0x2000];
+    settings[0x1B] = 2;
+    write(game.join("sys/bi2.bin"), &settings);
+
+    let mut loader = b"2027/01/01\0\0\0\0\0\0".to_vec();
+    let code = big(&[
+        0x3CC0_8120, // the code is at 0x81200000
+        0x38E6_0040, 0x90E3_0000, // its first function,
+        0x38E6_0050, 0x90E4_0000, // the one with what to read,
+        0x38E6_0058, 0x90E5_0000, // and the one with where to start
+        0x4E80_0020, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x4E80_0020, 0, 0, 0,
+        0x3860_0000, 0x4E80_0020, // nothing to read
+        0x3C60_8120, 0x3863_0064, 0x4E80_0020, // starts here:
+        0x4800_0000,
+    ]);
+    loader.extend(big(&[0x8120_0000, code.len() as u32, 0, 0]));
+    loader.extend(&code);
+    write(game.join("sys/apploader.img"), &loader);
+
+    let mut program = vec![0; 0x120];
+    for (at, value) in [(0, 0x100u32), (0x48, 0x8000_3100), (0x90, 0x20), (0xE0, 0x8000_3100), (0x100, 0x4800_0000)] {
+        program[at..at + 4].copy_from_slice(&value.to_be_bytes());
+    }
+    write(game.join("sys/main.dol"), &program);
+    write(game.join("files/readme.txt"), b"made up");
+    game
+}
+
+/// The free game's program in a Wii U title's folder.
+fn a_wii_u_game(dir: &Path) -> PathBuf {
+    let game = dir.join("wiiu");
+    let program = std::fs::read(std::env::var("OMOIO_WIIU_PROGRAM").unwrap()).unwrap();
+    write(game.join("code/space.rpx"), &program);
+    let id = "0005000010FFFF01";
+    let app = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<app type=\"complex\" access=\"777\">\n\
+         <version type=\"unsignedInt\" length=\"4\">15</version>\n<os_version type=\"hexBinary\" length=\"8\">000500101000400A</os_version>\n\
+         <title_id type=\"hexBinary\" length=\"8\">{id}</title_id>\n<title_version type=\"hexBinary\" length=\"2\">0000</title_version>\n\
+         <sdk_version type=\"unsignedInt\" length=\"4\">21213</sdk_version>\n<app_type type=\"hexBinary\" length=\"4\">80000000</app_type>\n\
+         <group_id type=\"hexBinary\" length=\"4\">0000FF01</group_id>\n</app>\n"
+    );
+    write(game.join("code/app.xml"), app.as_bytes());
+    write(
+        game.join("code/cos.xml"),
+        b"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<app type=\"complex\" access=\"777\">\n\
+          <argstr type=\"string\" length=\"4096\">space.rpx</argstr>\n</app>\n",
+    );
+    let meta = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<menu type=\"complex\" access=\"777\">\n\
+         <product_code type=\"string\" length=\"32\">WUP-P-SPGM</product_code>\n<title_id type=\"hexBinary\" length=\"8\">{id}</title_id>\n\
+         <title_version type=\"hexBinary\" length=\"2\">0000</title_version>\n<region type=\"hexBinary\" length=\"4\">FFFFFFFF</region>\n\
+         <longname_en type=\"string\" length=\"512\">Space Game</longname_en>\n<shortname_en type=\"string\" length=\"256\">Space Game</shortname_en>\n</menu>\n"
+    );
+    write(game.join("meta/meta.xml"), meta.as_bytes());
+    write(game.join("content/readme.txt"), b"made up");
+    game
+}
+
+/// A PS3 disc's folder with a program RPCS3 gets as far as asking for the
+/// console's own files for.
+fn a_ps3_game(dir: &Path) -> PathBuf {
+    let game = dir.join("ps3");
+    let sfo = crate::import::tests::sfo(&[("CATEGORY", "DG"), ("TITLE", "Made up"), ("TITLE_ID", "BLES09999")]);
+    write(game.join("PS3_DISC.SFB"), b".SFB");
+    write(game.join("PS3_GAME/PARAM.SFO"), &sfo);
+    write(game.join("PS3_GAME/USRDIR/EBOOT.BIN"), b"\x7fELF\x02\x02\x01\x66 made up");
+    game
+}
+
+async fn installed(app: &AppHandle, backend: &dyn EmulatorBackend) -> Result<String, String> {
+    let (app, state) = (app.clone(), app.state::<InstallState>());
+    match backend.console() {
+        Console::Ps3 => commands::install_rpcs3(app.clone(), state).await,
+        Console::WiiU => commands::install_cemu(app.clone(), state, None).await,
+        Console::N3ds => commands::install_azahar(app.clone(), state).await,
+        _ => commands::install_dolphin(app.clone(), state).await,
+    }
+}
+
+fn within(limit: Duration, seen: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + limit;
+    while Instant::now() < until {
+        if seen() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    false
+}
+
+fn picture(name: &str) {
+    let Ok(folder) = std::env::var("OMOIO_PICTURES") else { return };
+    let _ = std::process::Command::new("import").args(["-window", "root"]).arg(format!("{folder}/{name}.png")).status();
+}
+
+async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result<(), String> {
+    let name = backend.name();
+    let games = app.path().data_dir().unwrap().join("made-up-games");
+    let exe = backend.exe(app)?;
+    for time in ["first", "again"] {
+        let version = installed(app, backend).await?;
+        println!("{name}: installed {version} the {time} time");
+        if backend.detect_version(app) != Some(version.clone()) || !backend.newest_version(app).await.is_ok_and(|newest| newest == version) {
+            return Err(format!("{version} isn't read back, or isn't the newest"));
+        }
+    }
+    let own = exe.ancestors().find(|folder| folder.ends_with("app")).and_then(Path::parent).unwrap().to_path_buf();
+    let left: Vec<String> = std::fs::read_dir(&own).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    println!("{name}: its folder holds {left:?}");
+
+    let game = match backend.console() {
+        Console::Ps3 => {
+            // What tells Omoio that the console's own files are there. RPCS3 finds none.
+            write(own.join("dev_flash/vsh/etc/version.txt"), b"release:04.9200:\n");
+            a_ps3_game(&games)
+        }
+        Console::WiiU => a_wii_u_game(&games),
+        Console::N3ds => a_3ds_game(&games),
+        _ => a_gamecube_game(&games),
+    };
+    commands::import_game(app.clone(), game.to_string_lossy().into_owned(), app.state::<InstallState>()).await?;
+    let library = Library::load(&commands::library_path(app)?);
+    let game = library.games().iter().find(|game| game.console == backend.console()).ok_or("the library doesn't have it")?;
+    println!("{name}: imported {} as {}", game.title, game.title_id);
+
+    commands::launch_game(app.clone(), game.title_id.clone()).await?;
+    let session = app.state::<Session>();
+    let pid = session.pid().ok_or("no process")?;
+    let found = within(Duration::from_secs(10), || backends::processes::running(&exe));
+    println!("{name}: started as {pid}, found by its program: {found}");
+    if !found {
+        return Err("Omoio doesn't find the program it started".to_string());
+    }
+
+    if backend.console() == Console::Ps3 {
+        let log = backend.log_file(app).unwrap();
+        let reached = within(Duration::from_secs(60), || std::fs::read_to_string(&log).is_ok_and(|log| log.contains("with cli argument failed")));
+        picture(name);
+        let said = backend.refused_start(app, std::time::SystemTime::now() - Duration::from_secs(300));
+        println!("{name}: reached the game: {reached}. Omoio says: {said:?}");
+        let ended = within(Duration::from_secs(40), || session.playing().is_none());
+        if !reached || said.is_none() || !ended {
+            return Err(format!("reached {reached}, ended {ended}"));
+        }
+    } else {
+        let came = within(Duration::from_secs(90), || session.window().is_some());
+        std::thread::sleep(Duration::from_secs(8));
+        picture(name);
+        let window = session.window().filter(|_| came).ok_or("no game window came")?;
+        let (title, fills) = (x11::title(window), x11::fills_the_screen(window));
+        println!("{name}: the game's window is \"{title}\", fills the screen: {fills}, in front: {}", x11::front() == window);
+        if !fills {
+            return Err("the game doesn't fill the screen".to_string());
+        }
+        let asked = Instant::now();
+        commands::stop_game(app.clone()).await;
+        let ended = within(Duration::from_secs(20), || !crate::linux::runs(pid) && session.playing().is_none());
+        println!("{name}: closed: {ended}, after {:?}", asked.elapsed());
+        if !ended {
+            return Err("it didn't close".to_string());
+        }
+        if asked.elapsed() >= backend.patience().give_up {
+            return Err("it was ended, as it didn't close when asked".to_string());
+        }
+    }
+    if backends::processes::running(&exe) {
+        return Err("a copy is left running".to_string());
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "fetches and starts the real emulators"]
+fn every_emulator_is_set_up_and_plays() {
+    let app = crate::omoio().any_thread().build(tauri::generate_context!()).unwrap();
+    let handle = app.handle().clone();
+    let (say, said) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let only = std::env::var("OMOIO_ONLY").unwrap_or_default();
+        let wanted = |backend: &&&dyn EmulatorBackend| only.is_empty() || only.split(' ').any(|name| name == backend.name());
+        let mut failed = Vec::new();
+        for backend in backends::all().iter().filter(|backend| backend.console() != Console::Wii).filter(wanted) {
+            let proved = tauri::async_runtime::block_on(prove(&handle, *backend));
+            println!("{}: {proved:?}", backend.name());
+            if let Err(why) = proved {
+                failed.push(format!("{}: {why}", backend.name()));
+                tauri::async_runtime::block_on(commands::stop_game(handle.clone()));
+            }
+        }
+        say.send(failed).unwrap();
+        handle.exit(0);
+    });
+    app.run_return(|_, _| {});
+    assert_eq!(said.recv().unwrap(), Vec::<String>::new());
+}

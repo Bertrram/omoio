@@ -11,6 +11,8 @@
 pub mod appimage;
 pub mod cemu_windows;
 pub mod hardware;
+#[cfg(test)]
+mod proof;
 pub mod x11;
 
 use std::io;

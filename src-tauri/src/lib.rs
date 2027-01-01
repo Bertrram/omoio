@@ -109,6 +109,32 @@ pub fn run() {
     omoio_log::say_if_start_fails();
     cursor::let_go_if_omoio_fails();
     start_game::first();
+    omoio()
+        .build(tauri::generate_context!())
+        .map(|app| {
+            app.run(|app, event| {
+                // Windows shutting down, restarting or signing out closes no
+                // window first: this is all that comes, with about five
+                // seconds for it (`WM_ENDSESSION`, tao 0.35.3,
+                // platform_impl/windows/event_loop.rs). Any other end has
+                // seen to the game already, and then this finds none.
+                if let tauri::RunEvent::Exit = event {
+                    session::end_with_omoio(app);
+                    // An emulator's copy would go on without Omoio, and a
+                    // half made one lie there until the next start.
+                    figure_pictures::stop();
+                    figure_pictures::still_copying();
+                }
+            })
+        })
+        .unwrap_or_else(|e| {
+            omoio_log::line(&format!("Omoio couldn't start: {e}"));
+            omoio_log::couldnt_open();
+        });
+}
+
+/// The app itself, before it runs.
+fn omoio() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         // Before everything else, so a second Omoio ends before it touches
         // anything the first one is using.
@@ -542,25 +568,4 @@ pub fn run() {
             commands::pads_to_press,
             pad_battery::pad_batteries,
         ]))
-        .build(tauri::generate_context!())
-        .map(|app| {
-            app.run(|app, event| {
-                // Windows shutting down, restarting or signing out closes no
-                // window first: this is all that comes, with about five
-                // seconds for it (`WM_ENDSESSION`, tao 0.35.3,
-                // platform_impl/windows/event_loop.rs). Any other end has
-                // seen to the game already, and then this finds none.
-                if let tauri::RunEvent::Exit = event {
-                    session::end_with_omoio(app);
-                    // An emulator's copy would go on without Omoio, and a
-                    // half made one lie there until the next start.
-                    figure_pictures::stop();
-                    figure_pictures::still_copying();
-                }
-            })
-        })
-        .unwrap_or_else(|e| {
-            omoio_log::line(&format!("Omoio couldn't start: {e}"));
-            omoio_log::couldnt_open();
-        });
 }
