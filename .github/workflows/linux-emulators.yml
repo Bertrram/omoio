@@ -5,7 +5,7 @@ name: Linux emulators
 # screen nobody sees and without FUSE. The emulators come from their makers.
 on:
   push:
-    branches: [070-linux]
+    branches: [070-linux, 070-pads]
     paths:
       - .github/workflows/linux-emulators.yml
       - src-tauri/**
