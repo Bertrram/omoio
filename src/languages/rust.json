@@ -558,6 +558,7 @@
   "Omoio can't reach this emulator's portal yet.": {},
   "Omoio can't read player 1's controller, {1}, while a game is in front, so you can't take turns with it. Use another controller, or choose Two players.": {},
   "Omoio can't read the pictures from this copy of the game.": {},
+  "Omoio can't read the figures' pictures on Linux yet.": {},
   "Omoio can't read this game's pictures yet.": {},
   "Omoio can't read this kind of file. It takes .sky, .bin, .dump and .dmp.": {},
   "Omoio can't see how the sound is set on Linux yet.": {},

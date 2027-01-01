@@ -114,6 +114,7 @@ const COPY_NOTE: &str = "picture-copy.txt";
 const STOPPED: &str = "Stopped. The pictures from before are kept.";
 const NO_COPY: &str = "Omoio can't read the pictures from this copy of the game.";
 const NOT_YET: &str = "Omoio can't read this game's pictures yet.";
+const NOT_ON_LINUX: &str = "Omoio can't read the figures' pictures on Linux yet.";
 const NONE_FOUND: &str = "Omoio found no figure pictures in this copy of the game. Any from before are kept.";
 
 /// The reader while it runs, so it can be stopped.
@@ -536,6 +537,10 @@ impl Drop for Reading {
 /// temporary copy first, a large one once `copy` says the user agreed to it,
 /// and the copy is deleted again whatever happens.
 pub async fn get(app: AppHandle, backend: &'static dyn EmulatorBackend, game: Game, copy: bool) -> Result<Got, String> {
+    // The reader is a program for Windows, so none is fetched on Linux.
+    if cfg!(not(windows)) {
+        return Err(NOT_ON_LINUX.to_string());
+    }
     let _reading = Reading::begin()?;
     CANCEL.store(false, Ordering::Relaxed);
     // The reader takes a PS3 game's folder only. A plain disc image is

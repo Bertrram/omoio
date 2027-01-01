@@ -1628,6 +1628,7 @@
   "Omoio can't read an Imaginator's level or upgrades yet.": "Omoio non sa ancora leggere il livello e i potenziamenti di un Imaginator.",
   "Omoio can't read player 1's controller, {1}, while a game is in front, so you can't take turns with it. Use another controller, or choose Two players.": "Omoio non può leggere il controller del giocatore 1, {1}, con un gioco in primo piano, quindi non potete fare a turno con quello. Usa un altro controller o scegli Due giocatori.",
   "Omoio can't read the pictures from this copy of the game.": "Omoio non può leggere le immagini da questa copia del gioco.",
+  "Omoio can't read the figures' pictures on Linux yet.": "Omoio non può ancora leggere le immagini delle statuette su Linux.",
   "Omoio can't read this game's pictures yet.": "Omoio non può ancora leggere le immagini di questo gioco.",
   "Omoio can't read this kind of file. It takes .sky, .bin, .dump and .dmp.": "Omoio non può leggere questo tipo di file. Accetta .sky, .bin, .dump e .dmp.",
   "Omoio can't see how many can play this game. If it has no second player, choose Take turns.": "Omoio non sa in quanti si può giocare a questo gioco. Se non c'è un secondo giocatore, scegli A turno.",
