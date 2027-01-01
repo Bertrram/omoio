@@ -55,7 +55,7 @@ case $desktop in
     ;;
   gnome)
     wayland
-    export OMOIO_SHOT="$here/shot-gnome.sh" OMOIO_OTHER=foot
+    export OMOIO_SHOT="$here/shot-gnome.sh" OMOIO_OTHER="$here/foot-gnome.sh"
     mkdir -p /run/dbus
     dbus-uuidgen --ensure
     dbus-daemon --system --fork
