@@ -711,7 +711,8 @@ pub fn watch(app: AppHandle, pid: u32) {
             // going to act on it, so a press meant for another window is
             // consumed rather than saved up for later. Big Picture always
             // fills the screen, so there it changes nothing.
-            let pressed = crate::portal_menu::menu_key_pressed(VK_F11, &mut f11);
+            // On Linux the game always fills the screen (linux/overlay.rs).
+            let pressed = cfg!(windows) && crate::portal_menu::menu_key_pressed(VK_F11, &mut f11);
             if let (true, Some(game)) = (pressed, session.window()) {
                 if !crate::big_picture::is_on() && overlay::ours_has_focus(game, host) {
                     let now = !session.is_fullscreen();
@@ -1126,7 +1127,7 @@ pub fn quiet_game(app: &AppHandle) {
             // Never from another program the player went to meanwhile.
             if front_is_ours(pid) && crate::controllers::keyboard_plays(&app, backend, &playing.title_id) {
                 if let Some(window) = app.get_webview_window("portal") {
-                    let _ = window.set_focus();
+                    to_front(&app, &window);
                 }
             }
         }
@@ -1135,9 +1136,15 @@ pub fn quiet_game(app: &AppHandle) {
         // the front.
         // By then that game may be over and the next one starting, which is
         // to have the front itself.
-        if backend.hush(pid, over).is_ok() && over && session.pid() == Some(pid) && front_is_ours(pid) {
+        let hushed = backend.hush(pid, over).is_ok();
+        // On Linux by what is over the game by now: the menu can have opened
+        // meanwhile, and Big Picture then came over it.
+        #[cfg(not(windows))]
+        let portal = crate::portal_menu::showing(&app);
+        let still_over = cfg!(windows) || portal || session.is_hidden();
+        if hushed && over && still_over && session.pid() == Some(pid) && front_is_ours(pid) {
             if let Some(window) = app.get_webview_window(if portal { "portal" } else { "main" }) {
-                let _ = window.set_focus();
+                to_front(&app, &window);
             }
         }
         if !over {
@@ -1146,6 +1153,17 @@ pub fn quiet_game(app: &AppHandle) {
             crate::linux::evdev::hush(pid, false);
         }
     });
+}
+
+/// Gives one of Omoio's windows the front and the keyboard. The menu goes over
+/// the game it was opened in.
+pub(crate) fn to_front(app: &AppHandle, window: &WebviewWindow) {
+    let _ = window.set_focus();
+    #[cfg(not(windows))]
+    {
+        let game = app.state::<Session>().shown().map(|(game, _)| game).filter(|_| window.label() != "main");
+        overlay::bring_own_to_front(window, game);
+    }
 }
 
 /// Whether the window in front is Omoio's or the game's emulator's, or there
@@ -1279,9 +1297,10 @@ fn front_now(game: isize, emulator: u32, main: isize) -> Front {
 }
 
 /// Whether the game's picture fills the screen, so Omoio's own window has
-/// nothing the user can see or use while the game is on it.
+/// nothing the user can see or use while the game is on it. On Linux it
+/// always does (linux/overlay.rs).
 fn covers_screen(session: &Session) -> bool {
-    crate::big_picture::is_on() || session.is_fullscreen()
+    cfg!(not(windows)) || crate::big_picture::is_on() || session.is_fullscreen()
 }
 
 /// How long, and how often, Omoio looks again after handing the game the
@@ -1396,7 +1415,9 @@ pub fn omoio_activated(app: &AppHandle) {
     if session.shown().is_none() || crate::portal_menu::showing(app) {
         return;
     }
-    if covers_screen(&session) {
+    // On Linux, with no F11 to take the game off the whole screen, Omoio's
+    // window is the way to its buttons, and only Big Picture gives way.
+    if crate::big_picture::is_on() || cfg!(windows) && session.is_fullscreen() {
         return give_game_front(app);
     }
     if !overlay::mouse_down() {

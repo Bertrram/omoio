@@ -16,6 +16,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 const APP: &str = "app";
 
@@ -23,6 +24,7 @@ const APP: &str = "app";
 /// one's start put in it, for its own libraries, would have another program
 /// load Omoio's old ones. `APPDIR` is where they are.
 pub fn clean(command: &mut Command) {
+    super::without_own_choice(command);
     let Some(own) = std::env::var_os("APPDIR").map(PathBuf::from).filter(|own| own.is_absolute()) else {
         return;
     };
@@ -141,17 +143,47 @@ pub fn link(dir: &Path, name: &str, inside: &str) -> Result<()> {
 }
 
 fn starts(name: &str, exe: &Path) -> std::result::Result<(), String> {
-    let asked = command(exe).arg("--version").stdin(Stdio::null()).output();
-    let why = match asked {
-        Ok(said) if said.status.success() => return Ok(()),
-        Ok(said) => format!("{}, {}", said.status, String::from_utf8_lossy(&said.stderr).trim()),
-        Err(why) => why.to_string(),
+    const ANSWERS_IN: Duration = Duration::from_secs(60);
+    let why = match ends_well(command(exe).arg("--version"), ANSWERS_IN) {
+        Ok(()) => return Ok(()),
+        Err(why) => why,
     };
     crate::omoio_log::line(&format!("{name} doesn't start here: {why}"));
     if let Some(library) = missing(&why) {
         return Err(format!("{name} needs {library}, which this Linux doesn't have. Install what it's in, then try again."));
     }
     Err(format!("{name} can't start on this Linux. It may need a newer version of it. The Logs page has the reason."))
+}
+
+/// Runs a program to its end, and ends one that takes longer than `limit`: set-up
+/// would wait for it for ever.
+fn ends_well(command: &mut Command, limit: Duration) -> std::result::Result<(), String> {
+    use std::io::Read;
+    let began = Instant::now();
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|why| why.to_string())?;
+    // Read on a thread of its own, as a program stops once nobody reads what it says.
+    let (say, heard) = std::sync::mpsc::channel();
+    let mut stderr = child.stderr.take();
+    std::thread::spawn(move || {
+        let mut said = Vec::new();
+        let _ = stderr.as_mut().map(|from| from.read_to_end(&mut said));
+        let _ = say.send(said);
+    });
+    let status = loop {
+        match child.try_wait().map_err(|why| why.to_string())? {
+            Some(status) if status.success() => return Ok(()),
+            Some(status) => break status.to_string(),
+            None if began.elapsed() > limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break format!("no answer in {} s", limit.as_secs());
+            }
+            None => std::thread::sleep(Duration::from_millis(50)),
+        }
+    };
+    // Something it started may hold on to this, and then it isn't waited for.
+    let said = heard.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+    Err(format!("{status}, {}", String::from_utf8_lossy(&said).trim()))
 }
 
 /// The library a program didn't start without, as the system's own loader names
@@ -189,6 +221,16 @@ mod tests {
                     object file: No such file or directory";
         assert_eq!(missing(said), Some("libjack.so.0"));
         assert_eq!(missing("exit status: 1, symbol lookup error: undefined symbol: hb"), None);
+    }
+
+    #[test]
+    fn a_program_that_never_answers_is_ended() {
+        let sh = |script: &str| ends_well(Command::new("sh").args(["-c", script]), Duration::from_secs(1));
+        assert_eq!(sh("exit 0"), Ok(()));
+        assert_eq!(sh("echo no room >&2; exit 3"), Err("exit status: 3, no room".to_string()));
+        let began = Instant::now();
+        assert!(sh("sleep 30").unwrap_err().starts_with("no answer in 1 s"));
+        assert!(began.elapsed() < Duration::from_secs(10));
     }
 
     /// A program that unpacks itself the way an AppImage does.

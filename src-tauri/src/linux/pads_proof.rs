@@ -304,9 +304,9 @@ async fn emulators_hear(app: &AppHandle, made_up: &mut MadeUp) -> Result<(), Str
             std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
             std::fs::write(&settings, text.replacen("<content>", "<content>\n    <logflag>131072</logflag>", 1)).unwrap();
             write_windows_things(app, &own);
-            (a_wii_u_game(&games), own.join("portable/log.txt"))
+            (a_wii_u_game(&games, "Snake"), own.join("portable/log.txt"))
         } else {
-            (a_gamecube_game(&games), own.join("User/Logs/dolphin.log"))
+            (a_gamecube_game(&games, "Omoio"), own.join("User/Logs/dolphin.log"))
         };
         commands::import_game(app.clone(), game.to_string_lossy().into_owned(), app.state::<commands::InstallState>()).await?;
         let library = Library::load(&commands::library_path(app)?);

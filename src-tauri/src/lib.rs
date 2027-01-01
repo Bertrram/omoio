@@ -106,6 +106,11 @@ fn timed(run: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static) -> im
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(not(windows))]
+    {
+        linux::start_on_x11();
+        linux::mind_nvidia();
+    }
     omoio_log::say_if_start_fails();
     cursor::let_go_if_omoio_fails();
     start_game::first();

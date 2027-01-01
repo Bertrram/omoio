@@ -60,8 +60,14 @@ pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
     }
     ON.store(on, Ordering::Relaxed);
     window.set_fullscreen(on).map_err(|e| e.to_string())?;
+    // gamescope shows the window shown last (linux/overlay.rs).
+    #[cfg(not(windows))]
+    if on && session.is_hidden() && crate::linux::in_gamescope() {
+        let _ = window.hide();
+        let _ = window.show();
+    }
     if on {
-        let _ = window.set_focus();
+        crate::session::to_front(app, &window);
     } else if session.is_hidden() {
         crate::session::place(&window, &session);
         session.show_game(false);

@@ -6,34 +6,42 @@
 //! ("Extended Window Manager Hints", freedesktop.org, 1.5), and so do closing,
 //! filling the screen and coming to the front, which it is asked for.
 
-use std::cell::Cell;
+use super::{VIRTUAL_KEY, VK_CONTROL, VK_F11, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
-use std::os::raw::{c_int, c_long, c_uchar, c_ulong};
+use std::os::raw::{c_char, c_int, c_long, c_uchar, c_ulong};
 use std::ptr::null_mut;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+use x11_dl::keysym;
 use x11_dl::xlib::{self, Xlib};
 
-/// A connection to the X server, for one errand. None is kept: one to a server
-/// that ends takes the whole program down with it (XSetIOErrorHandler(3)).
+/// Omoio's own connection to the X server, apart from GTK's. It is kept, as the
+/// keyboard is looked at fifty times a second while a game runs. A server
+/// that ends takes Omoio down with it, as it does through GTK's.
 struct Server {
     x: &'static Xlib,
     display: *mut xlib::Display,
     root: c_ulong,
-    _turn: MutexGuard<'static, ()>,
+    atoms: RefCell<HashMap<String, c_ulong>>,
+    /// Which keys are down, and when that was asked.
+    keys: Cell<Option<(Instant, [c_char; 32])>>,
 }
 
-static TURN: Mutex<()> = Mutex::new(());
+// SAFETY: reached only through `KEPT`, so by one thread at a time.
+unsafe impl Send for Server {}
+
+static KEPT: Mutex<Option<Server>> = Mutex::new(None);
 type OnError = Option<unsafe extern "C" fn(*mut xlib::Display, *mut xlib::XErrorEvent) -> c_int>;
 static BEFORE: OnceLock<OnError> = OnceLock::new();
-
-thread_local! {
-    static OURS: Cell<*mut xlib::Display> = const { Cell::new(null_mut()) };
-}
+static OURS: AtomicPtr<xlib::Display> = AtomicPtr::new(null_mut());
 
 /// A window can go between being listed and being asked something, and X11's own
 /// answer to that is to end the program. Errors on GTK's connection go to GTK.
 unsafe extern "C" fn pass_over(display: *mut xlib::Display, error: *mut xlib::XErrorEvent) -> c_int {
-    if OURS.get() == display {
+    if OURS.load(Ordering::Relaxed) == display {
         return 0;
     }
     // SAFETY: called as X11 called this one.
@@ -42,13 +50,12 @@ unsafe extern "C" fn pass_over(display: *mut xlib::Display, error: *mut xlib::XE
 
 /// Whether there is an X server to start an emulator on.
 pub fn there() -> bool {
-    Server::open().is_some()
+    of(|_| ()).is_some()
 }
 
 impl Server {
     fn open() -> Option<Server> {
         static XLIB: OnceLock<Option<Xlib>> = OnceLock::new();
-        let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let x = XLIB.get_or_init(|| Xlib::open().ok()).as_ref()?;
         // SAFETY: a null name is the display DISPLAY names, and null comes back for none.
         unsafe {
@@ -57,15 +64,20 @@ impl Server {
                 return None;
             }
             BEFORE.get_or_init(|| (x.XSetErrorHandler)(Some(pass_over)));
-            OURS.set(display);
-            Some(Server { x, display, root: (x.XDefaultRootWindow)(display), _turn: turn })
+            OURS.store(display, Ordering::Relaxed);
+            Some(Server { x, display, root: (x.XDefaultRootWindow)(display), atoms: RefCell::default(), keys: Cell::new(None) })
         }
     }
 
     fn atom(&self, name: &str) -> c_ulong {
-        let name = CString::new(name).unwrap_or_default();
+        if let Some(&atom) = self.atoms.borrow().get(name) {
+            return atom;
+        }
+        let text = CString::new(name).unwrap_or_default();
         // SAFETY: the name outlives the call.
-        unsafe { (self.x.XInternAtom)(self.display, name.as_ptr(), xlib::False) }
+        let atom = unsafe { (self.x.XInternAtom)(self.display, text.as_ptr(), xlib::False) };
+        self.atoms.borrow_mut().insert(name.to_string(), atom);
+        atom
     }
 
     /// A property's bytes. One of 32 bits comes as one `c_ulong` for each.
@@ -138,6 +150,67 @@ impl Server {
         self.numbers(window, "_NET_WM_PID").first().map_or(0, |&pid| pid as u32)
     }
 
+    /// Whether the window manager says which window is in front.
+    fn tells_the_front(&self) -> bool {
+        self.numbers(self.root, "_NET_SUPPORTED").contains(&self.atom("_NET_ACTIVE_WINDOW"))
+    }
+
+    /// The window that has the keyboard, for a window manager that doesn't say
+    /// what is in front, as Weston and older gamescopes don't. A part of
+    /// a window can have it, so its window is looked for around it.
+    fn with_the_keyboard(&self) -> Option<c_ulong> {
+        let (mut window, mut revert) = (0, 0);
+        // SAFETY: both outlive the call.
+        unsafe { (self.x.XGetInputFocus)(self.display, &mut window, &mut revert) };
+        // 0 and 1 are none and the one under the mouse.
+        while window > 1 && window != self.root {
+            if !self.numbers(window, "WM_STATE").is_empty() {
+                return Some(window);
+            }
+            window = self.parent(window)?;
+        }
+        None
+    }
+
+    fn parent(&self, window: c_ulong) -> Option<c_ulong> {
+        let (mut root, mut parent, mut found, mut count) = (0, 0, null_mut(), 0);
+        // SAFETY: every pointer outlives the call, and the list is given back.
+        unsafe {
+            let known = (self.x.XQueryTree)(self.display, window, &mut root, &mut parent, &mut found, &mut count) != 0;
+            if !found.is_null() {
+                (self.x.XFree)(found.cast());
+            }
+            known.then_some(parent)
+        }
+    }
+
+    /// Where a window is on the screens, and how large.
+    fn rect(&self, window: c_ulong) -> Option<Rect> {
+        // SAFETY: all zeroes is a valid struct, and every pointer outlives its call.
+        unsafe {
+            let mut about: xlib::XWindowAttributes = std::mem::zeroed();
+            if (self.x.XGetWindowAttributes)(self.display, window, &mut about) == 0 {
+                return None;
+            }
+            let (mut x, mut y, mut child) = (0, 0, 0);
+            (self.x.XTranslateCoordinates)(self.display, window, self.root, 0, 0, &mut x, &mut y, &mut child);
+            Some(Rect { x, y, width: about.width, height: about.height })
+        }
+    }
+
+    /// Which keys are down. Asked once for all the keys of one look.
+    fn keys(&self) -> [c_char; 32] {
+        const ONE_LOOK: Duration = Duration::from_millis(5);
+        if let Some((_, keys)) = self.keys.get().filter(|(at, _)| at.elapsed() < ONE_LOOK) {
+            return keys;
+        }
+        let mut keys = [0; 32];
+        // SAFETY: fills in the 32 bytes given.
+        unsafe { (self.x.XQueryKeymap)(self.display, keys.as_mut_ptr()) };
+        self.keys.set(Some((Instant::now(), keys)));
+        keys
+    }
+
     fn state_has(&self, window: c_ulong, state: &str) -> bool {
         self.numbers(window, "_NET_WM_STATE").contains(&self.atom(state))
     }
@@ -175,16 +248,16 @@ impl Server {
     }
 }
 
-impl Drop for Server {
-    fn drop(&mut self) {
-        // SAFETY: opened by `open`, and closed once. What was asked is sent first.
-        unsafe { (self.x.XCloseDisplay)(self.display) };
-        OURS.set(null_mut());
-    }
-}
-
 fn of<T>(errand: impl FnOnce(&Server) -> T) -> Option<T> {
-    Server::open().map(|server| errand(&server))
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if kept.is_none() {
+        *kept = Server::open();
+    }
+    let server = kept.as_ref()?;
+    let done = errand(server);
+    // SAFETY: the connection is open for as long as Omoio runs. What was asked is sent.
+    unsafe { (server.x.XFlush)(server.display) };
+    Some(done)
 }
 
 pub fn windows(pid: u32) -> Vec<isize> {
@@ -200,6 +273,9 @@ pub fn title(window: isize) -> String {
 }
 
 pub fn process_of(window: isize) -> u32 {
+    if window <= 0 {
+        return 0;
+    }
     of(|x| x.pid(window as c_ulong)).unwrap_or(0)
 }
 
@@ -227,9 +303,73 @@ pub fn enabled(window: isize) -> bool {
     .unwrap_or(false)
 }
 
-/// The window in front, or 0 for none and for a Wayland one.
+/// What is in front when it is no X11 window and the desktop is a Wayland one:
+/// another program, or the desktop's own panel. No window has this number.
+const A_WAYLAND_ONE: isize = -1;
+
+/// The window in front, 0 for none, or `A_WAYLAND_ONE`. While one window loses
+/// the front to another there is none for a moment, on Wayland too, so that
+/// has to last before it means a Wayland window.
 pub fn front() -> isize {
-    of(|x| x.numbers(x.root, "_NET_ACTIVE_WINDOW").first().copied()).flatten().unwrap_or(0) as isize
+    const LASTS: Duration = Duration::from_millis(200);
+    static NONE_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
+    let (told, window) = of(|x| {
+        let told = x.tells_the_front();
+        let window = if told { x.numbers(x.root, "_NET_ACTIVE_WINDOW").first().copied() } else { x.with_the_keyboard() };
+        (told, window.unwrap_or(0) as isize)
+    })
+    .unwrap_or((false, 0));
+    let mut since = NONE_SINCE.lock().unwrap_or_else(PoisonError::into_inner);
+    if window != 0 {
+        *since = None;
+        return window;
+    }
+    let lasted = since.get_or_insert_with(Instant::now).elapsed() >= LASTS;
+    if told && lasted && std::env::var_os("WAYLAND_DISPLAY").is_some() { A_WAYLAND_ONE } else { 0 }
+}
+
+/// Whether a key is down, whichever program it is pressed in. On a Wayland
+/// desktop the X server hears only what is pressed in an X11 window.
+pub fn key_down(key: VIRTUAL_KEY) -> bool {
+    let names: &[u32] = match key {
+        VK_INSERT => &[keysym::XK_Insert],
+        VK_TAB => &[keysym::XK_Tab],
+        VK_F11 => &[keysym::XK_F11],
+        VK_SHIFT => &[keysym::XK_Shift_L, keysym::XK_Shift_R],
+        VK_CONTROL => &[keysym::XK_Control_L, keysym::XK_Control_R],
+        VK_MENU => &[keysym::XK_Alt_L, keysym::XK_Alt_R],
+        VK_LWIN => &[keysym::XK_Super_L],
+        VK_RWIN => &[keysym::XK_Super_R],
+        _ => return false,
+    };
+    let down = of(|x| {
+        let keys = x.keys();
+        names.iter().any(|&name| {
+            // SAFETY: only takes numbers. 0 is a key this keyboard doesn't have.
+            let code = unsafe { (x.x.XKeysymToKeycode)(x.display, c_ulong::from(name)) };
+            code != 0 && keys[usize::from(code / 8)] as u8 & (1 << (code % 8)) != 0
+        })
+    })
+    .unwrap_or(false);
+    // The keys that open the menu, and so move the front themselves.
+    if !matches!(key, VK_INSERT | VK_TAB) {
+        return down;
+    }
+    static SEEN_DOWN: Mutex<[Option<Instant>; 2]> = Mutex::new([None; 2]);
+    let mut seen = SEEN_DOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    still_down(down, &mut seen[usize::from(key == VK_TAB)], Instant::now())
+}
+
+/// Whether a key counts as down at `now`: also for a moment after it was. As the
+/// front goes from one window to another, XWayland lets go of a key still held
+/// and presses it again, and one press of Insert opened the menu and closed it
+/// (KWin, 1 January 2027).
+fn still_down(down: bool, seen: &mut Option<Instant>, now: Instant) -> bool {
+    const MOMENT: Duration = Duration::from_millis(300);
+    if down {
+        *seen = Some(now);
+    }
+    seen.is_some_and(|at| now.duration_since(at) < MOMENT)
 }
 
 /// Asks a window to close, as its own button does, and says whether it was
@@ -261,6 +401,52 @@ pub fn fills_the_screen(window: isize) -> bool {
 /// Has the window fill the screen, without its frame. 1 is `_NET_WM_STATE_ADD`.
 pub fn fill_the_screen(window: isize) {
     of(|x| x.ask(window as c_ulong, "_NET_WM_STATE", [1, x.atom("_NET_WM_STATE_FULLSCREEN") as c_long, 0]));
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Rect {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+impl Rect {
+    /// Whether the middle of `other` is in it.
+    fn has(&self, other: &Rect) -> bool {
+        let (x, y) = (other.x + other.width / 2, other.y + other.height / 2);
+        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+    }
+}
+
+/// Has the window fill the screen Omoio's window, `host`, is on. One that
+/// fills another screen stays there unless it is moved first, without filling
+/// it (0 is `_NET_WM_STATE_REMOVE`).
+pub fn fill_the_screen_of(window: isize, host: isize) {
+    of(|x| {
+        let game = window as c_ulong;
+        let (Some(now), Some(omoio)) = (x.rect(game), x.rect(host as c_ulong)) else { return };
+        if now.has(&omoio) || omoio.has(&now) {
+            return;
+        }
+        x.ask(game, "_NET_WM_STATE", [0, x.atom("_NET_WM_STATE_FULLSCREEN") as c_long, 0]);
+        // SAFETY: only asks the window manager.
+        unsafe { (x.x.XMoveWindow)(x.display, game, omoio.x, omoio.y) };
+    });
+    fill_the_screen(window);
+}
+
+/// Keeps `menu` over `game`, as a program's dialog is kept over its window
+/// (`WM_TRANSIENT_FOR`, ICCCM, 4.1.2.6), and across its whole screen. Without
+/// it a game that fills the screen can come over a window that is only kept
+/// above the others.
+pub fn lay_over(menu: isize, game: isize) {
+    of(|x| {
+        let menu = menu as c_ulong;
+        // SAFETY: only takes numbers.
+        unsafe { (x.x.XSetTransientForHint)(x.display, menu, game as c_ulong) };
+    });
+    fill_the_screen(menu);
 }
 
 pub fn set_title(window: isize, title: &str) {
@@ -303,4 +489,22 @@ pub fn key_name(scan: u16) -> Option<String> {
         }
     })
     .flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_let_go_and_pressed_again_by_xwayland_is_one_press() {
+        let (began, mut seen) = (Instant::now(), None);
+        let mut at = |ms: u64, down| still_down(down, &mut seen, began + Duration::from_millis(ms));
+        assert!(!at(0, false));
+        assert!(at(20, true));
+        assert!(at(40, false), "the front goes to the menu");
+        assert!(at(200, true));
+        assert!(at(480, false));
+        assert!(!at(520, false), "let go");
+        assert!(at(600, true), "the next press");
+    }
 }

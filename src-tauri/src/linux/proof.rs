@@ -37,12 +37,12 @@ fn a_3ds_game(dir: &Path) -> PathBuf {
 
 /// A GameCube disc whose program goes back to itself. The disc's own
 /// loader says where that is, as YAGCD's chapter 13.2 has it.
-pub(super) fn a_gamecube_game(dir: &Path) -> PathBuf {
+pub(super) fn a_gamecube_game(dir: &Path, name: &str) -> PathBuf {
     let big = |words: &[u32]| words.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<u8>>();
     let mut boot = vec![0; 0x440];
     boot[..6].copy_from_slice(b"GOMP01");
     boot[0x1C..0x20].copy_from_slice(&0xC233_9F3Du32.to_be_bytes());
-    boot[0x20..0x27].copy_from_slice(b"Made up");
+    boot[0x20..0x20 + name.len()].copy_from_slice(name.as_bytes());
     // Where its program and its list of files are, and how long that is.
     boot[0x420..0x430].copy_from_slice(&big(&[0x4000, 0x5000, 12, 12]));
     let mut settings = vec![0; 0x2000];
@@ -71,13 +71,13 @@ pub(super) fn a_gamecube_game(dir: &Path) -> PathBuf {
     for (at, part) in [(0, &boot), (0x440, &settings), (0x2440, &loader), (0x4000, &program), (0x5000, &big(&[0x0100_0000, 0, 1]))] {
         disc[at..at + part.len()].copy_from_slice(part);
     }
-    let game = dir.join("gamecube/Made up.iso");
+    let game = dir.join(format!("gamecube/{name}.iso"));
     write(game.clone(), &disc);
     game
 }
 
-/// The free game's program in a Wii U title's folder.
-pub(super) fn a_wii_u_game(dir: &Path) -> PathBuf {
+/// The program the workflow brings, in a Wii U title's folder.
+pub(super) fn a_wii_u_game(dir: &Path, name: &str) -> PathBuf {
     let game = dir.join("wiiu");
     let program = std::fs::read(std::env::var("OMOIO_WIIU_PROGRAM").unwrap()).unwrap();
     write(game.join("code/snake.rpx"), &program);
@@ -99,7 +99,7 @@ pub(super) fn a_wii_u_game(dir: &Path) -> PathBuf {
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<menu type=\"complex\" access=\"777\">\n\
          <product_code type=\"string\" length=\"32\">WUP-P-SNAK</product_code>\n<title_id type=\"hexBinary\" length=\"8\">{id}</title_id>\n\
          <title_version type=\"hexBinary\" length=\"2\">0000</title_version>\n<region type=\"hexBinary\" length=\"4\">FFFFFFFF</region>\n\
-         <longname_en type=\"string\" length=\"512\">Snake</longname_en>\n<shortname_en type=\"string\" length=\"256\">Snake</shortname_en>\n</menu>\n"
+         <longname_en type=\"string\" length=\"512\">{name}</longname_en>\n<shortname_en type=\"string\" length=\"256\">{name}</shortname_en>\n</menu>\n"
     );
     write(game.join("meta/meta.xml"), meta.as_bytes());
     write(game.join("content/readme.txt"), b"made up");
@@ -138,9 +138,13 @@ pub(super) fn within(limit: Duration, seen: impl Fn() -> bool) -> bool {
     false
 }
 
+/// A picture of the screen, by the program the workflow gives for a desktop
+/// X11 can't see the whole of.
 fn picture(name: &str) {
     let Ok(folder) = std::env::var("OMOIO_PICTURES") else { return };
-    let _ = std::process::Command::new("import").args(["-window", "root"]).arg(format!("{folder}/{name}.png")).status();
+    let with = std::env::var("OMOIO_SHOT").unwrap_or_else(|_| "import -window root".to_string());
+    let mut words = with.split(' ');
+    let _ = std::process::Command::new(words.next().unwrap()).args(words).arg(format!("{folder}/{name}.png")).status();
 }
 
 async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result<(), String> {
@@ -166,9 +170,9 @@ async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result
             write(own.join("dev_flash/vsh/etc/version.txt"), b"release:04.9200:\n");
             a_ps3_game(&games)
         }
-        Console::WiiU => a_wii_u_game(&games),
+        Console::WiiU => a_wii_u_game(&games, "Snake"),
         Console::N3ds => a_3ds_game(&games),
-        _ => a_gamecube_game(&games),
+        _ => a_gamecube_game(&games, "Made up"),
     };
     commands::import_game(app.clone(), game.to_string_lossy().into_owned(), app.state::<InstallState>()).await?;
     let library = Library::load(&commands::library_path(app)?);
@@ -263,6 +267,7 @@ async fn prove(app: &AppHandle, backend: &'static dyn EmulatorBackend) -> Result
 #[test]
 #[ignore = "fetches and starts the real emulators"]
 fn every_emulator_is_set_up_and_plays() {
+    crate::linux::start_on_x11();
     let app = crate::omoio().any_thread().build(tauri::generate_context!()).unwrap();
     let handle = app.handle().clone();
     let (say, said) = std::sync::mpsc::channel();
@@ -283,4 +288,229 @@ fn every_emulator_is_set_up_and_plays() {
     });
     app.run_return(|_, _| {});
     assert_eq!(said.recv().unwrap(), Vec::<String>::new());
+}
+
+/// Presses buttons on the controller the workflow plays (.github/linux/pad.py).
+fn press(buttons: &str) {
+    std::fs::write(std::env::var("OMOIO_PAD").unwrap(), format!("{buttons}\n")).unwrap();
+}
+
+/// Presses a key as a keyboard does, for as long as a finger is on it.
+fn press_key(name: &str, held: u64) {
+    for (how, wait) in [("keydown", held), ("keyup", 120)] {
+        let _ = std::process::Command::new("xdotool").args([how, name]).status();
+        std::thread::sleep(Duration::from_millis(wait));
+    }
+}
+
+/// What is seen of Omoio's menus and the game under them.
+struct Seen<'a> {
+    app: &'a AppHandle,
+    wrong: Vec<String>,
+}
+
+impl Seen<'_> {
+    fn check(&mut self, what: &str, holds: impl Fn(&AppHandle) -> bool) {
+        let asked = Instant::now();
+        let good = within(Duration::from_secs(8), || holds(self.app));
+        let front = x11::front();
+        println!("{} {what}, after {:?}. In front: {front} \"{}\"", if good { "ok   " } else { "WRONG" }, asked.elapsed(), x11::title(front));
+        if !good {
+            self.wrong.push(what.to_string());
+            picture(&format!("wrong-{}", self.wrong.len()));
+        }
+    }
+
+    /// Given time to draw first.
+    fn show(&self, name: &str) {
+        std::thread::sleep(Duration::from_secs(3));
+        picture(name);
+    }
+}
+
+fn own_window(app: &AppHandle, label: &str) -> isize {
+    use crate::linux::OwnWindow;
+    app.get_webview_window(label).and_then(|window| window.hwnd().ok()).map_or(0, |window| window.0)
+}
+
+/// gamescope makes the window in front as large as the screen, and doesn't say
+/// so of each.
+fn menu_in_front(app: &AppHandle) -> bool {
+    let menu = own_window(app, "portal");
+    let fills = crate::linux::in_gamescope() || x11::fills_the_screen(menu);
+    crate::portal_menu::showing(app) && x11::front() == menu && fills
+}
+
+fn game_in_front(app: &AppHandle) -> bool {
+    let game = app.state::<Session>().window();
+    !crate::portal_menu::showing(app) && game.is_some_and(|game| x11::front() == game && x11::fills_the_screen(game) && x11::visible(game))
+}
+
+fn big_picture_in_front(app: &AppHandle) -> bool {
+    let main = own_window(app, "main");
+    let hidden = crate::linux::in_gamescope() || app.state::<Session>().window().is_some_and(|game| !x11::visible(game));
+    !crate::portal_menu::showing(app) && hidden && x11::front() == main && x11::fills_the_screen(main)
+}
+
+/// Omoio's own Cemu, from the file the workflow brings.
+fn put_in_cemu(app: &AppHandle, file: &Path) -> Result<(), String> {
+    use crate::linux::appimage;
+    let dir = backends::cemu::install_dir(app)?;
+    std::fs::create_dir_all(dir.join("portable")).unwrap();
+    let copy = dir.join("omoio.AppImage");
+    std::fs::copy(file, &copy).map_err(|why| why.to_string())?;
+    appimage::unpack("Cemu", &copy, &dir, "app/usr/bin/Cemu")?;
+    for name in ["resources", "gameProfiles"] {
+        appimage::link(&dir, name, &format!("usr/share/Cemu/{name}")).map_err(|why| why.to_string())?;
+    }
+    std::fs::write(dir.join("omoio-version.txt"), backends::cemu::release::NEXT.tag).map_err(|why| why.to_string())
+}
+
+async fn menus(app: &AppHandle) -> Result<Vec<String>, String> {
+    let games = app.path().data_dir().unwrap().join("made-up-games");
+    let cemu = std::env::var_os("OMOIO_CEMU").map(PathBuf::from);
+    let (console, game) = match &cemu {
+        Some(file) => {
+            put_in_cemu(app, file)?;
+            println!("Cemu is in place");
+            (Console::WiiU, a_wii_u_game(&games, "Skylanders Trap Team"))
+        }
+        None => {
+            installed(app, backends::for_console(Console::GameCube).unwrap()).await?;
+            (Console::GameCube, a_gamecube_game(&games, "Skylanders"))
+        }
+    };
+    let backend = backends::for_console(console).unwrap();
+    commands::import_game(app.clone(), game.to_string_lossy().into_owned(), app.state::<InstallState>()).await?;
+    println!("the game is imported");
+    let library = Library::load(&commands::library_path(app)?);
+    let game = library.games().iter().find(|game| game.console == console).ok_or("the library doesn't have it")?;
+    commands::launch_game(app.clone(), game.title_id.clone()).await?;
+    let session = app.state::<Session>();
+    let pid = session.pid().ok_or("no process")?;
+    println!("started {} as {pid}, Omoio is {}", game.title, std::process::id());
+    if !within(Duration::from_secs(90), || session.window().is_some()) {
+        picture("no-game");
+        return Err("no game window came".to_string());
+    }
+    let mut seen = Seen { app, wrong: Vec::new() };
+    let pads: Vec<String> = crate::pads::connected().into_iter().map(|pad| format!("{} ({})", pad.name, pad.family)).collect();
+    println!("controllers: {pads:?}");
+
+    seen.check("the game fills the screen and is in front", game_in_front);
+    seen.show("1-game");
+    press("Guide");
+    seen.check("the controller opens the menu over the game", menu_in_front);
+    seen.show("2-menu");
+    press("Guide");
+    seen.check("the controller closes it, and the game is in front", game_in_front);
+    seen.show("3-game-again");
+    press_key("Insert", 120);
+    std::thread::sleep(Duration::from_secs(1));
+    seen.check("Insert opens the menu", menu_in_front);
+    seen.show("4-menu-by-key");
+    press_key("Insert", 120);
+    seen.check("Insert closes it", game_in_front);
+    std::thread::sleep(Duration::from_millis(500));
+    press_key("Insert", 900);
+    std::thread::sleep(Duration::from_secs(1));
+    seen.check("Insert held down opens it once", menu_in_front);
+    press_key("Insert", 120);
+    seen.check("and Insert closes that", game_in_front);
+
+    if cemu.is_some() {
+        put_a_figure_on(&mut seen, backend, pid)?;
+    }
+
+    press("Back+Start");
+    seen.check("View and Menu bring Big Picture over the game", big_picture_in_front);
+    seen.show("6-big-picture");
+    press("Back+Start");
+    seen.check("the same two bring the game back", game_in_front);
+    seen.show("7-game-from-big-picture");
+    press("Guide");
+    seen.check("the menu opens in Big Picture's game", menu_in_front);
+    press("Back+Start");
+    seen.check("Big Picture comes from the open menu", big_picture_in_front);
+    press("Back+Start");
+    seen.check("the game comes back from there", game_in_front);
+    press("Guide");
+    seen.check("the menu opens after that", menu_in_front);
+    seen.show("8-menu-in-big-picture");
+
+    // Another program comes to the front with the menu open: the menu makes
+    // room for it, and its button then only closes the menu.
+    let other = std::env::var("OMOIO_OTHER").ok().and_then(|other| std::process::Command::new(other).spawn().ok());
+    if let Some(mut other) = other {
+        // A Wayland program has no window X11 knows, and KWin gives one of its
+        // own for it. Neither is the game's or Omoio's.
+        let theirs = [pid, std::process::id()];
+        let in_front = move |_: &AppHandle| x11::front() != 0 && !theirs.contains(&x11::process_of(x11::front()));
+        seen.check("another program comes to the front", in_front);
+        seen.show("9-another-program-over-the-menu");
+        press("Guide");
+        seen.check("the button closes the menu from there", |app| !crate::portal_menu::showing(app));
+        seen.check("and the other program stays in front", in_front);
+        press("Guide");
+        std::thread::sleep(Duration::from_secs(1));
+        seen.check("over it the button opens nothing", move |app| !crate::portal_menu::showing(app) && in_front(app));
+        let _ = other.kill();
+        let _ = other.wait();
+        let game = session.window().unwrap_or(0);
+        x11::bring_to_front(game);
+        seen.check("the game is back in front", game_in_front);
+    } else {
+        press("Guide");
+        seen.check("the menu closes", game_in_front);
+    }
+
+    commands::set_big_picture(app.clone(), false)?;
+    seen.check("leaving Big Picture leaves the game in front", game_in_front);
+    commands::stop_game(app.clone()).await;
+    seen.check("the game ends, and Omoio is in front", |app| {
+        !crate::linux::runs(pid) && app.state::<Session>().playing().is_none() && x11::front() == own_window(app, "main")
+    });
+    seen.show("10-after");
+    Ok(seen.wrong)
+}
+
+/// With the controller alone, as a player does it: A puts on the first figure
+/// the menu shows, made new. The program in the game writes its word to each
+/// figure it finds on the portal, which then is in the figure's file.
+fn put_a_figure_on(seen: &mut Seen<'_>, backend: &'static dyn EmulatorBackend, pid: u32) -> Result<(), String> {
+    let folder = crate::portal_menu::folder(seen.app)?;
+    press("Guide");
+    seen.check("the menu opens for a figure", menu_in_front);
+    seen.show("5-menu-before-the-figure");
+    press("South");
+    seen.check("a figure is on the portal", |_| {
+        backend.portal_figures(pid).is_ok_and(|on| on.iter().any(|name| !name.is_empty()))
+    });
+    seen.check("the game found it there and wrote to it", |_| {
+        let files = std::fs::read_dir(&folder).into_iter().flatten().flatten();
+        files.filter_map(|file| std::fs::read(file.path()).ok()).any(|figure| figure.windows(5).any(|part| part == b"OMOIO"))
+    });
+    println!("on the portal: {:?}", backend.portal_figures(pid));
+    seen.show("5-menu-with-the-figure");
+    press("Guide");
+    seen.check("the menu closes over the game", game_in_front);
+    seen.show("5-game-with-the-figure");
+    Ok(())
+}
+
+#[test]
+#[ignore = "starts a real emulator on a screen of its own (.github/linux/menus.sh)"]
+fn menus_come_over_a_game() {
+    crate::linux::start_on_x11();
+    let app = crate::omoio().any_thread().build(tauri::generate_context!()).unwrap();
+    let handle = app.handle().clone();
+    let (say, said) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let wrong = tauri::async_runtime::block_on(menus(&handle));
+        tauri::async_runtime::block_on(commands::stop_game(handle.clone()));
+        say.send(wrong).unwrap();
+        handle.exit(0);
+    });
+    app.run_return(|_, _| {});
+    assert_eq!(said.recv().unwrap(), Ok(Vec::new()));
 }

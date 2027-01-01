@@ -93,7 +93,7 @@ pub fn again(app: &AppHandle, args: &[String], from: &str) {
     let _ = app.emit("start-asked", ());
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.unminimize();
-        let _ = main.set_focus();
+        crate::session::to_front(app, &main);
     }
 }
 

@@ -28,6 +28,8 @@ use crate::session::Session;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -134,10 +136,10 @@ fn key_state(key: VIRTUAL_KEY) -> u16 {
     unsafe { GetAsyncKeyState(i32::from(key.0)) as u16 }
 }
 
-/// Omoio doesn't hear keys pressed in other programs on Linux yet.
+/// As Windows says it, without its note of a press between two looks.
 #[cfg(not(windows))]
-fn key_state(_key: VIRTUAL_KEY) -> u16 {
-    0
+fn key_state(key: VIRTUAL_KEY) -> u16 {
+    if crate::linux::x11::key_down(key) { 0x8000 } else { 0 }
 }
 
 /// Reads `key`, remembering in `was` whether it was down.
@@ -1489,10 +1491,42 @@ fn running_toy(app: &AppHandle) -> Toy {
 }
 
 /// Whether the menu is on the screen.
+#[cfg(windows)]
 pub fn showing(app: &AppHandle) -> bool {
     app.get_webview_window(LABEL)
         .and_then(|window| window.is_visible().ok())
         .unwrap_or(false)
+}
+
+/// The same on Linux, where a window is shown and hidden only once the main
+/// thread gets to it (tao 0.35.3, platform_impl/linux/event_loop.rs): asked in
+/// between, it told of the menu as it was before, and a game stayed deaf after
+/// its menu had closed.
+#[cfg(not(windows))]
+pub fn showing(app: &AppHandle) -> bool {
+    SHOWN.load(Ordering::Relaxed) && app.get_webview_window(LABEL).is_some()
+}
+
+#[cfg(not(windows))]
+static SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// The menu is no window to switch to. gamescope takes one that says so for a
+/// drop-down list and leaves the game in front (steamcompmgr.cpp,
+/// `win_maybe_a_dropdown`, master, read 1 January 2027).
+fn in_no_taskbar() -> bool {
+    #[cfg(windows)]
+    return true;
+    #[cfg(not(windows))]
+    !crate::linux::in_gamescope()
+}
+
+/// Puts the menu on the screen and in front.
+fn put_up(app: &AppHandle, window: &WebviewWindow) -> Result<(), String> {
+    window.show().map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    SHOWN.store(true, Ordering::Relaxed);
+    crate::session::to_front(app, window);
+    Ok(())
 }
 
 /// Whether what is on the screen is the card about a friend, which has no
@@ -1654,8 +1688,7 @@ fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
         drop(built);
         let _ = window.set_content_protected(hidden_from_capture(app));
         cover_screen(app, &window)?;
-        window.show().map_err(|e| e.to_string())?;
-        let _ = window.set_focus();
+        put_up(app, &window)?;
         tell(app, true);
         crate::session::quiet_game(app);
         return Ok(());
@@ -1666,7 +1699,7 @@ fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
         .transparent(true)
         .shadow(false)
         .always_on_top(true)
-        .skip_taskbar(true)
+        .skip_taskbar(in_no_taskbar())
         .resizable(false)
         .content_protected(hidden_from_capture(app))
         .focused(true)
@@ -1674,8 +1707,7 @@ fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     cover_screen(app, &window)?;
-    window.show().map_err(|e| e.to_string())?;
-    let _ = window.set_focus();
+    put_up(app, &window)?;
     *BUILT_FOR.lock().unwrap() = Some(wanted);
     crate::session::quiet_game(app);
     Ok(())
@@ -1708,6 +1740,8 @@ pub fn close(app: &AppHandle) {
         // (session::give_game_front).
         app.state::<Session>().focus_game();
         let _ = window.hide();
+        #[cfg(not(windows))]
+        SHOWN.store(false, Ordering::Relaxed);
         tell(app, false);
         if !crate::backends::cemu::portal::making() {
             crate::session::quiet_game(app);
@@ -1728,7 +1762,7 @@ pub fn take_front(app: &AppHandle) {
         // program meanwhile stays there.
         let ours = app.state::<Session>().pid().is_some_and(crate::session::front_is_ours);
         if ours {
-            let _ = window.set_focus();
+            crate::session::to_front(app, &window);
         }
     } else {
         crate::session::quiet_game(app);
