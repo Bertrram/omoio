@@ -234,7 +234,8 @@ pub fn pictures(app: &AppHandle, title_id: &str, game: Option<&Game>) -> Result<
         .collect();
     let encrypted = game.is_some_and(|game| copies_for(game) && locked(game));
     let unreadable = encrypted || game.is_some_and(|game| !copies_for(game));
-    let to_get = names.is_empty() && game.is_some() && !unreadable;
+    // `get` has no reader on Linux.
+    let to_get = cfg!(windows) && names.is_empty() && game.is_some() && !unreadable;
     let (mut by_itself, mut copy) = (false, None);
     if let Some((game, backend)) = game.filter(|_| to_get).and_then(|game| Some((game, crate::backends::for_console(game.console)?))) {
         // The reader, which says which game an archive beside a disc image

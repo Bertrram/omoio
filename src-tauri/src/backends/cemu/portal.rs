@@ -1151,6 +1151,10 @@ fn open(pid: u32) -> Result<HWND, String> {
         out_of_sight(window);
         return Ok(window);
     }
+    // Cemu's own window can't be worked there, and its build with a server isn't out.
+    if cfg!(not(windows)) && super::release::NEXT.download.is_empty() {
+        return Err("Figures don't work with Cemu on Linux yet.".to_string());
+    }
     let main = main_window(pid).ok_or("Cemu isn't answering. Try again once the game has started.")?;
     let devices = command_when_ready(pid, WINDOW).ok_or("Cemu's portal isn't ready yet. Try again in a moment.")?;
     show_devices(pid, main, devices, START_WAIT).ok_or("Cemu's portal didn't open. Try again.".to_string())
