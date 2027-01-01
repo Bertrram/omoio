@@ -36,5 +36,6 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx tauri icon Images/Icon/omoio-icon-1024.png
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast
+      # Without examples/coop_try, which draws and films a window of Windows'.
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib --bins --no-fail-fast
       - run: cargo build --manifest-path src-tauri/Cargo.toml
