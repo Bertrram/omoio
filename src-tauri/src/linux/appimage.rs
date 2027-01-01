@@ -23,6 +23,7 @@ const APP: &str = "app";
 /// one's start put in it, for its own libraries, would have another program
 /// load Omoio's old ones. `APPDIR` is where they are.
 pub fn clean(command: &mut Command) {
+    super::without_own_choice(command);
     let Some(own) = std::env::var_os("APPDIR").map(PathBuf::from).filter(|own| own.is_absolute()) else {
         return;
     };

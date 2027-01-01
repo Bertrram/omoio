@@ -15,9 +15,11 @@ pub mod hardware;
 mod proof;
 pub mod x11;
 
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(crate) use crate::coop::NOT_ON_LINUX as NO_FRIENDS;
 
@@ -25,15 +27,48 @@ pub(crate) use crate::coop::NOT_ON_LINUX as NO_FRIENDS;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HWND(pub isize);
 
-/// Omoio's own window as Windows has it, asked for where a game is placed
-/// over it, which isn't done on Linux.
+/// X11's number for one of Omoio's own windows, by the name Windows' has in
+/// Tauri. There is none while the window isn't made yet, and never where Omoio
+/// is a Wayland program.
 pub trait OwnWindow {
+    fn hwnd(&self) -> io::Result<HWND>;
+}
+
+impl OwnWindow for tauri::WebviewWindow {
     fn hwnd(&self) -> io::Result<HWND> {
-        Err(io::ErrorKind::Unsupported.into())
+        match self.window_handle().map(|handle| handle.as_raw()) {
+            Ok(RawWindowHandle::Xlib(window)) => Ok(HWND(window.window as isize)),
+            _ => Err(io::ErrorKind::Unsupported.into()),
+        }
     }
 }
 
-impl OwnWindow for tauri::WebviewWindow {}
+/// Whether Omoio chose X11 for itself (`start_on_x11`).
+static CHOSE_X11: AtomicBool = AtomicBool::new(false);
+
+/// Has GTK make Omoio's windows on X11, where the emulators' are. On a Wayland
+/// desktop that is XWayland: no Wayland program may see another's window,
+/// come over it or hear a key pressed in it. Left alone where no X server
+/// answers, or where the player has chosen. Before anything else, as no
+/// other thread may read the environment meanwhile.
+pub fn start_on_x11() {
+    if std::env::var_os(GTK_ON).is_none() && x11::there() {
+        // SAFETY: called first, while this is the only thread.
+        unsafe { std::env::set_var(GTK_ON, "x11") };
+        CHOSE_X11.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The variable GTK 3 takes what to draw on from ("Running GTK+ Applications",
+/// docs.gtk.org).
+const GTK_ON: &str = "GDK_BACKEND";
+
+/// Takes that choice out of what another program gets, which has its own.
+fn without_own_choice(command: &mut std::process::Command) {
+    if CHOSE_X11.load(Ordering::Relaxed) {
+        command.env_remove(GTK_ON);
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct POINT {

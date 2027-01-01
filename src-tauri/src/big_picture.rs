@@ -61,7 +61,7 @@ pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
     ON.store(on, Ordering::Relaxed);
     window.set_fullscreen(on).map_err(|e| e.to_string())?;
     if on {
-        let _ = window.set_focus();
+        crate::session::to_front(app, &window);
     } else if session.is_hidden() {
         crate::session::place(&window, &session);
         session.show_game(false);

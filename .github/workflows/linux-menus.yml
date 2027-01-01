@@ -1,0 +1,81 @@
+name: Linux menus
+
+# Opens Omoio's menus over a running game, and closes them, on the window
+# managers players have: with a controller that isn't there and with a key
+# (linux::proof::menus_come_over_a_game and .github/linux). The game is a disc
+# made up in the test, in Dolphin.
+on:
+  push:
+    branches: [070-linux, 070-window]
+    paths:
+      - .github/workflows/linux-menus.yml
+      - .github/linux/**
+      - src/**
+      - src-tauri/**
+
+permissions: {}
+
+concurrency:
+  group: linux-menus-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libudev-dev
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: npm ci
+      - run: npm run build
+      - run: npx tauri icon Images/Icon/omoio-icon-1024.png
+      # With its own pages in it, as a release has them, and not a server's.
+      - run: |
+          cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run --features tauri/custom-protocol --message-format=json-render-diagnostics \
+            | jq -r 'select(.executable != null and .target.name == "omoio_lib") | .executable' > test.txt
+          mkdir proof && cp "$(cat test.txt)" proof/omoio-tests && strip proof/omoio-tests && ls -la proof
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: omoio-tests
+          path: proof
+          retention-days: 7
+
+  menus:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        desktop: [openbox, kwin_x11, kwin, gnome]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: omoio-tests
+          path: proof
+      - run: .github/linux/try-menus.sh ${{ matrix.desktop }} "$PWD/proof"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: menus-${{ matrix.desktop }}
+          path: proof/pictures-*
+          retention-days: 14
