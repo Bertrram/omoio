@@ -1,7 +1,7 @@
 name: Linux player
 on:
   push:
-    branches: [070-player]
+    branches: [070-player, 070-version]
 permissions: {}
 concurrency:
   group: linux-player-${{ github.ref }}
@@ -55,3 +55,20 @@ jobs:
           name: player-${{ matrix.desktop }}
           path: seen
           retention-days: 14
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        pc: [1, 2, 3, 4, 5, 6]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdb xvfb openbox dbus-x11 mesa-vulkan-drivers libgl1-mesa-dri libegl1 libgles2 libopengl0 libsm6 pulseaudio > /dev/null
+          dbus-run-session -- xvfb-run bash .github/linux/player/version.sh
