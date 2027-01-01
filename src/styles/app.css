@@ -944,7 +944,8 @@ body.bp-on .scrim {
 }
 .sheet.import {
   max-height: calc(100vh - 48px);
-  overflow-y: auto;
+  /* WebKit on Linux puts a bar for going sideways under it otherwise. */
+  overflow: hidden auto;
 }
 /* In a low window only the consoles scroll, so the reason and the buttons
    stay. The padding is room for the ring round the row in focus. */
