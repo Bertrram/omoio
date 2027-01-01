@@ -336,7 +336,7 @@ pub fn key_down(key: VIRTUAL_KEY) -> bool {
         VK_RWIN => &[keysym::XK_Super_R],
         _ => return false,
     };
-    of(|x| {
+    let down = of(|x| {
         let keys = x.keys();
         names.iter().any(|&name| {
             // SAFETY: only takes numbers. 0 is a key this keyboard doesn't have.
@@ -344,7 +344,26 @@ pub fn key_down(key: VIRTUAL_KEY) -> bool {
             code != 0 && keys[usize::from(code / 8)] as u8 & (1 << (code % 8)) != 0
         })
     })
-    .unwrap_or(false)
+    .unwrap_or(false);
+    // The keys that open the menu, and so move the front themselves.
+    if !matches!(key, VK_INSERT | VK_TAB) {
+        return down;
+    }
+    static SEEN_DOWN: Mutex<[Option<Instant>; 2]> = Mutex::new([None; 2]);
+    let mut seen = SEEN_DOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    still_down(down, &mut seen[usize::from(key == VK_TAB)], Instant::now())
+}
+
+/// Whether a key counts as down at `now`: also for a moment after it was. As the
+/// front goes from one window to another, XWayland lets go of a key still held
+/// and presses it again, and one press of Insert opened the menu and closed it
+/// (KWin, 1 January 2027).
+fn still_down(down: bool, seen: &mut Option<Instant>, now: Instant) -> bool {
+    const MOMENT: Duration = Duration::from_millis(300);
+    if down {
+        *seen = Some(now);
+    }
+    seen.is_some_and(|at| now.duration_since(at) < MOMENT)
 }
 
 /// Asks a window to close, as its own button does, and says whether it was
@@ -432,4 +451,22 @@ pub fn set_title(window: isize, title: &str) {
             (x.x.XChangeProperty)(x.display, window as c_ulong, name, text, 8, xlib::PropModeReplace, title.as_ptr(), title.len() as c_int)
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_let_go_and_pressed_again_by_xwayland_is_one_press() {
+        let (began, mut seen) = (Instant::now(), None);
+        let mut at = |ms: u64, down| still_down(down, &mut seen, began + Duration::from_millis(ms));
+        assert!(!at(0, false));
+        assert!(at(20, true));
+        assert!(at(40, false), "the front goes to the menu");
+        assert!(at(200, true));
+        assert!(at(480, false));
+        assert!(!at(520, false), "let go");
+        assert!(at(600, true), "the next press");
+    }
 }

@@ -296,10 +296,10 @@ fn press(buttons: &str) {
 }
 
 /// Presses a key as a keyboard does, for as long as a finger is on it.
-fn press_key(name: &str) {
-    for how in ["keydown", "keyup"] {
+fn press_key(name: &str, held: u64) {
+    for (how, wait) in [("keydown", held), ("keyup", 120)] {
         let _ = std::process::Command::new("xdotool").args([how, name]).status();
-        std::thread::sleep(Duration::from_millis(120));
+        std::thread::sleep(Duration::from_millis(wait));
     }
 }
 
@@ -405,11 +405,18 @@ async fn menus(app: &AppHandle) -> Result<Vec<String>, String> {
     press("Guide");
     seen.check("the controller closes it, and the game is in front", game_in_front);
     seen.show("3-game-again");
-    press_key("Insert");
+    press_key("Insert", 120);
+    std::thread::sleep(Duration::from_secs(1));
     seen.check("Insert opens the menu", menu_in_front);
     seen.show("4-menu-by-key");
-    press_key("Insert");
+    press_key("Insert", 120);
     seen.check("Insert closes it", game_in_front);
+    std::thread::sleep(Duration::from_millis(500));
+    press_key("Insert", 900);
+    std::thread::sleep(Duration::from_secs(1));
+    seen.check("Insert held down opens it once", menu_in_front);
+    press_key("Insert", 120);
+    seen.check("and Insert closes that", game_in_front);
 
     if cemu.is_some() {
         put_a_figure_on(&mut seen, backend, pid)?;
