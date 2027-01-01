@@ -155,9 +155,9 @@ fn starts(name: &str, exe: &Path) -> std::result::Result<(), String> {
     Err(format!("{name} can't start on this Linux. It may need a newer version of it. The Logs page has the reason."))
 }
 
-/// Runs a program until it has said something or ended well, and ends one that
-/// does neither within `limit`: set-up would wait for it for ever. What it says is
-/// enough, as Cemu 2.6 may say its version and then never end.
+/// Runs a program to its end, and ends one that takes longer than `limit`: set-up
+/// would wait for it for ever. One that has said something and then doesn't end is
+/// well too, as Cemu 2.6 may say its version and hang after it.
 fn ends_well(command: &mut Command, limit: Duration) -> std::result::Result<(), String> {
     use std::io::Read;
     let began = Instant::now();
@@ -175,18 +175,21 @@ fn ends_well(command: &mut Command, limit: Duration) -> std::result::Result<(), 
     std::thread::spawn(move || {
         let mut said = [0; 256];
         while let Some(Ok(1..)) = stdout.as_mut().map(|from| from.read(&mut said)) {
-            let _ = answer.send(());
+            let _ = answer.send(Instant::now());
         }
     });
+    const ENDS_IN: Duration = Duration::from_secs(5);
+    let mut spoke: Option<Instant> = None;
     let status = loop {
-        if answered.try_recv().is_ok() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ok(());
-        }
+        spoke = spoke.or_else(|| answered.try_recv().ok());
         match child.try_wait().map_err(|why| why.to_string())? {
             Some(status) if status.success() => return Ok(()),
             Some(status) => break status.to_string(),
+            None if spoke.is_some_and(|spoke| spoke.elapsed() > ENDS_IN) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(());
+            }
             None if began.elapsed() > limit => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -243,9 +246,11 @@ mod tests {
         assert_eq!(sh("exit 0"), Ok(()));
         assert_eq!(sh("echo no room >&2; exit 3"), Err("exit status: 3, no room".to_string()));
         let began = Instant::now();
-        assert_eq!(sh("echo 2.6; exec sleep 30"), Ok(()));
         assert!(sh("sleep 30").unwrap_err().starts_with("no answer in 1 s"));
-        assert!(began.elapsed() < Duration::from_secs(10));
+        let speaks = |script: &str| ends_well(Command::new("sh").args(["-c", script]), Duration::from_secs(20));
+        assert_eq!(speaks("echo 2.6; exec sleep 30"), Ok(()));
+        assert!(speaks("echo 2.6; exit 3").unwrap_err().starts_with("exit status: 3"));
+        assert!(began.elapsed() < Duration::from_secs(15));
     }
 
     /// A program that unpacks itself the way an AppImage does.
