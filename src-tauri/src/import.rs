@@ -1138,6 +1138,7 @@ mod scan_tests {
         assert_eq!(scan(&bin).len(), 1, "picked itself, it is what the player asked for");
     }
 
+    #[cfg(windows)]
     #[test]
     fn games_on_a_network_drive_keep_the_path_they_were_picked_by() {
         let walked = Path::new(r"\\?\UNC\nas\games");

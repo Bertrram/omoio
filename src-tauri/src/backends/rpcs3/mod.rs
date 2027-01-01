@@ -1167,13 +1167,14 @@ mod tests {
 
     #[test]
     fn a_program_that_never_ends_is_not_waited_for() {
-        let mut stuck = command(Path::new("ping"));
+        let (waits, said_by) = if cfg!(windows) { ("ping", "cmd") } else { ("sleep", "sh") };
+        let mut stuck = command(Path::new(waits));
         let started = Instant::now();
-        let said = said_within(stuck.args(["-n", "30", "127.0.0.1"]), Duration::from_millis(300));
+        let said = said_within(stuck.args(if cfg!(windows) { &["-n", "30", "127.0.0.1"][..] } else { &["30"] }), Duration::from_millis(300));
         assert_eq!(version_said(said).as_deref(), Some(UNKNOWN_VERSION), "it is there, so never missing");
         assert!(started.elapsed() < Duration::from_secs(10));
-        let mut quick = command(Path::new("cmd"));
-        let said = said_within(quick.args(["/c", "echo RPCS3 0.0.42 Alpha"]), Duration::from_secs(20)).unwrap();
+        let mut quick = command(Path::new(said_by));
+        let said = said_within(quick.args([if cfg!(windows) { "/c" } else { "-c" }, "echo RPCS3 0.0.42 Alpha"]), Duration::from_secs(20)).unwrap();
         assert_eq!(version_said(Ok(said)).as_deref(), Some("0.0.42"));
         assert_eq!(version_said(Ok(String::new())), None, "it doesn't start");
         let missing = said_within(&mut command(Path::new("omoio-no-such-program")), Duration::from_secs(20));

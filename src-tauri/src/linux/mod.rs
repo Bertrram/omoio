@@ -101,21 +101,18 @@ pub fn kill(pid: u32) {
     }
 }
 
-/// Opens a file to read, unless another program has it open. Windows refuses
-/// that by itself when it is asked to. Linux doesn't, so the files every
-/// program of the player's has open are gone through (proc_pid_fd(5)). Nothing
-/// keeps one from opening it a moment later.
+/// Opens a file to read, unless it is open already. Windows refuses that by
+/// itself when it is asked to. Linux doesn't, so the files every program of the
+/// player's has open are gone through, Omoio's own too (proc_pid_fd(5)).
+/// Nothing keeps one from opening it a moment later.
 pub fn open_alone(file: &Path) -> io::Result<std::fs::File> {
     let opened = std::fs::File::open(file)?;
     let about = opened.metadata()?;
-    let own = std::process::id().to_string();
     let in_folder = |folder: PathBuf| std::fs::read_dir(folder).into_iter().flatten().flatten();
-    let others = in_folder("/proc".into()).filter(|one| {
-        let name = one.file_name();
-        name != *own && name.to_string_lossy().bytes().all(|letter| letter.is_ascii_digit())
-    });
+    let programs = in_folder("/proc".into()).filter(|one| one.file_name().to_string_lossy().bytes().all(|letter| letter.is_ascii_digit()));
     let is_it = |held: PathBuf| held.metadata().is_ok_and(|held| (held.dev(), held.ino()) == (about.dev(), about.ino()));
-    if others.flat_map(|one| in_folder(one.path().join("fd"))).any(|held| is_it(held.path())) {
+    // The first is the one opened here.
+    if programs.flat_map(|one| in_folder(one.path().join("fd"))).filter(|held| is_it(held.path())).nth(1).is_some() {
         return Err(io::Error::from_raw_os_error(libc::ETXTBSY));
     }
     Ok(opened)
@@ -148,6 +145,13 @@ pub fn ahead_of_utc(at: i64) -> i64 {
         }
         here.tm_gmtoff
     }
+}
+
+/// The program to start for another Omoio. An AppImage runs from a folder that
+/// is gone once it ends, and says where its own file is (APPIMAGE,
+/// docs.appimage.org, "Environment variables").
+pub fn itself() -> io::Result<PathBuf> {
+    std::env::var_os("APPIMAGE").map_or_else(std::env::current_exe, |file| Ok(file.into()))
 }
 
 /// Opens a folder in the player's file manager.
@@ -188,11 +192,12 @@ mod tests {
     }
 
     #[test]
-    fn a_file_another_program_has_open_isnt_opened() {
+    fn a_file_that_is_open_isnt_opened_again() {
         let file = std::env::temp_dir().join(format!("omoio-open-alone-{}", std::process::id()));
         std::fs::write(&file, b"a figure").unwrap();
-        let _own = std::fs::File::open(&file).unwrap();
-        assert!(open_alone(&file).is_ok(), "Omoio's own doesn't count");
+        let own = open_alone(&file).unwrap();
+        assert!(open_alone(&file).is_err(), "Omoio's own counts, as on Windows");
+        drop(own);
         let mut reads = Command::new("sleep").arg("60").stdin(Stdio::from(std::fs::File::open(&file).unwrap())).spawn().unwrap();
         let taken = open_alone(&file);
         reads.kill().unwrap();

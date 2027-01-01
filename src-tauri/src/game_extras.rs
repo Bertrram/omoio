@@ -523,6 +523,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_copy_another_program_still_reads_is_waited_for() {
         let dir = scratch("held");

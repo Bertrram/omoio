@@ -1687,8 +1687,9 @@ mod tests {
     #[test]
     fn a_full_drive_and_a_blocked_file_are_not_the_connections_fault() {
         let windows = std::io::Error::from_raw_os_error;
-        assert!(not_written("Cemu", &windows(112)).contains("is full"));
-        assert!(not_unpacked_7z("RPCS3", sevenz_rust2::Error::Io(windows(112), "".into())).contains("is full"));
+        let full = if cfg!(windows) { 112 } else { 28 };
+        assert!(not_written("Cemu", &windows(full)).contains("is full"));
+        assert!(not_unpacked_7z("RPCS3", sevenz_rust2::Error::Io(windows(full), "".into())).contains("is full"));
         assert!(not_unpacked_7z("RPCS3", sevenz_rust2::Error::FileOpen(windows(32), String::new())).contains("virus scanner"));
         let short = std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
         assert_eq!(not_unpacked("Azahar", &short), "The Azahar download is damaged. Try again.");
@@ -2111,6 +2112,7 @@ mod tests {
     }
 
     /// Ping under a name of its own, as the Cemu of an Omoio that crashed.
+    #[cfg(windows)]
     #[test]
     fn a_cemu_left_running_is_ended() {
         let dir = std::env::temp_dir().join(format!("omoio-left-running-{}", std::process::id()));

@@ -225,7 +225,9 @@ impl Try {
 
     fn all_files(&self) -> Vec<PathBuf> {
         let files = std::fs::read_dir(&self.folder).unwrap().map(|entry| entry.unwrap().path());
-        files.filter(|file| file.file_name().unwrap() != "ended.json").collect()
+        let mut files: Vec<_> = files.filter(|file| file.file_name().unwrap() != "ended.json").collect();
+        files.sort();
+        files
     }
 
     /// The figures, once each has its note and no note is alone.
@@ -338,11 +340,7 @@ fn what_is_left_behind_goes_and_a_link_is_not_followed() {
     std::fs::write(folder.join("0a.sky"), "nobody says whose").unwrap();
     std::fs::write(folder.join("0b.json"), "a note alone").unwrap();
     std::fs::write(folder.join("deep").join("b"), "theirs").unwrap();
-    // A junction, which needs no rights to make.
-    let link = |at: &Path| {
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(&mine).output().unwrap();
-        assert!(made.status.success());
-    };
+    let link = |at: &Path| crate::core::files::link_folder(at, &mine);
     link(&folder.join("link"));
     link(&folder.join("deep").join("link"));
     kept::tidy(&folder).unwrap();

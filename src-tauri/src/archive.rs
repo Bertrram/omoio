@@ -1112,6 +1112,7 @@ mod tests {
 
     /// Windows renames no folder while anything has a file in it open, and a
     /// virus scanner can take its time over a large one.
+    #[cfg(windows)]
     #[test]
     fn a_game_another_program_still_reads_is_waited_for() {
         use std::io::Write;
@@ -1217,8 +1218,8 @@ mod tests {
         let dest = Path::new("C:\\games\\out");
         assert_eq!(safe_join(dest, "..\\..\\evil.exe"), None);
         assert_eq!(safe_join(dest, "a/../../evil.exe"), None);
-        assert_eq!(safe_join(dest, "C:\\Windows\\evil.exe"), Some(dest.join("C_\\Windows\\evil.exe")), "kept inside");
-        assert_eq!(safe_join(dest, "a/.. /b"), Some(dest.join("a\\_\\b")), "Windows would read '.. ' as '..'");
+        assert_eq!(safe_join(dest, "C:\\Windows\\evil.exe"), Some(dest.join("C_").join("Windows").join("evil.exe")), "kept inside");
+        assert_eq!(safe_join(dest, "a/.. /b"), Some(dest.join("a").join("_").join("b")), "Windows would read '.. ' as '..'");
         assert_eq!(safe_join(dest, ""), None);
     }
 

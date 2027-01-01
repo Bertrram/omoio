@@ -308,6 +308,7 @@ pub(crate) mod tests {
         assert_eq!((itself.data, itself.program), (program.join("portable"), Some(program.join(EXE))));
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_ps3s_drive_is_where_vfs_yml_says() {
         let at = Folder::new("vfs");
@@ -324,6 +325,7 @@ pub(crate) mod tests {
 
     /// The folder RPCS3 falls back to may hold older saves, so it isn't
     /// looked in instead.
+    #[cfg(windows)]
     #[test]
     fn a_drive_that_is_away_is_said_and_nothing_is_read_instead() {
         let at = Folder::new("away");

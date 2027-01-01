@@ -154,8 +154,12 @@ mod tests {
 
     #[test]
     fn a_missing_game_is_placed_by_its_drive_and_name_only() {
-        let path = std::path::Path::new(r"E:\Games\PS3\Skylanders Giants");
-        assert_eq!(where_it_was(path), "drive E:, \"Skylanders Giants\"");
-        assert_eq!(where_it_was(std::path::Path::new(r"D:\Spyro.iso")), "drive D:, \"Spyro.iso\"");
+        assert_eq!(where_it_was(std::path::Path::new("/media/a player/Skylanders Giants")), "\"Skylanders Giants\"");
+        #[cfg(windows)]
+        {
+            let path = std::path::Path::new(r"E:\Games\PS3\Skylanders Giants");
+            assert_eq!(where_it_was(path), "drive E:, \"Skylanders Giants\"");
+            assert_eq!(where_it_was(std::path::Path::new(r"D:\Spyro.iso")), "drive D:, \"Spyro.iso\"");
+        }
     }
 }

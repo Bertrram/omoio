@@ -4358,23 +4358,23 @@ mod tests {
             ..game("WUD0000000000001", Path::new(path))
         };
         let known = |had: Game, found: Game| known([had].iter(), &found);
-        let trap_team = || image("Skylanders Trap Team", 7, "Q:\\gone\\Trap Team\\game.wux");
-        assert_eq!(known(trap_team(), image("Skylanders SWAP Force", 7, "Q:\\new\\game.wux")), Known::Another);
-        assert_eq!(known(trap_team(), image("game", 7, "Q:\\new\\game.wux")), Known::Another);
-        assert_eq!(known(trap_team(), image("Skylanders Trap Team", 7, "Q:\\new\\game.wux")), Known::Lost);
-        let unnamed = || image("game", 7, "Q:\\gone\\game.wux");
-        assert_eq!(known(unnamed(), image("game", 8, "Q:\\new\\game.wux")), Known::Another, "another size");
-        assert_eq!(known(unnamed(), image("Skylanders SWAP Force", 8, "Q:\\new\\game.wux")), Known::Another);
-        assert_eq!(known(unnamed(), image("game", 7, "Q:\\new\\game.wux")), Known::Lost);
+        let trap_team = || image("Skylanders Trap Team", 7, "Q:/gone/Trap Team/game.wux");
+        assert_eq!(known(trap_team(), image("Skylanders SWAP Force", 7, "Q:/new/game.wux")), Known::Another);
+        assert_eq!(known(trap_team(), image("game", 7, "Q:/new/game.wux")), Known::Another);
+        assert_eq!(known(trap_team(), image("Skylanders Trap Team", 7, "Q:/new/game.wux")), Known::Lost);
+        let unnamed = || image("game", 7, "Q:/gone/game.wux");
+        assert_eq!(known(unnamed(), image("game", 8, "Q:/new/game.wux")), Known::Another, "another size");
+        assert_eq!(known(unnamed(), image("Skylanders SWAP Force", 8, "Q:/new/game.wux")), Known::Another);
+        assert_eq!(known(unnamed(), image("game", 7, "Q:/new/game.wux")), Known::Lost);
         let whole = |path| image("game", 7, path);
-        assert_eq!(known(whole("Q:\\Zelda\\game.wud"), whole("Q:\\Mario\\game.wud")), Known::Another);
-        assert_eq!(known(whole("Q:\\Zelda\\game.wud"), whole("R:\\new\\Zelda\\game.wud")), Known::Lost);
+        assert_eq!(known(whole("Q:/Zelda/game.wud"), whole("Q:/Mario/game.wud")), Known::Another);
+        assert_eq!(known(whole("Q:/Zelda/game.wud"), whole("R:/new/Zelda/game.wud")), Known::Lost);
     }
 
     #[test]
     fn a_second_copy_of_a_lost_game_is_already_there() {
         let there = std::env::temp_dir();
-        let library = [game("BLES00001", Path::new("Q:\\gone"))];
+        let library = [game("BLES00001", Path::new("Q:/gone"))];
         let found = [game("BLES00001", &there)];
         assert_eq!(known(found.iter().chain(&library), &game("BLES00001", &there)), Known::Here);
     }
@@ -4559,8 +4559,8 @@ mod tests {
         std::fs::write(beside.join("secret.log"), "secret").unwrap();
         // A link to a folder, which anyone may make, unlike one to a file.
         let link = logs.join("out");
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&beside).output().unwrap();
-        assert!(made.status.success() && link.join("secret.log").is_file(), "the link is there to be refused");
+        crate::core::files::link_folder(&link, &beside);
+        assert!(link.join("secret.log").is_file(), "the link is there to be refused");
 
         let log = kept_log(&logs, &logs.join("BCES00850-1.log")).unwrap();
         assert_eq!(std::fs::read_to_string(log).unwrap(), "kept");
@@ -4581,8 +4581,7 @@ mod tests {
         }
         // The logs folder may itself be reached through a link.
         let through = root.join("moved");
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&through).arg(&logs).output().unwrap();
-        assert!(made.status.success());
+        crate::core::files::link_folder(&through, &logs);
         assert!(kept_log(&through, &through.join("BCES00850-1.log")).is_some());
 
         let _ = std::fs::remove_dir(&link);

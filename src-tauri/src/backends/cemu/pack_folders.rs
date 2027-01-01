@@ -429,6 +429,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
+    #[cfg(windows)]
     #[test]
     fn where_both_want_one_place_the_players_pack_has_it() {
         let data = scratch("same-place");
@@ -496,6 +497,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_file_something_has_open_leaves_the_old_packs_as_they_were() {
         let data = scratch("open");
@@ -518,9 +520,7 @@ mod tests {
         let elsewhere = scratch("link-elsewhere");
         put(&elsewhere, &["rules.txt", "content/big.pak"]);
         let link = downloaded(&data).join("Game").join("Linked");
-        // A junction, which needs no rights to make.
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&elsewhere).output().unwrap();
-        assert!(made.status.success());
+        crate::core::files::link_folder(&link, &elsewhere);
         update(&data, "v2", &["Game/FPS/rules.txt"]).unwrap();
         assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
         assert!(link.join("content/big.pak").is_file() && elsewhere.join("content/big.pak").is_file());

@@ -2010,6 +2010,13 @@ mod tests {
         assert!((60..62).contains(&session.end(1).unwrap().seconds));
     }
 
+    /// As `ping` below, but a second longer.
+    #[cfg(not(windows))]
+    fn ping(count: &str) -> std::process::Child {
+        std::process::Command::new("sleep").arg(count).spawn().unwrap()
+    }
+
+    #[cfg(windows)]
     fn ping(count: &str) -> std::process::Child {
         std::process::Command::new("ping")
             .args(["-n", count, "127.0.0.1"])
@@ -2032,7 +2039,7 @@ mod tests {
         session.stop_and_wait(pid, std::time::Duration::MAX);
         let ended = session.end(pid).expect("still there to be closed off");
         assert!(ended.stopped_by_us);
-        assert_eq!(ended.process.and_then(|process| process.exit_code()), Some(1), "gone before the next one starts");
+        assert_eq!(ended.process.and_then(|process| process.exit_code()), Some(if cfg!(windows) { 1 } else { 137 }), "gone before the next one starts");
         assert!(session.end(pid).is_none(), "its watcher finds nothing left to close off");
     }
 

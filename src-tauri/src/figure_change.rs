@@ -311,6 +311,7 @@ mod tests {
         assert_eq!(at.change(5, never), Err(Why::Gone));
     }
 
+    #[cfg(windows)]
     #[test]
     fn no_emulator_can_take_the_figure_while_it_is_changed() {
         let at = Folder::new("held");

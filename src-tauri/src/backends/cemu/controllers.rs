@@ -1683,6 +1683,7 @@ mod tests {
         assert_eq!(us_keys.number("WheelUp"), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn windows_gives_the_codes_cemu_keeps() {
         // The same on every keyboard layout.

@@ -218,6 +218,7 @@ pub fn stamp(millis: u64) -> String {
 mod tests {
     use super::{failed_at, if_slow, IN_THE_LOG, line, path, read_in, stamp, NO_WINDOW, PAGE, WINDOW};
 
+    #[cfg(windows)]
     #[test]
     fn a_test_never_writes_to_the_players_own_log() {
         let written = path().unwrap();
@@ -263,10 +264,11 @@ mod tests {
 
     #[test]
     fn a_start_that_fails_says_so_until_the_page_is_there() {
-        assert!(failed_at(NO_WINDOW).unwrap().contains("WebView2"));
+        let draws_it = if cfg!(windows) { "WebView2" } else { "WebKitGTK" };
+        assert!(failed_at(NO_WINDOW).unwrap().contains(draws_it));
         // A white window that would close without a word.
         let half_way = failed_at(WINDOW).unwrap();
-        assert!(half_way.starts_with("Omoio couldn't start.") && !half_way.contains("WebView2"));
+        assert!(half_way.starts_with("Omoio couldn't start.") && !half_way.contains(draws_it));
         assert_eq!(failed_at(PAGE), None);
     }
 

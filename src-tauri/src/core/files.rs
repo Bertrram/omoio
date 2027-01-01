@@ -60,12 +60,21 @@ pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The same on Linux: a second name for the file, which there must be none of
-/// yet (link(2)), and then the first one goes.
+/// The same on Linux (renameat2(2), RENAME_NOREPLACE). Not every file system
+/// can, and there it is looked for first.
 #[cfg(not(windows))]
 pub fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
-    std::fs::hard_link(from, to)?;
-    std::fs::remove_file(from)
+    use std::os::unix::ffi::OsStrExt;
+    let name = |path: &Path| std::ffi::CString::new(path.as_os_str().as_bytes());
+    let (old, new) = (name(from)?, name(to)?);
+    // SAFETY: both names outlive the call.
+    let moved = unsafe { libc::renameat2(libc::AT_FDCWD, old.as_ptr(), libc::AT_FDCWD, new.as_ptr(), libc::RENAME_NOREPLACE) };
+    match io::Error::last_os_error() {
+        _ if moved == 0 => Ok(()),
+        why if why.raw_os_error() != Some(libc::EINVAL) => Err(why),
+        _ if to.symlink_metadata().is_ok() => Err(io::ErrorKind::AlreadyExists.into()),
+        _ => std::fs::rename(from, to),
+    }
 }
 
 /// What Windows says of a folder that can't be renamed because a program has
@@ -122,7 +131,17 @@ pub fn free_space(path: &Path) -> Option<u64> {
     }
 }
 
-/// Opens a file to read, unless another program has it open.
+/// A folder that leads to another one, for a test. On Windows a junction,
+/// which needs no rights to make.
+#[cfg(test)]
+pub(crate) fn link_folder(at: &Path, to: &Path) {
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(to).output().unwrap().status.success());
+    #[cfg(not(windows))]
+    std::os::unix::fs::symlink(to, at).unwrap();
+}
+
+/// Opens a file to read, unless it is open already.
 #[cfg(windows)]
 pub fn open_alone(file: &Path) -> io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;

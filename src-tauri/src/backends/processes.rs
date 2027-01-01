@@ -27,7 +27,8 @@ pub fn copies(exe: &Path) -> (System, Vec<Pid>) {
     let ours = system
         .processes()
         .iter()
-        .filter(|(_, process)| process.exe().is_some_and(same))
+        // Linux lists a program's threads among the processes.
+        .filter(|(_, process)| process.thread_kind().is_none() && process.exe().is_some_and(same))
         .map(|(&pid, _)| pid)
         .collect();
     (system, ours)

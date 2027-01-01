@@ -1608,7 +1608,7 @@ mod tests {
         std::fs::write(folder.0.join("OLD").join("112-0000.png"), b"not one").unwrap();
         let members = [(9, None), (2004, Some(1015)), (112, None)].map(|(id, bottom)| Member { id, bottom, seat: None });
         let found = largest(&folder.0, "OWN", &members);
-        assert!(found[0][0].file.ends_with("OWN\\9-0000.png"));
+        assert!(found[0][0].file.ends_with(&format!("OWN{}9-0000.png", std::path::MAIN_SEPARATOR)));
         assert_eq!(found[1].iter().map(|one| one.width).collect::<Vec<_>>(), [128, 128]);
         assert!(found[2].is_empty());
         assert!(largest(&folder.0.join("none"), "OWN", &members).iter().all(Vec::is_empty));

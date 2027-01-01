@@ -154,7 +154,11 @@ fn place(path: &Path) -> Option<PathBuf> {
 /// Puts a shortcut to a game on the desktop. Windows shows what it is for in
 /// `language`.
 pub fn make_shortcut(desktop: &Path, game: &Game, language: &str) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let exe = std::env::current_exe();
+    #[cfg(not(windows))]
+    let exe = crate::linux::itself();
+    let exe = exe.map_err(|e| e.to_string())?;
     let arguments = format!("{PLAY} \"{}\"", game.title_id);
     let link = free_link(desktop, game, &|path| shortcut::read(path).is_some_and(|held| held == (exe.clone(), arguments.clone())));
     let about = crate::own_language::say(language, "Play {title}", &[("title", &game.title)]);
@@ -164,16 +168,19 @@ pub fn make_shortcut(desktop: &Path, game: &Game, language: &str) -> Result<(), 
     })
 }
 
+/// What a shortcut's name ends in.
+const SHORTCUT: &str = if cfg!(windows) { ".lnk" } else { ".desktop" };
+
 /// Where the shortcut goes: the game's name, or its name and id when a
 /// shortcut of that name is there already and `ours` says it isn't this
 /// one, such as the one an emulator of the user's own made.
 fn free_link(desktop: &Path, game: &Game, ours: &dyn Fn(&Path) -> bool) -> PathBuf {
     let name = file_name(&game.title);
-    let named = desktop.join(format!("{name}.lnk"));
+    let named = desktop.join(format!("{name}{SHORTCUT}"));
     if !name.is_empty() && (!named.exists() || ours(&named)) {
         return named;
     }
-    desktop.join(format!("{name} ({}).lnk", game.title_id).trim_start())
+    desktop.join(format!("{name} ({}){SHORTCUT}", game.title_id).trim_start())
 }
 
 /// A game's name without what Windows doesn't allow in a file's.
@@ -342,6 +349,7 @@ mod tests {
         assert!(!kept_for_later());
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_a_game_in_the_library_is_started_and_only_once() {
         let dir = std::env::temp_dir().join(format!("omoio-start-{}", std::process::id()));
@@ -392,13 +400,13 @@ mod tests {
 
         make_shortcut(&desktop, &one, "en").unwrap();
         make_shortcut(&desktop, &one, "de").unwrap();
-        let made = desktop.join("Spyro The Game.lnk");
+        let made = desktop.join(format!("Spyro The Game{SHORTCUT}"));
         assert_eq!(shortcut::read(&made), Some((exe.clone(), "--play \"BLES01234\"".into())));
         assert_eq!(std::fs::read_dir(&desktop).unwrap().count(), 1, "made again, it is the same one");
 
         // The same name on another console, and a shortcut of the user's own.
         make_shortcut(&desktop, &game("a game.wux", "Spyro: The Game?"), "en").unwrap();
-        let other = desktop.join("Spyro The Game (a game.wux).lnk");
+        let other = desktop.join(format!("Spyro The Game (a game.wux){SHORTCUT}"));
         assert_eq!(shortcut::read(&other), Some((exe, "--play \"a game.wux\"".into())));
         assert_eq!(shortcut::read(&made).unwrap().1, "--play \"BLES01234\"");
         let _ = std::fs::remove_dir_all(&desktop);
