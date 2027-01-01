@@ -1,4 +1,5 @@
-//! Nintendo's Pro Controller, read from its full reports.
+//! Nintendo's Pro Controller, read from its full reports, and the first
+//! Switch's Joy-Cons, a left and a right one as one controller.
 //!
 //! A Pro Controller sends one of two kinds of report. It starts with a
 //! simple one (0x3F), laid out as its HID description says, which is what
@@ -21,6 +22,14 @@
 //! A pad gilrs doesn't list at all is read from its simple reports here too
 //! (`reported`), so pads.rs can list it. On a cable a Pro Controller may send
 //! nothing until Steam or an emulator has started it.
+//!
+//! A Joy-Con sends the same two kinds of report, and each half fills in only
+//! its own side. SDL plays a left and a right one as one controller
+//! (`HIDAPI_CreateCombinedJoyCons`, on unless a program turns it off, which no
+//! emulator of Omoio's does), so Omoio does too (`pair`). gilrs has them as
+//! two small controllers held sideways, and isn't asked (pads.rs). In its
+//! simple reports a Joy-Con's stick goes eight ways, all the way or not at
+//! all, until an emulator or Steam switches it over.
 
 use crate::core::pad_state::Pushed;
 
@@ -37,10 +46,38 @@ pub fn state(nth: usize) -> Option<(Vec<&'static str>, Pushed)> {
     imp::state(nth)
 }
 
+/// A left Joy-Con, a right one, and the two as one controller, which is SDL's
+/// own number (`USB_PRODUCT_NINTENDO_SWITCH_JOYCON_*`, `src/joystick/usb_ids.h`,
+/// release-3.4.20): no device on Windows has it.
+pub const JOY_CON_LEFT: u16 = 0x2006;
+pub const JOY_CON_RIGHT: u16 = 0x2007;
+pub const JOY_CON_PAIR: u16 = 0x2008;
+
+/// What SDL calls the pair, in every emulator (`SDL_CreateJoystickName` from
+/// "Nintendo" and "Switch Joy-Con (L/R)").
+pub const JOY_CON_PAIR_NAME: &str = "Nintendo Switch Joy-Con (L/R)";
+
+/// How many left and right Joy-Cons are being read now.
+pub fn joy_cons() -> (usize, usize) {
+    (imp::found(JOY_CON_LEFT), imp::found(JOY_CON_RIGHT))
+}
+
+/// What is held on the `nth` left and the `nth` right Joy-Con together, and
+/// how far their sticks are pushed. `None` while one of them isn't there.
+pub fn pair(nth: usize) -> Option<(Vec<&'static str>, Pushed)> {
+    Some(together(imp::half(JOY_CON_LEFT, nth)?, imp::half(JOY_CON_RIGHT, nth)?))
+}
+
+fn together(left: (Vec<&'static str>, Pushed), right: (Vec<&'static str>, Pushed)) -> (Vec<&'static str>, Pushed) {
+    let (mut held, Pushed { sticks: [x, y, ..], triggers: [trigger, _] }) = left;
+    held.extend(right.0);
+    (held, Pushed { sticks: [x, y, right.1.sticks[2], right.1.sticks[3]], triggers: [trigger, right.1.triggers[1]] })
+}
+
 /// How many Pro Controllers are being read now, whether or not gilrs lists
 /// them: pads.rs lists the ones it doesn't (`pads::with_unlisted`).
 pub fn found() -> usize {
-    imp::found()
+    imp::found(PRO_CONTROLLER)
 }
 
 /// What the `nth` holds by its last report of either kind, for a pad gilrs
@@ -81,7 +118,9 @@ pub(crate) fn ids_in(path: &str) -> Option<(u16, u16)> {
     Some((id("vid")?, id("pid")?))
 }
 
-/// Starts looking for Pro Controllers to read, once.
+const PRO_CONTROLLER: u16 = 0x2009;
+
+/// Starts looking for Pro Controllers and Joy-Cons to read, once.
 pub fn watch() {
     imp::watch();
 }
@@ -157,6 +196,70 @@ fn decode(report: &[u8]) -> Option<(Vec<&'static str>, Pushed)> {
     Some((held, pushed))
 }
 
+/// A full report of one Joy-Con. What it has for the other side is no stick
+/// or button of its own.
+fn decode_half(report: &[u8], left: bool) -> Option<(Vec<&'static str>, Pushed)> {
+    let (mut held, mut pushed) = decode(report)?;
+    held.retain(|place| {
+        left == (place.starts_with("LS") || ["Back", "Up", "Down", "Left", "Right", "LB", "LT"].contains(place))
+    });
+    let (stick, trigger) = if left { (2..4, 1) } else { (0..2, 0) };
+    pushed.sticks[stick].fill(0.0);
+    pushed.triggers[trigger] = 0.0;
+    Some((held, pushed))
+}
+
+/// A simple report of one Joy-Con, which counts its buttons and its stick's
+/// eight ways as it is held sideways, the rail up. Here they are as in the
+/// pair, both halves upright: what is up on a left one held sideways is right
+/// then, and left on a right one (`HandleCombinedSimpleControllerStateL` and
+/// `R`, `SDL_hidapi_switch.c`, release-3.4.20, and "Stick hat data" in
+/// dekuNukem's "bluetooth_hid_notes", both read 1 January 2027).
+fn decode_simple_half(report: &[u8], left: bool) -> Option<(Vec<&'static str>, Pushed)> {
+    const LEFT: [(usize, u8, &str); 8] = [
+        (1, 0x01, "Left"),
+        (1, 0x02, "Down"),
+        (1, 0x04, "Up"),
+        (1, 0x08, "Right"),
+        (2, 0x01, "Back"),
+        (2, 0x04, "LS"),
+        (2, 0x40, "LB"),
+        (2, 0x80, "LT"),
+    ];
+    const RIGHT: [(usize, u8, &str); 9] = [
+        (1, 0x01, "East"),
+        (1, 0x02, "North"),
+        (1, 0x04, "South"),
+        (1, 0x08, "West"),
+        (2, 0x02, "Start"),
+        (2, 0x08, "RS"),
+        (2, 0x10, "Guide"),
+        (2, 0x40, "RB"),
+        (2, 0x80, "RT"),
+    ];
+    if report.len() < 4 || report[0] != 0x3F {
+        return None;
+    }
+    let buttons = if left { &LEFT[..] } else { &RIGHT[..] };
+    let mut held: Vec<&'static str> =
+        buttons.iter().filter(|(byte, bit, _)| report[*byte] & bit != 0).map(|(.., place)| *place).collect();
+    let hat = if report[3] < 8 { (report[3] + if left { 2 } else { 6 }) % 8 } else { report[3] };
+    let [up, down, west, east] = ways(hat).map(|on| f32::from(u8::from(on)));
+    let (x, y) = (east - west, up - down);
+    let pulled = |place: &str| if held.contains(&place) { 1.0 } else { 0.0 };
+    let pushed = Pushed {
+        sticks: if left { [x, y, 0.0, 0.0] } else { [0.0, 0.0, x, y] },
+        triggers: [pulled("LT"), pulled("RT")],
+    };
+    held.extend(crate::pads::stick_directions(pushed.sticks));
+    Some((held, pushed))
+}
+
+/// Whether a hat points up, down, left and right.
+fn ways(hat: u8) -> [bool; 4] {
+    [matches!(hat, 7 | 0 | 1), matches!(hat, 3..=5), matches!(hat, 5..=7), matches!(hat, 1..=3)]
+}
+
 /// What a simple report says is held, by place. `None` for any other report.
 /// Two bytes of buttons, the d-pad as a hat, 0 for up going round clockwise,
 /// and four 16-bit axes with 0x8000 in the middle, counting up as a stick
@@ -174,17 +277,7 @@ fn decode_simple(report: &[u8]) -> Option<Vec<&'static str>> {
     for (byte, places) in [(report[1], &FIRST[..]), (report[2], &SECOND[..])] {
         held.extend(places.iter().enumerate().filter(|(bit, _)| byte & (1 << bit) != 0).map(|(_, place)| *place));
     }
-    let hat = report[3];
-    for (on, place) in [
-        (matches!(hat, 7 | 0 | 1), "Up"),
-        (matches!(hat, 3..=5), "Down"),
-        (matches!(hat, 5..=7), "Left"),
-        (matches!(hat, 1..=3), "Right"),
-    ] {
-        if on {
-            held.push(place);
-        }
-    }
+    held.extend(ways(report[3]).into_iter().zip(["Up", "Down", "Left", "Right"]).filter(|(on, _)| *on).map(|(_, way)| way));
     let axis = |at: usize| i32::from(u16::from_le_bytes([report[at], report[at + 1]])) - 0x8000;
     for (value, plus, minus) in [
         (axis(4), "LS X+", "LS X-"),
@@ -203,26 +296,33 @@ fn decode_simple(report: &[u8]) -> Option<Vec<&'static str>> {
 
 #[cfg(windows)]
 mod imp {
-    use super::Pushed;
+    use super::{Pushed, JOY_CON_LEFT, JOY_CON_RIGHT, PRO_CONTROLLER};
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
     const NINTENDO: u16 = 0x057E;
-    const PRO_CONTROLLER: u16 = 0x2009;
     /// A pad sending full reports sends one every few milliseconds, so one
     /// that has sent none for this long sends simple ones again, or is gone.
     const FRESH: Duration = Duration::from_millis(500);
     /// How often new pads are looked for.
     const LOOK_EVERY: Duration = Duration::from_secs(2);
 
-    /// One Pro Controller being read, by its device path, with what its last
-    /// full report said and when, and what its last simple one said if that
-    /// came after it.
+    /// One Pro Controller or Joy-Con being read, by its device path, with what
+    /// its last full report said and when, and what its last simple one said
+    /// if that came after it.
     struct Reading {
         path: String,
+        product: u16,
         last: Option<(Instant, (Vec<&'static str>, Pushed))>,
-        simple: Option<Vec<&'static str>>,
+        simple: Option<(Vec<&'static str>, Pushed)>,
+    }
+
+    impl Reading {
+        fn full(&self) -> Option<(Vec<&'static str>, Pushed)> {
+            let (at, state) = self.last.as_ref()?;
+            (at.elapsed() < FRESH).then(|| state.clone())
+        }
     }
 
     /// In the order found.
@@ -231,21 +331,29 @@ mod imp {
         READINGS.get_or_init(|| Mutex::new(Vec::new()))
     }
 
-    pub fn state(nth: usize) -> Option<(Vec<&'static str>, Pushed)> {
+    /// What `ask` says of the `nth` of this product, `None` when it isn't
+    /// there.
+    fn of<T>(product: u16, nth: usize, ask: impl Fn(&Reading) -> T) -> Option<T> {
         watch();
-        let readings = readings().lock().unwrap();
-        let (at, state) = readings.get(nth)?.last.as_ref()?;
-        (at.elapsed() < FRESH).then(|| state.clone())
+        readings().lock().unwrap().iter().filter(|r| r.product == product).nth(nth).map(ask)
     }
 
-    pub fn found() -> usize {
+    pub fn state(nth: usize) -> Option<(Vec<&'static str>, Pushed)> {
+        of(PRO_CONTROLLER, nth, Reading::full)?
+    }
+
+    /// What one Joy-Con last said, in either kind of report.
+    pub fn half(product: u16, nth: usize) -> Option<(Vec<&'static str>, Pushed)> {
+        of(product, nth, |r| r.simple.clone().or_else(|| r.full()).unwrap_or_default())
+    }
+
+    pub fn found(product: u16) -> usize {
         watch();
-        readings().lock().unwrap().len()
+        readings().lock().unwrap().iter().filter(|r| r.product == product).count()
     }
 
     pub fn reported(nth: usize) -> Vec<&'static str> {
-        let simple = readings().lock().unwrap().get(nth).and_then(|r| r.simple.clone());
-        simple.or_else(|| state(nth).map(|(held, _)| held)).unwrap_or_default()
+        half(PRO_CONTROLLER, nth).unwrap_or_default().0
     }
 
     static GAME_CONTROLLERS: Mutex<Vec<(u16, u16)>> = Mutex::new(Vec::new());
@@ -282,17 +390,16 @@ mod imp {
                         // A device's path names its ids, in a form that
                         // differs between USB and Bluetooth, so this only
                         // spares opening every other device.
-                        let lower = path.to_lowercase();
-                        if !lower.contains("057e") || !lower.contains("2009") {
+                        if !super::ids_in(path).is_some_and(|(vendor, product)| is_read(vendor, product)) {
                             continue;
                         }
                         if readings().lock().unwrap().iter().any(|r| r.path == *path) {
                             continue;
                         }
-                        if let Some((file, length)) = open(path) {
-                            readings().lock().unwrap().push(Reading { path: path.clone(), last: None, simple: None });
+                        if let Some((file, length, product)) = open(path) {
+                            readings().lock().unwrap().push(Reading { path: path.clone(), product, last: None, simple: None });
                             let path = path.clone();
-                            std::thread::spawn(move || read(path, file, length));
+                            std::thread::spawn(move || read(path, file, length, product));
                         }
                     }
                     asked.retain(|path, _| paths.contains(path));
@@ -310,15 +417,21 @@ mod imp {
     }
 
     /// Reads one pad's reports until it goes, then forgets it.
-    fn read(path: String, mut file: std::fs::File, length: usize) {
+    fn read(path: String, mut file: std::fs::File, length: usize, product: u16) {
         use std::io::Read;
         let mut report = vec![0u8; length];
         while let Ok(read) = file.read(&mut report) {
             if read == 0 {
                 break;
             }
-            let full = super::decode(&report[..read]);
-            let simple = super::decode_simple(&report[..read]);
+            let report = &report[..read];
+            let (full, simple) = match product {
+                JOY_CON_LEFT | JOY_CON_RIGHT => {
+                    let left = product == JOY_CON_LEFT;
+                    (super::decode_half(report, left), super::decode_simple_half(report, left))
+                }
+                _ => (super::decode(report), super::decode_simple(report).map(|held| (held, Pushed::default()))),
+            };
             if full.is_none() && simple.is_none() {
                 continue;
             }
@@ -332,11 +445,15 @@ mod imp {
         readings().lock().unwrap().retain(|r| r.path != path);
     }
 
-    /// Opens a HID device for reading, shared, when it is a Pro Controller,
-    /// with the length of its input reports, which each read has to be.
-    fn open(path: &str) -> Option<(std::fs::File, usize)> {
-        let (file, length, _) = open_shared(path, |vendor, product| vendor == NINTENDO && product == PRO_CONTROLLER)?;
-        (length >= 12).then_some((file, length))
+    fn is_read(vendor: u16, product: u16) -> bool {
+        vendor == NINTENDO && matches!(product, PRO_CONTROLLER | JOY_CON_LEFT | JOY_CON_RIGHT)
+    }
+
+    /// Opens a HID device for reading, shared, when it is one read here, with
+    /// the length of its input reports, which each read has to be, and its
+    /// product id.
+    fn open(path: &str) -> Option<(std::fs::File, usize, u16)> {
+        open_shared(path, is_read).filter(|(_, length, _)| *length >= 12)
     }
 
     /// Opens a HID device for reading only, shared with every other program
@@ -459,8 +576,12 @@ mod imp {
         None
     }
 
-    pub fn found() -> usize {
+    pub fn found(_product: u16) -> usize {
         0
+    }
+
+    pub fn half(_product: u16, _nth: usize) -> Option<(Vec<&'static str>, super::Pushed)> {
+        None
     }
 
     pub fn reported(_nth: usize) -> Vec<&'static str> {
@@ -560,6 +681,41 @@ mod tests {
         assert_eq!(decode_simple(&pushed).unwrap(), ["LS X+", "LS Y+", "RS Y-"], "up counts down in this one");
         assert_eq!(decode_simple(&report(0x30, 0x04, 0, 0, [(0, 0), (0, 0)])), None);
         assert_eq!(decode_simple(&[0x3F, 0x01]), None);
+    }
+
+    #[test]
+    fn two_halves_in_full_reports_are_one_controller() {
+        // The side a half hasn't got reads as its sticks' far corner.
+        const NONE: (i32, i32) = (-CENTRE, -CENTRE);
+        let left = decode_half(&report(0x30, 0, 0x01 | 0x08, 0x02 | 0x40, [(1400, 0), NONE]), true).unwrap();
+        assert_eq!(left.0, ["Back", "LS", "Up", "LB", "LS X+"]);
+        let right = decode_half(&report(0x30, 0x04 | 0x80, 0x02 | 0x10, 0, [NONE, (0, -1400)]), false).unwrap();
+        assert_eq!(right.0, ["South", "RT", "Start", "Guide", "RS Y-"]);
+        let (held, pushed) = together(left, right);
+        assert_eq!(held, ["Back", "LS", "Up", "LB", "LS X+", "South", "RT", "Start", "Guide", "RS Y-"]);
+        assert_eq!(pushed, Pushed { sticks: [1.0, 0.0, 0.0, -1.0], triggers: [0.0, 1.0] });
+    }
+
+    #[test]
+    fn two_halves_in_simple_reports_are_held_upright() {
+        // The axes are only filling, 0x8000 in each.
+        let half = |first, second, hat, left| decode_simple_half(&simple(first, second, hat, [0x8000; 4]), left).unwrap();
+        for left in [true, false] {
+            assert_eq!(half(0, 0, 8, left), (vec![], Pushed::default()));
+        }
+        assert_eq!(half(0x01 | 0x04, 0x01 | 0x80, 8, true).0, ["Left", "Up", "Back", "LT"]);
+        assert_eq!(half(0x02 | 0x08, 0x04 | 0x40, 8, true).0, ["Down", "Right", "LS", "LB"]);
+        assert_eq!(half(0x01 | 0x04, 0x02 | 0x80, 8, false).0, ["East", "South", "Start", "RT"]);
+        assert_eq!(half(0x02 | 0x08, 0x08 | 0x10 | 0x40, 8, false).0, ["North", "West", "RS", "Guide", "RB"]);
+        // SL, SR and the capture button have no place.
+        assert!(half(0x30, 0x20, 8, true).0.is_empty() && half(0x30, 0, 8, false).0.is_empty());
+
+        let stick = |hat, left| half(0, 0, hat, left).1.sticks;
+        assert_eq!([0, 2, 4, 6].map(|hat| stick(hat, true)[..2].to_vec()), [[1.0, 0.0], [0.0, -1.0], [-1.0, 0.0], [0.0, 1.0]]);
+        assert_eq!([0, 2, 4, 6].map(|hat| stick(hat, false)[2..].to_vec()), [[-1.0, 0.0], [0.0, 1.0], [1.0, 0.0], [0.0, -1.0]]);
+        assert_eq!(half(0, 0, 7, true).0, ["LS X+", "LS Y+"]);
+        assert_eq!(half(0, 0, 7, false).0, ["RS X-", "RS Y-"]);
+        assert_eq!(decode_simple_half(&report(0x30, 0, 0, 0, [(0, 0); 2]), true), None);
     }
 
     #[test]

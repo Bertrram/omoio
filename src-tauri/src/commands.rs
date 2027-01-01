@@ -3025,6 +3025,8 @@ pub struct ControllerView {
     pub unread: usize,
     /// Whether a Switch 2 controller is plugged in, which Omoio can't read.
     pub switch_2: bool,
+    /// Which Joy-Con is the only one here (`pads::lone_joy_con`).
+    pub lone_joy_con: Option<&'static str>,
     /// The pads plugged in whose buttons Omoio may read as others.
     pub in_doubt: Vec<crate::pads::Doubt>,
     /// Whether a controller keeps leaving Windows and coming back.
@@ -3097,6 +3099,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         connected,
         unread,
         switch_2: crate::pads::has_switch_2(),
+        lone_joy_con: crate::pads::lone_joy_con(),
         in_doubt: crate::pads::in_doubt(),
         dropping: crate::sony_pad::keeps_going(),
         own_remotes: crate::backends::for_console(Console::Wii).and_then(|backend| backend.own_remotes(&app)),

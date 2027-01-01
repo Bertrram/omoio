@@ -4388,5 +4388,8 @@
   "Not found in your games": "Introuvables dans tes jeux",
   "In one version only": "Dans une seule version",
   "Each of these was in only one console's version of the game. They don't count towards having every hat.": "Chacun n'était que dans la version d'une seule console. Ils ne comptent pas pour avoir tous les chapeaux.",
-  "Places in Skylanders": "Emplacements dans Skylanders"
+  "Places in Skylanders": "Emplacements dans Skylanders",
+  "Only your left Joy-Con is connected. Connect the right one over Bluetooth too, and they work as one controller.": "Seul ton Joy-Con gauche est connecté. Connecte aussi le droit en Bluetooth, et ils fonctionneront comme une seule manette.",
+  "Only your right Joy-Con is connected. Connect the left one over Bluetooth too, and they work as one controller.": "Seul ton Joy-Con droit est connecté. Connecte aussi le gauche en Bluetooth, et ils fonctionneront comme une seule manette.",
+  "Joy-Cons work as a pair, with both connected over Bluetooth. Switch 2 Joy-Cons don't work yet.": "Les Joy-Con fonctionnent par paire, tous les deux connectés en Bluetooth. Les Joy-Con de la Switch 2 ne fonctionnent pas encore."
 }

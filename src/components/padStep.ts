@@ -31,16 +31,25 @@ export const padStepLine = (consoles: ReadonlySet<Console>): string =>
 export const TWO_PLAYERS =
   t("For two players, have both controllers in before you press Play. In a Skylanders game, player 2 joins once a second figure is on the portal.");
 export const STEAM = t("Steam is open and can keep a controller to itself. In Steam, choose Steam, then Exit, and try again. Closing its window leaves it running.");
-export const SWITCH_2 =
+const SWITCH_2 =
   t("Your Switch 2 controller is plugged in, but Omoio doesn't support Switch 2 controllers yet. Use another controller or the keyboard and mouse.");
 
 const PAD_LATER =
   t("To play on a controller later, open Settings, Controllers, and choose Set up by pressing a button.");
 
-/// Whether a Switch 2 controller is all there is. Steam can stand an Xbox
-/// pad in for one, and that pad plays.
-export function onlySwitch2(view: ControllerView): boolean {
-  return view.switch_2 && !view.connected.some((pad) => pad.handler === "XInput");
+/// What is wrong with a controller that is here and can't play, or nothing.
+function cantPlay(view: ControllerView): string {
+  if (view.lone_joy_con === "left")
+    return t("Only your left Joy-Con is connected. Connect the right one over Bluetooth too, and they work as one controller.");
+  if (view.lone_joy_con === "right")
+    return t("Only your right Joy-Con is connected. Connect the left one over Bluetooth too, and they work as one controller.");
+  return view.switch_2 ? SWITCH_2 : "";
+}
+
+/// `cantPlay` unless an Xbox pad is there too. Steam can stand one in for it,
+/// and that pad plays.
+export function cantPlayAlone(view: ControllerView): string {
+  return view.connected.some((pad) => pad.handler === "XInput") ? "" : cantPlay(view);
 }
 
 const LOOK_MS = 60;
@@ -235,21 +244,22 @@ export function padStep(consoles: ReadonlySet<Console>, changed: (anyone: boolea
     const [view, steam] = await Promise.all([controllerView(""), steamRunning().catch(() => false)]);
     if (full() || (anyone() && !asked)) return;
     // With someone in and Steam open, their pad may be Steam's for it.
-    const switch2 = anyone() ? view.switch_2 && !steam : onlySwitch2(view);
+    const unfit = anyone() ? (steam ? "" : cantPlay(view)) : cantPlayAlone(view);
     const quiet = anyone() || Date.now() - quietSince >= QUIET_MS;
-    // A Switch 2 controller is never heard, so that is said at once.
-    if (!quiet && !switch2) return;
+    // Such a controller is never heard, so that is said at once.
+    if (!quiet && !unfit) return;
     const lines = [
       view.unread > 0
         ? t("Windows has a controller Omoio can't read. Try another controller, or use the keyboard and mouse.")
         : "",
-      switch2 ? SWITCH_2 : "",
+      unfit,
+      quiet && !unfit ? t("Joy-Cons work as a pair, with both connected over Bluetooth. Switch 2 Joy-Cons don't work yet.") : "",
       // A Switch 2 controller plays only through Steam, so Steam stays.
       quiet && steam && !view.switch_2 ? STEAM : "",
       quiet ? t("If DS4Windows or another controller program is open, close it and try again.") : "",
       quiet ? t("On a cable, try another cable or Bluetooth. On Bluetooth, try a cable.") : "",
       // The Switch 2 line says so already.
-      switch2 || anyone() ? "" : `${t("You can also play on keyboard and mouse.")} ${PAD_LATER}`,
+      unfit === SWITCH_2 || anyone() ? "" : `${t("You can also play on keyboard and mouse.")} ${PAD_LATER}`,
     ].filter((line) => line);
     help.classList.remove("gone");
     const shown = [...help.querySelectorAll("li")].map((line) => line.textContent);

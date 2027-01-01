@@ -1725,6 +1725,8 @@ export interface ControllerView {
   unread: number;
   /// A Switch 2 controller is plugged in, which Omoio can't read.
   switch_2: boolean;
+  /// The one Joy-Con that is connected, when its other half isn't.
+  lone_joy_con: "left" | "right" | null;
   /// The pads plugged in whose buttons Omoio may read as others.
   in_doubt: { name: string; eight_bit_do: boolean }[];
   /// A controller keeps leaving Windows and coming back.

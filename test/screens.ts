@@ -5,6 +5,7 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
+import { controllerView } from "../src/api";
 import type { Console, CollectedFigure, CollectedHats, Figure, Game, GameSettings, Listing, Mode, ModesSetup, Offer, OfferedFigure, OwnFigure, Run, RunMember, SkylanderHats, UsedSkylander } from "../src/api";
 import { askOverBigPicture, playAsked, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import "../src/styles/modes.css";
@@ -26,7 +27,7 @@ import { getPicturesByThemselves } from "../src/components/picturesByItself";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPacks } from "../src/components/packsSheet";
 import { renderPlayingBar } from "../src/components/playingBar";
-import { openPadStep } from "../src/components/padStep";
+import { cantPlayAlone, openPadStep, padStep } from "../src/components/padStep";
 import { renderTitlebar } from "../src/components/titlebar";
 import { row } from "../src/components/settingRow";
 import { openUpdates } from "../src/components/updatesSheet";
@@ -112,6 +113,7 @@ function controllers(more: object = {}): object {
     keyboard: { pad: { device: "Keyboard", name: "Keyboard and mouse", handler: "Keyboard", family: "keyboard" }, keys: [], refused: [], defaults: {}, mouse_range: [10, 300] },
     unread: 0,
     switch_2: false,
+    lone_joy_con: null,
     in_doubt: [],
     own_remotes: null,
     bluetooth: true,
@@ -1281,7 +1283,7 @@ test("An archive says what the folder is for before Windows asks for one", async
 });
 
 test("The controller step has one place when only 3DS games are played", async () => {
-  answer("controller_view", () => ({ connected: [], unread: 0, switch_2: false }));
+  answer("controller_view", () => ({ connected: [], unread: 0, switch_2: false, lone_joy_con: null }));
   answer("pads_to_press", () => []);
   answer("steam_running", () => false);
   const names = (...consoles: Console[]) => {
@@ -1298,6 +1300,23 @@ test("The controller step has one place when only 3DS games are played", async (
   check(one.said === "Player 1" && !one.line.includes("player 2"), `${one.said}: ${one.line}`);
   const two = names("n3ds", "wii");
   check(two.said === "Player 1, Player 2" && two.line.includes("player 2"), `${two.said}: ${two.line}`);
+});
+
+test("The controller step says at once which Joy-Con is missing, unless an Xbox pad stands in", async () => {
+  let connected: unknown[] = [];
+  answer("controller_view", () => ({ connected, unread: 0, switch_2: false, lone_joy_con: "left" }));
+  answer("pads_to_press", () => []);
+  answer("steam_running", () => false);
+  store.setEmulators([]);
+  const step = padStep(new Set(), () => {});
+  document.body.append(step);
+  const help = step.querySelector(".pad-help")!;
+  await until(() => help.textContent!.includes("Only your left Joy-Con is connected."), "what is missing");
+  step.remove();
+
+  connected = [{ device: "XInput Pad #1", name: "Controller 1", handler: "XInput", family: "xbox" }];
+  const beside = await controllerView("");
+  check(cantPlayAlone(beside) === "", cantPlayAlone(beside));
 });
 
 test("The faster Cemu is offered only where there is one, with a way back", async () => {

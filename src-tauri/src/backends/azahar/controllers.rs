@@ -20,6 +20,7 @@
 use crate::backends::rpcs3::keyboard::{self, Layout};
 use crate::core::keys;
 use crate::core::pad_layout::{Pad, Player};
+use crate::switch_pro::JOY_CON_PAIR_NAME;
 
 /// Each of the console's buttons, as Azahar names it (`NativeButton::mapping`,
 /// common/settings.h), with the place that plays it. The 3DS's face buttons
@@ -81,10 +82,22 @@ pub const NAMES: [(&str, &str); 22] = [
 
 /// SDL's number for a pad's button (`SDL_GameControllerButton`,
 /// SDL_gamecontroller.h, SDL 2), by where it sits.
-fn sdl_button(input: &str) -> Option<u8> {
+///
+/// Two Joy-Cons' face buttons go by their letters instead (`by_label`), A on
+/// the right being SDL's A: SDL 2.32.10, which Azahar builds, does so unless
+/// told otherwise (`RemapButton`, SDL_hidapi_switch.c), and Azahar doesn't
+/// (`nintendo_to_3ds_mapping`, sdl_impl.cpp, read 1 January 2027).
+fn sdl_button(input: &str, by_label: bool) -> Option<u8> {
     const ORDER: [&str; 15] = [
         "South", "East", "West", "North", "Back", "Guide", "Start", "LS", "RS", "LB", "RB", "Up", "Down", "Left", "Right",
     ];
+    let input = match input {
+        "South" if by_label => "East",
+        "East" if by_label => "South",
+        "West" if by_label => "North",
+        "North" if by_label => "West",
+        _ => input,
+    };
     ORDER.iter().position(|name| *name == input).map(|at| at as u8)
 }
 
@@ -106,8 +119,8 @@ fn sdl_axis(input: &str) -> Option<(u8, bool)> {
     })
 }
 
-fn pad_button(input: &str) -> Option<String> {
-    if let Some(button) = sdl_button(input) {
+fn pad_button(input: &str, by_label: bool) -> Option<String> {
+    if let Some(button) = sdl_button(input, by_label) {
         return Some(format!("engine:sdl,api:controller,maptype:all,button:{button}"));
     }
     let (axis, up) = sdl_axis(input)?;
@@ -168,7 +181,7 @@ fn button(player: &Player, place: &str, layout: &Layout) -> Option<String> {
     } else if player.pad.is_keyboard() {
         player.keys(place).find_map(|key| key_code(key, layout)).map(|code| format!("engine:keyboard,code:{code}"))
     } else {
-        pad_button(player.input(place))
+        pad_button(player.input(place), player.pad.name == JOY_CON_PAIR_NAME)
     }
 }
 
@@ -279,6 +292,14 @@ mod tests {
     }
 
     #[test]
+    fn two_joy_cons_play_by_their_letters() {
+        let pair = || Pad { name: JOY_CON_PAIR_NAME.to_string(), handler: "SDL".to_string(), ..xbox() };
+        for (name, button) in [("button_a", 0), ("button_b", 1), ("button_x", 2), ("button_y", 3), ("button_select", 4)] {
+            assert!(written(Player::on(pair()), name).ends_with(&format!(",button:{button}\"")), "{name}");
+        }
+    }
+
+    #[test]
     fn a_players_own_buttons_are_followed() {
         let player = || {
             with(xbox(), &[("East", "RB"), ("LB", "LS Y+"), ("LS Y+", "RS Y+"), ("LS Y-", "RS Y-"), ("LS X-", "RS X-"), ("LS X+", "RS X+"), ("RS Y+", "Up")])
@@ -317,7 +338,7 @@ mod tests {
     #[test]
     fn every_input_a_pad_has_can_play_a_button() {
         for input in INPUTS {
-            assert!(pad_button(input).is_some(), "{input}");
+            assert!(pad_button(input, false).is_some(), "{input}");
         }
     }
 

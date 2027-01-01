@@ -38,6 +38,7 @@ use crate::core::files::replace;
 use crate::core::keys;
 use crate::core::pad_layout::{self, Pad, Player, PLAYERS};
 use crate::core::settings::Settings;
+use crate::switch_pro::{JOY_CON_PAIR, JOY_CON_PAIR_NAME};
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -82,7 +83,8 @@ fn is_sony(handler: &str) -> bool {
 /// SDL_hidapi_8bitdo.c for 8BitDo pads in their D-input mode. Those drivers
 /// are on by default on Windows (`SDL_HIDAPI_DEFAULT`), and RPCS3 turns
 /// neither off (`sdl_instance::initialize_impl`).
-const SDL_NAMES: [(u16, u16, &str); 8] = [
+const SDL_NAMES: [(u16, u16, &str); 9] = [
+    (0x057E, JOY_CON_PAIR, JOY_CON_PAIR_NAME),
     (0x057E, 0x2009, "Nintendo Switch Pro Controller"),
     (0x2DC8, 0x6000, "8BitDo SF30 Pro"),
     (0x2DC8, 0x6100, "8BitDo SF30 Pro"),
@@ -1514,6 +1516,7 @@ mod tests {
     fn sdl_pads_are_named_as_sdl_names_them_and_counted_from_one() {
         let plugged = [
             on_usb("Pro Controller 0", Some((0x057E, 0x2009))),
+            on_usb("Nintendo Switch Joy-Con (L/R) 0", Some((0x057E, 0x2008))),
             on_usb("8BitDo Pro 2 0", Some((0x2DC8, 0x6003))),
             on_usb("HORIPAD S 0", Some((0x0F0D, 0x00C1))),
             on_usb("HORIPAD S 1", Some((0x0F0D, 0x00C1))),
@@ -1523,6 +1526,7 @@ mod tests {
             rpcs3_names(&plugged),
             [
                 ("SDL", "Nintendo Switch Pro Controller 1".to_string()),
+                ("SDL", "Nintendo Switch Joy-Con (L/R) 1".to_string()),
                 ("SDL", "8BitDo Pro 2 1".to_string()),
                 ("SDL", "HORIPAD S 1".to_string()),
                 ("SDL", "HORIPAD S 2".to_string()),
