@@ -372,6 +372,7 @@ async fn menus(app: &AppHandle) -> Result<Vec<String>, String> {
     let (console, game) = match &cemu {
         Some(file) => {
             put_in_cemu(app, file)?;
+            println!("Cemu is in place");
             (Console::WiiU, a_wii_u_game(&games, "Skylanders Trap Team"))
         }
         None => {
@@ -381,6 +382,7 @@ async fn menus(app: &AppHandle) -> Result<Vec<String>, String> {
     };
     let backend = backends::for_console(console).unwrap();
     commands::import_game(app.clone(), game.to_string_lossy().into_owned(), app.state::<InstallState>()).await?;
+    println!("the game is imported");
     let library = Library::load(&commands::library_path(app)?);
     let game = library.games().iter().find(|game| game.console == console).ok_or("the library doesn't have it")?;
     commands::launch_game(app.clone(), game.title_id.clone()).await?;
