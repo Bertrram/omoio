@@ -70,7 +70,8 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
 - Game modes for Skylanders games: Unboxing, Last one standing, Surprise, One
   element and Daily three. Omoio draws the Skylanders and you play the game with
   them. Since 0.6.2 you can have only Giants, swappers, Trap Masters,
-  SuperChargers or Senseis drawn in the first three.
+  SuperChargers or Senseis drawn in the first three. Since 0.6.4 you can pick the
+  team yourself in Last one standing. We haven't tried that in a real game yet.
 - A Skylanders page with every Skylander you've used: its level, gold, time
   played and upgrades, read from the file your game wrote.
 - Since 0.6.2, a saved Skylander's level, gold and upgrades can be changed there.

@@ -32,7 +32,7 @@
 - Playing with a friend over the internet, in beta.
 - One controller layout for PS3, Wii U, Wii and 3DS games, for up to four players (one on 3DS), or keyboard and mouse. GameCube games use Dolphin's own layout.
 - A copy of a game's saves after it is played, on every console, with the newest ten kept, and the last one from each of the latest four days played.
-- Each Skylander's level, gold, time played and upgrades, and game modes for Skylanders games. Since 0.6.2 Unboxing, Last one standing and Surprise can draw only Giants, swappers, Trap Masters, SuperChargers or Senseis.
+- Each Skylander's level, gold, time played and upgrades, and game modes for Skylanders games. Since 0.6.2 Unboxing, Last one standing and Surprise can draw only Giants, swappers, Trap Masters, SuperChargers or Senseis. Since 0.6.4 the player can pick the team in Last one standing instead of having it drawn, which hasn't been tried in a real game yet.
 - Since 0.6.2: a volume for each game, a word when a copy of a game is cut short, and a check that reads all of a game's files once to find a damaged file or a failing drive.
 - Mods of your own for Wii U games, as Cemu graphic packs (.zip, .7z or a folder with a rules.txt): dropped onto Omoio or added under Community packs, and off until turned on. Textures of your own for Wii and GameCube games.
 - Up to 244 frames a second in Wii U games where a community pack has it, which all six Skylanders games do. On the maker's PC, SWAP Force, Trap Team, SuperChargers and Imaginators held 60 in 4K, and higher rates need a very fast PC and screen. In Imaginators three parts can't be finished above the original rate, and SWAP Force can have faults, most of all above 120.
