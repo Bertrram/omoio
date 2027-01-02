@@ -23,15 +23,19 @@ import { openSheet } from "./sheet";
 /// parts made pressable, on the desktop and in Big Picture alike. Nothing is
 /// written before Save changes.
 
-const HIGHEST = t("Spyro's Adventure goes to level 10 and Giants to 15. Later games go to 20.");
+const isSensei = (figure: UsedSkylander) => figure.class?.endsWith("sensei") === true;
+
+/// Only Imaginators takes a Sensei.
+const highest = (figure: UsedSkylander) =>
+  isSensei(figure) ? t("Imaginators goes to level 20.") : t("Spyro's Adventure goes to level 10 and Giants to 15. Later games go to 20.");
+const GEM_STAYS = t("Omoio can't change a Sensei's Soul Gem.");
 /// What a pad can pick between, since it can't type.
 const GOLD = [0, 1000, 5000, 10_000, 25_000, 50_000];
 
 const written = (gold: number) => gold.toLocaleString(locale);
 
 export function changeLabel(figure: UsedSkylander): string {
-  if (figure.half === "bottom") return t("Change upgrades");
-  return figure.class?.endsWith("sensei") ? t("Change level and gold") : t("Change level and upgrades");
+  return figure.half === "bottom" ? t("Change upgrades") : t("Change level and upgrades");
 }
 
 export const changedText = (name: string): string => t("{name} is changed. The copy from before is kept.", { name });
@@ -112,10 +116,10 @@ function figureEditor(first: Found, asked: FigureChange, around: Around): Editor
 
   const max = button("small", "max", t("Max out"), () => {
     draft = maxOut(draft, change);
-    changed(draft.path || !change.can_change_upgrades ? null : t("Choose a path to add its upgrades too."));
+    changed(draft.path ? null : t("Choose a path to add its upgrades too."));
   });
   const fills = () => {
-    if (!change.can_change_upgrades) return t("Fills in the highest level and the most gold. Nothing is saved yet.");
+    if (!change.can_change_soul_gem) return t("Fills in the highest level, the most gold and every upgrade but the Soul Gem, with those on the chosen path. Nothing is saved yet.");
     if (change.most_level === null) return t("Fills in every upgrade, with those on the chosen path. Nothing is saved yet.");
     return t("Fills in the highest level, the most gold and every upgrade, with those on the chosen path. Nothing is saved yet.");
   };
@@ -128,11 +132,11 @@ function figureEditor(first: Found, asked: FigureChange, around: Around): Editor
     if (kit) {
       const pick = button("small", "level", "", async () => {
         const levels = Array.from({ length: most }, (_, at) => ({ value: String(at + 1), label: String(at + 1) }));
-        const picked = await kit.pick(t("Level"), levels, String(draft.level), HIGHEST);
+        const picked = await kit.pick(t("Level"), levels, String(draft.level), highest(first.figure));
         if (picked) setTo({ level: Number(picked) });
       });
       pick.dataset.hint = t("Choose");
-      tells(pick, t("Level"), HIGHEST);
+      tells(pick, t("Level"), highest(first.figure));
       const before = paintHead;
       paintHead = () => {
         before();
@@ -142,7 +146,7 @@ function figureEditor(first: Found, asked: FigureChange, around: Around): Editor
     }
     const field = select(t("Level"), Array.from({ length: most }, (_, at): [string, string] => [String(at + 1), String(at + 1)]), String(draft.level), (level) => setTo({ level: Number(level) }));
     field.dataset.key = "change:level";
-    tells(field, t("Level"), HIGHEST);
+    tells(field, t("Level"), highest(first.figure));
     const before = paintHead;
     paintHead = () => {
       before();
@@ -217,6 +221,8 @@ function figureEditor(first: Found, asked: FigureChange, around: Around): Editor
     around.drawn();
   }
 
+  const keepsGem = (one: SkylanderUpgrade) => one.kind === "soul_gem" && !change.can_change_soul_gem;
+
   function paint(says: string | null = null): void {
     paintHead();
     const bought = (of: Draft, one: SkylanderUpgrade) => {
@@ -226,10 +232,10 @@ function figureEditor(first: Found, asked: FigureChange, around: Around): Editor
       if (one.kind === "wow_pow") return one.bought;
       return one.path === of.path ? (of.way[at] ?? false) : of.path !== null && change.now.upgrades!.other_path[at] === true;
     };
-    paintUpgrades(page, draft.path, (one) => ({ was: bought(from, one), is: bought(draft, one) }));
+    paintUpgrades(page, draft.path, (one) => ({ was: bought(from, one), is: bought(draft, one), fixed: one.kind === "wow_pow" || keepsGem(one) }));
     const parts = changes();
     if (note) line.replaceChildren(note.text, ...(note.action ? [note.action] : []));
-    else if (parts.length === 0) line.replaceChildren(change.can_change_upgrades ? t("Press an upgrade to add it or take it away.") : t("Omoio can't change a Sensei's upgrades yet."), ...(says ? [` ${says}`] : []));
+    else if (parts.length === 0) line.replaceChildren([t("Press an upgrade to add it or take it away."), ...(change.can_change_soul_gem ? [] : [GEM_STAYS])].join(" "), ...(says ? [` ${says}`] : []));
     else line.replaceChildren(node("b", "", `${capital(parts.join(", "))}.`), ` ${says ?? t("Omoio keeps a copy of {name} as it is now.", { name })}`);
     line.classList.toggle("bad", note?.bad === true);
     save.textContent = saving ? t("Saving…") : t("Save changes");
@@ -266,9 +272,9 @@ function figureEditor(first: Found, asked: FigureChange, around: Around): Editor
     page = upgradesPage(found, () => void named(), kit !== undefined, {
       head,
       foot,
-      upgrades: change.can_change_upgrades,
       keepsPath,
       press(one, card) {
+        if (keepsGem(one)) return refuse(GEM_STAYS);
         const next = press(draft, one);
         if (next === "path") return refuse(t("Choose this path first."));
         if (next === "basic") return refuse(t("The path needs all the basic upgrades."));

@@ -114,17 +114,18 @@ function card(one: SkylanderUpgrade, nav: boolean): HTMLButtonElement {
   return made;
 }
 
-/// `was` is whether the figure has it, while it is being changed.
-function paintCard(made: HTMLElement, was?: boolean): void {
+/// `was` is whether the figure has it, while it is being changed. A `fixed`
+/// one stays as it is.
+function paintCard(made: HTMLElement, was?: boolean, fixed = false): void {
   const one = about.get(made)!;
   const changed = was !== undefined && was !== one.bought;
   made.classList.toggle("on", one.bought);
   made.classList.toggle("changed", changed);
   // A lock says it can't be had.
-  made.querySelector(".up-mark")!.innerHTML = icon(one.bought ? "check" : was === undefined || one.kind === "wow_pow" ? "lock" : "plus");
+  made.querySelector(".up-mark")!.innerHTML = icon(one.bought ? "check" : was === undefined || fixed ? "lock" : "plus");
   const bought = one.bought ? t("Bought") : one.price === null ? t("Not bought") : gold(one.price);
   made.querySelector("small")!.textContent = !changed ? bought : one.bought ? t("Added ## an upgrade, not saved yet") : t("Taken away ## an upgrade, not saved yet");
-  if (was === undefined || one.kind === "wow_pow") return;
+  if (was === undefined || fixed) return;
   made.setAttribute("aria-pressed", String(one.bought));
   made.setAttribute("aria-label", one.bought ? t("{upgrade}, bought", { upgrade: one.name }) : t("{upgrade}, not bought", { upgrade: one.name }));
   made.dataset.hint = one.bought ? t("Take away") : t("Add");
@@ -228,8 +229,6 @@ export interface Changing {
   head: HTMLElement;
   /// Under what the upgrade landed on does.
   foot: HTMLElement;
-  /// False leaves the upgrades out, for a figure that can't have them changed.
-  upgrades: boolean;
   press(one: SkylanderUpgrade, card: HTMLElement): void;
   choose(path: Side): void;
   /// Why it can't be put on another path, if it can't.
@@ -241,7 +240,6 @@ export interface Changing {
 /// their names have been read from a game, to find and draw them anew.
 export function upgradesPage({ figure, known }: Found, again: () => void, nav = false, changing?: Changing): HTMLElement {
   const page = node("section", "up");
-  const tree = changing?.upgrades !== false;
   page.setAttribute("aria-label", t("{name}'s upgrades", { name: figure.name }));
   const of = (kind: SkylanderUpgrade["kind"], side: Side | null = null) => known.upgrades.filter((one) => one.kind === kind && one.path === side);
   const { path } = figure;
@@ -309,7 +307,7 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
   say.append(told, ...(changing ? [changing.foot] : []));
   const body = node("div", "up-tree");
   body.append(top, fork, ways);
-  page.append(head, ...(known.read_from && tree ? [offer(known.read_from, onlyNumbered(known), again, nav)] : []), ...(tree ? [body] : []), say);
+  page.append(head, ...(known.read_from ? [offer(known.read_from, onlyNumbered(known), again, nav)] : []), body, say);
 
   const cards = [...body.querySelectorAll<HTMLElement>(".up-one")];
   const first = body.querySelector<HTMLElement>(FIRST)!;
@@ -357,12 +355,12 @@ function paintPaths(page: HTMLElement, path: Side | null): void {
 
 /// Shows the upgrades of a page that is being changed as they are to be.
 /// Its pictures stay where they are, so nothing blinks.
-export function paintUpgrades(page: HTMLElement, path: Side | null, has: (one: SkylanderUpgrade) => { was: boolean; is: boolean }): void {
+export function paintUpgrades(page: HTMLElement, path: Side | null, has: (one: SkylanderUpgrade) => { was: boolean; is: boolean; fixed: boolean }): void {
   for (const card of page.querySelectorAll<HTMLElement>(".up-one")) {
     const one = about.get(card)!;
-    const { was, is } = has(one);
+    const { was, is, fixed } = has(one);
     one.bought = is;
-    paintCard(card, was);
+    paintCard(card, was, fixed);
   }
   paintPaths(page, path);
   const shown = page.querySelector<HTMLElement>(".up-one.shown");

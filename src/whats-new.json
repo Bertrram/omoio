@@ -3,10 +3,11 @@
   "lines": [
     "Choose your own buttons in Trap Team on Wii U: open Buttons in this game on the game's page and pick one for each action, such as Interact. The game then shows your buttons in its own hints. It's the first game that has this.",
     "When Trap Team on Wii U asks for a Skylander, a line on the screen says which button opens the Skylanders menu. You can turn it off in Settings, under Toys and figures.",
-    "You can now change the new characters from SuperChargers as well, and a Sensei's level and gold. Omoio keeps a copy from before. On Wii U we tried King Pen, Wolfgang and Spitfire, and they kept their new level and gold in the games. We haven't tried the others. Traps, vehicles and Creation Crystals can't be changed.",
+    "You can now change the new characters from SuperChargers and the Senseis as well. Omoio keeps a copy from before. On Wii U we tried King Pen, Wolfgang and Spitfire, and they kept their new level and gold in the games. We haven't tried the others, or a Sensei with upgrades set in Omoio, so tell us how it goes. A Sensei's Soul Gem can't be changed, and neither can traps, vehicles and Creation Crystals.",
     "Pick your own team in Last one standing: under Game modes, change Omoio draws to You pick and choose one, three or six Skylanders. We haven't tried it in a real game yet, so tell us how it goes.",
     "Play with a left and a right Joy-Con as one controller, both connected over Bluetooth. We haven't tried it with real ones yet, so tell us how it goes. Switch 2 Joy-Cons don't work yet.",
-    "In Skylanders games on Wii U, Frames a second now says what the game's own rate is, such as Original (30)."
+    "In Skylanders games on Wii U, Frames a second now says what the game's own rate is, such as Original (30).",
+    "Mended: a PlayStation 4 or 5 controller could show an Xbox controller's button signs, and was missing from the list while an Xbox controller was connected. We haven't tried it with a real one yet."
   ],
   "earlier": {
     "version": "0.6.3",

@@ -37,11 +37,10 @@ export function choosePath(draft: Draft, path: Side): Draft {
   return { ...draft, path, basic: draft.basic.map(() => true) };
 }
 
-/// Everything there is on the path it is on, or only the level and the gold of
-/// one whose upgrades can't be changed.
-export function maxOut(draft: Draft, { most_level: level, most_gold: gold, can_change_upgrades: upgrades }: Pick<FigureChange, "most_level" | "most_gold" | "can_change_upgrades">): Draft {
-  if (!upgrades) return { ...draft, level, gold };
-  return { ...draft, level, gold, basic: draft.basic.map(() => true), way: draft.way.map(() => draft.path !== null), gem: true };
+/// Everything there is on the path it is on, but for a Soul Gem that can't be
+/// changed.
+export function maxOut(draft: Draft, { most_level: level, most_gold: gold, can_change_soul_gem: gem }: Pick<FigureChange, "most_level" | "most_gold" | "can_change_soul_gem">): Draft {
+  return { ...draft, level, gold, basic: draft.basic.map(() => true), way: draft.way.map(() => draft.path !== null), gem: gem || draft.gem };
 }
 
 const same = (a: boolean[], b: boolean[]) => a.every((has, at) => has === b[at]);

@@ -25,12 +25,15 @@
 //!   one before.
 //! - Changed ones were tried on the Wii U, King Pen and Wolfgang in
 //!   Imaginators and Spitfire in SuperChargers. Each showed level 20 and his
-//!   new gold, and King Pen and Spitfire still did after a restart. Spitfire
-//!   also had the upgrades of his left path. Wolfgang after a restart,
-//!   Spitfire's right path, other characters and other consoles weren't tried.
-//! - Nobody has described how many upgrades a Sensei has in its file, and a
-//!   swapper shows that kinds differ. So a Sensei's level and gold can be
-//!   changed, and its path and upgrades can't.
+//!   new gold, and still did after a restart. Spitfire also had the upgrades
+//!   of his left path. Spitfire's right path, other characters and other
+//!   consoles weren't tried.
+//! - A Sensei keeps its path and upgrades as the others do. Each was bought in
+//!   Imaginators, a save kept after every one: on King Pen the four basic ones,
+//!   the top path and its three, on Wolfgang the same with the bottom path. The
+//!   upgrades Omoio writes haven't been tried in the game.
+//! - Where a Sensei's Soul Gem is kept hasn't been seen, so it stays as it is.
+//!   Nor has its Sky-Chi.
 //!
 //! Traps, vehicles and Creation Crystals keep their data another way and are
 //! never changed. Nor is a real Sensei's signature, which is outside the
@@ -77,11 +80,11 @@ pub struct Limits {
     /// `None` for a swapper's bottom half, whose top keeps these.
     pub most_level: Option<u8>,
     pub most_gold: Option<u16>,
-    /// `false` for a Sensei, whose upgrades no played one has shown yet.
-    pub can_change_upgrades: bool,
-    /// `false` for a Sensei too, and for one with upgrades SuperChargers keeps for the path not
+    /// `false` for one with upgrades SuperChargers keeps for the path not
     /// taken, or a Wow Pow. How a change of path moves those isn't known.
     pub can_change_path: bool,
+    /// `false` for a Sensei, where no game has shown where it is kept.
+    pub can_change_soul_gem: bool,
 }
 
 /// Why a figure isn't changed.
@@ -114,7 +117,7 @@ fn is_changeable(id: u16) -> bool {
     figures::kind(id) == figures::Kind::Character && figures::element(id).is_some() && matches!(id, 0..=599 | 601..=631 | 1000..=3199 | 3400..=3499)
 }
 
-fn upgrades_are_known(id: u16) -> bool {
+fn soul_gem_is_known(id: u16) -> bool {
     imaginators::sensei(id).is_none()
 }
 
@@ -148,8 +151,8 @@ pub fn limits(figure: &[u8; SIZE]) -> Result<Limits, No> {
     Ok(Limits {
         most_level: keeps_level.then_some(MOST_LEVEL),
         most_gold: keeps_level.then_some(MOST_GOLD),
-        can_change_upgrades: upgrades_are_known(id),
-        can_change_path: upgrades_are_known(id) && path_is_free(&save.progress),
+        can_change_path: path_is_free(&save.progress),
+        can_change_soul_gem: soul_gem_is_known(id),
     })
 }
 
@@ -235,7 +238,8 @@ fn set_upgrades(first: &mut [u8; LATER.start], id: u16, wanted: &Wanted, before:
     }
     let fits = bought.basic.len() == has.basic.len() && bought.path.len() == has.path.len();
     let goes_together = if path.is_some() { !bought.basic.contains(&false) } else { !bought.path.contains(&true) };
-    if !upgrades_are_known(id) || !fits || !goes_together || (path != before.path && !path_is_free(before)) {
+    let gem_stays = bought.soul_gem == has.soul_gem || soul_gem_is_known(id);
+    if !gem_stays || !fits || !goes_together || (path != before.path && !path_is_free(before)) {
         return Err(No::Beyond);
     }
     let on_path = [path.is_some(), path == Some(Path::Right)];
@@ -491,13 +495,13 @@ mod tests {
         let (mut area, more) = save();
         area[0x10..0x12].copy_from_slice(&0b1000_0001_1100u16.to_le_bytes());
         let bottom = saved(1004, (area, more));
-        assert_eq!(limits(&bottom), Ok(Limits { most_level: None, most_gold: None, can_change_upgrades: true, can_change_path: true }));
+        assert_eq!(limits(&bottom), Ok(Limits { most_level: None, most_gold: None, can_change_path: true, can_change_soul_gem: true }));
         assert_eq!(changed(&bottom, &Wanted { level: Some(5), ..Wanted::default() }), Err(No::Beyond));
         assert_eq!(changed(&bottom, &Wanted { gold: Some(5), ..Wanted::default() }), Err(No::Beyond));
         let out = changed(&bottom, &Wanted { path: Some(Path::Right), upgrades: all(3, 2), ..Wanted::default() }).unwrap();
         assert_eq!(u16::from_le_bytes([decrypted(&out)[37 * BLOCK], decrypted(&out)[37 * BLOCK + 1]]), 0b1000_1111_1111);
         let top = saved(2004, (area, more));
-        assert_eq!(limits(&top), Ok(Limits { most_level: Some(20), most_gold: Some(65_000), can_change_upgrades: true, can_change_path: true }));
+        assert_eq!(limits(&top), Ok(Limits { most_level: Some(20), most_gold: Some(65_000), can_change_path: true, can_change_soul_gem: true }));
     }
 
     /// Every byte of a save that no change of level or gold is about, by
@@ -526,7 +530,7 @@ mod tests {
     fn a_senseis_level_and_gold_change_and_nothing_else_of_it() {
         for (id, sky_chi) in [(601, false), (601, true), (615, true), (631, false)] {
             let figure = sensei(id, sky_chi);
-            assert_eq!(limits(&figure), Ok(Limits { most_level: Some(20), most_gold: Some(65_000), can_change_upgrades: false, can_change_path: false }));
+            assert_eq!(limits(&figure), Ok(Limits { most_level: Some(20), most_gold: Some(65_000), can_change_path: !sky_chi, can_change_soul_gem: false }));
             let out = changed(&figure, &Wanted { level: Some(20), gold: Some(65_000), ..Wanted::default() }).unwrap();
             // The save before, the signature, the keys and the first eight
             // blocks are as they were.
@@ -547,23 +551,101 @@ mod tests {
         }
     }
 
+    /// The word of its path and upgrades in the newest save.
+    fn word(figure: &[u8; SIZE]) -> u16 {
+        let (_, area) = newest(&decrypted(figure), head_ok).unwrap();
+        u16::from_le_bytes([area[0x10], area[0x11]])
+    }
+
     #[test]
-    fn a_senseis_path_and_upgrades_wait_for_a_played_one() {
-        let figure = sensei(601, false);
-        let has = progress(&figure).unwrap().upgrades.unwrap();
-        for wanted in [
-            Wanted { upgrades: Some(Bought { soul_gem: true, basic: has.basic.clone(), path: has.path.clone() }), ..Wanted::default() },
-            Wanted { upgrades: all(4, 3), path: Some(Path::Left), ..Wanted::default() },
-            Wanted { level: Some(20), upgrades: all(4, 0), ..Wanted::default() },
-        ] {
-            assert_eq!(changed(&figure, &wanted), Err(No::Beyond), "{wanted:?}");
+    fn a_senseis_upgrades_are_kept_as_imaginators_keeps_them() {
+        // The two bits above them count something else, and bit 9 is where
+        // the others have the Soul Gem.
+        for more in [0b1100_0000_0000u16, 0b1110_0000_0000] {
+            let (mut area, later) = save();
+            area[0x10..0x12].copy_from_slice(&more.to_le_bytes());
+            let mut now = saved(601, (area, later));
+            let soul_gem = progress(&now).unwrap().upgrades.unwrap().soul_gem;
+            let (mut basic, mut path) = (vec![false; 4], vec![false; 3]);
+            let mut bits = more;
+            for at in 0..4 {
+                basic[at] = true;
+                bits |= 1 << (2 + at);
+                now = changed(&now, &Wanted { upgrades: Some(Bought { basic: basic.clone(), path: path.clone(), soul_gem }), ..Wanted::default() }).unwrap();
+                assert_eq!(word(&now), bits);
+            }
+            for (chosen, low) in [(Path::Left, 0b01), (Path::Right, 0b11)] {
+                let mut now = changed(&now, &Wanted { path: Some(chosen), ..Wanted::default() }).unwrap();
+                let mut bits = bits | low;
+                assert_eq!(word(&now), bits);
+                path.fill(false);
+                for at in 0..3 {
+                    path[at] = true;
+                    bits |= 1 << (6 + at);
+                    now = changed(&now, &Wanted { upgrades: Some(Bought { basic: basic.clone(), path: path.clone(), soul_gem }), ..Wanted::default() }).unwrap();
+                    assert_eq!(word(&now), bits);
+                }
+                assert_eq!(progress(&now).unwrap().path, Some(chosen));
+            }
+        }
+    }
+
+    #[test]
+    fn a_senseis_soul_gem_is_never_written() {
+        for had in [false, true] {
+            let (mut area, later) = save();
+            area[0x10..0x12].copy_from_slice(&(0b11_1100 | u16::from(had) << 9).to_le_bytes());
+            let figure = saved(615, (area, later));
+            let bought = |soul_gem| Wanted { upgrades: Some(Bought { soul_gem, ..all(4, 3).unwrap() }), path: Some(Path::Right), ..Wanted::default() };
+            assert_eq!(changed(&figure, &bought(!had)), Err(No::Beyond));
+            assert_eq!(word(&changed(&figure, &bought(had)).unwrap()), 0b1_1111_1111 | u16::from(had) << 9);
+        }
+    }
+
+    #[test]
+    fn a_sensei_with_sky_chi_keeps_its_path_and_can_have_the_rest_of_it() {
+        let (mut area, mut more) = save();
+        area[0x10..0x12].copy_from_slice(&0b0111_1101u16.to_le_bytes());
+        more[6] = 1;
+        let figure = saved(601, (area, more));
+        assert_eq!(changed(&figure, &Wanted { path: Some(Path::Right), ..Wanted::default() }), Err(No::Beyond));
+        let out = changed(&figure, &Wanted { upgrades: Some(Bought { soul_gem: false, ..all(4, 3).unwrap() }), ..Wanted::default() }).unwrap();
+        assert_eq!(word(&out), 0b1_1111_1101);
+        assert!(progress(&out).unwrap().upgrades.unwrap().wow_pow);
+    }
+
+    /// Buys each upgrade a Sensei was bought in Imaginators, from the save
+    /// before it, and holds the path, the upgrades and the gold against the
+    /// game's. The saves are `king-b0.sky` and on, and `wolf-b0.sky` and on, in
+    /// the folder OMOIO_SENSEIS names. Only reads. To run by hand:
+    /// `cargo test --lib a_sensei_buys_what_the_game_sold -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn a_sensei_buys_what_the_game_sold() {
+        let folder = std::path::PathBuf::from(std::env::var_os("OMOIO_SENSEIS").expect("a folder in OMOIO_SENSEIS"));
+        for (name, path, last) in [("king", Path::Left, 9), ("wolf", Path::Right, 8)] {
+            let saves: Vec<[u8; SIZE]> =
+                (0..=last).map(|n| std::fs::read(folder.join(format!("{name}-b{n}.sky"))).unwrap().try_into().unwrap()).collect();
+            let mut turned = 0;
+            for (n, pair) in saves.windows(2).enumerate() {
+                let game = progress(&pair[1]).unwrap();
+                let bought = game.upgrades.unwrap();
+                let upgrades = Some(Bought { basic: bought.basic, path: bought.path, soul_gem: bought.soul_gem });
+                let out = changed(&pair[0], &Wanted { level: None, gold: game.gold, path: game.path, upgrades }).unwrap();
+                assert_eq!(word(&out), word(&pair[1]), "{name} {}", n + 1);
+                assert_eq!(progress(&out).unwrap().gold, game.gold);
+                turned += (word(&pair[0]) ^ word(&pair[1])).count_ones();
+                println!("{name} {} to {}: {:012b} to {:012b}", n, n + 1, word(&pair[0]), word(&pair[1]));
+            }
+            assert_eq!(progress(saves.last().unwrap()).unwrap().path, Some(path));
+            assert_eq!(turned, if path == Path::Left { 8 } else { 9 }, "{name}: four, the path and its three");
         }
     }
 
     #[test]
     fn a_supercharger_is_changed_as_any_other() {
         let figure = saved(3412, save());
-        assert_eq!(limits(&figure), Ok(Limits { most_level: Some(20), most_gold: Some(65_000), can_change_upgrades: true, can_change_path: true }));
+        assert_eq!(limits(&figure), Ok(Limits { most_level: Some(20), most_gold: Some(65_000), can_change_path: true, can_change_soul_gem: true }));
         let out = changed(&figure, &Wanted { level: Some(20), gold: Some(65_000), path: Some(Path::Left), upgrades: all(4, 3) }).unwrap();
         assert_eq!(touched(&figure, &out), [&FIRST_OF_SECOND[..], &LATER_OF_SECOND].concat());
         let data = decrypted(&out);
