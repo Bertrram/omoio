@@ -70,6 +70,8 @@ export interface Host {
   drawing(element: FigureElement | null): string;
   /// The mark of a marked kind, such as Giant, for a picture's corner.
   classCorner(kind: FigureClass): HTMLElement | null;
+  /// A marked kind in words, such as Giant.
+  className(kind: FigureClass): string;
   elementOf(id: number): FigureElement | null;
   /// Goes up to the row of figures on the portal.
   up(): void;

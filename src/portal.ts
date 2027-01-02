@@ -4445,6 +4445,7 @@ modes.borrow({
   emblem,
   drawing: (element) => drawing(element, null),
   classCorner,
+  className: (kind) => CLASSES[kind].words,
   elementOf: (id) => offers.find((offer) => offer.id === id)?.element ?? null,
   up() {
     upToRow(chip);
