@@ -71,12 +71,16 @@ pub const NEXT: Release = Release {
     sha256: "9d09952f60dcf0efe14592a360389f18912a0b343a015d2c9e8295637968d9e3",
 };
 
-/// What everyone gets on Linux once it is out: Omoio's own build as an
-/// AppImage, published beside the Windows one. Until then these three are
-/// empty, and Cemu's own release is installed (`builds`). This is the only
-/// place to change. The tag goes after the dash, as on Windows.
+/// What everyone gets on Linux: the same with what Linux needs on top, as an
+/// AppImage (branch omoio-linux, commit fd57c092). Its release on GitHub is
+/// tagged v2.6-7-linux, beside the Windows one.
 #[cfg(not(windows))]
-pub const NEXT: Release = Release { tag: "v2.6-7", download: "", file: "", sha256: "" };
+pub const NEXT: Release = Release {
+    tag: "v2.6-7",
+    download: "https://github.com/Bertrram/Cemu/releases/download/v2.6-7-linux/cemu-2.6-7-linux-x64.AppImage",
+    file: "cemu-2.6-7-linux-x64.AppImage",
+    sha256: "9ab49c04339dfb0103d00c63b1890a06c040cf3f953aaf1232958a6e8e5fabb0",
+};
 
 /// What everyone got until `NEXT`.
 pub const OMOIO: Release = Release {
@@ -356,9 +360,9 @@ mod tests {
         assert_eq!(OFFICIAL.version(), "2.6");
         assert!(OFFICIAL.download.starts_with("https://github.com/cemu-project/Cemu/"), "Cemu's own");
         for release in [Some(&OMOIO), Some(&OFFICIAL), published(&FASTER), published(&NEXT)].into_iter().flatten() {
-            assert!(release.download.contains(&format!("/releases/download/{}/", release.tag)));
-            assert!(release.download.ends_with(&format!("/{}", release.file)));
             let linux = release.file.ends_with(".AppImage");
+            let tag = if linux && release.tag == NEXT.tag { format!("{}-linux", release.tag) } else { release.tag.to_string() };
+            assert!(release.download.ends_with(&format!("/releases/download/{tag}/{}", release.file)));
             assert_eq!(linux, cfg!(not(windows)) && [OFFICIAL.tag, NEXT.tag].contains(&release.tag), "this system's");
             assert!(linux || release.file.ends_with(&format!("-{}-windows-x64.zip", release.version())), "the Windows build");
             assert_eq!(release.sha256.len(), 64);

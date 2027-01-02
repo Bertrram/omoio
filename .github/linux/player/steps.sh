@@ -65,6 +65,11 @@ sleep 6
 keep menu
 within "the menu is in front" 10 front_is Portal
 find_words "Game modes" 10 || fail "the menu is on the screen"
+# The first figure shown goes on with A, which takes the Cemu Omoio set up.
+press South
+find_words "on the portal" 20 || fail "a figure goes on the portal"
+echo "ok    a figure goes on the portal"
+keep figure
 press Guide
 sleep 3
 keep playing-again

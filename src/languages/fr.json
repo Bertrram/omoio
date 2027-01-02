@@ -892,7 +892,7 @@
   "Figure files": "Fichiers de figurines",
   "Figure files you already have. You don't need any, the menus make new ones.": "Des fichiers de figurines que tu as déjà. Pas besoin d'en avoir, les menus en créent de nouvelles.",
   "Figure pictures": "Images des figurines",
-  "Figures don't work with Cemu on Linux yet.": "Les figurines ne marchent pas encore avec Cemu sous Linux.",
+  "Figures on Linux need Omoio's own Cemu. Switch to it in Settings, under Emulators.": "Sous Linux, les figurines ont besoin du Cemu d'Omoio. Passe à celui-ci dans Paramètres, sous Émulateurs.",
   "Figures": "Figurines",
   "Files": "Fichiers",
   "Find a figure": "Chercher une figurine",

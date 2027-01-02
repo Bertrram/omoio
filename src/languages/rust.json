@@ -101,7 +101,7 @@
   "Cemu is busy getting figure pictures. Try again when that is done, or stop it.": {},
   "Cemu isn't answering.": {},
   "Cemu isn't answering. Try again once the game has started.": {},
-  "Figures don't work with Cemu on Linux yet.": {},
+  "Figures on Linux need Omoio's own Cemu. Switch to it in Settings, under Emulators.": {},
   "Cemu isn't ready yet.": {},
   "Cemu started this game without its Infinity Base. Quit the game and start it again.": {},
   "Cemu started this game without its Toy Pad. Quit the game and start it again.": {},

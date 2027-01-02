@@ -892,7 +892,7 @@
   "Figure files": "Figurfiler",
   "Figure files you already have. You don't need any, the menus make new ones.": "Figurfiler, du allerede har. Du behøver ingen, menuerne laver nye.",
   "Figure pictures": "Figurbilleder",
-  "Figures don't work with Cemu on Linux yet.": "Figurer virker ikke med Cemu på Linux endnu.",
+  "Figures on Linux need Omoio's own Cemu. Switch to it in Settings, under Emulators.": "Figurer på Linux kræver Omoios egen Cemu. Skift til den i Indstillinger, under Emulatorer.",
   "Figures": "Figurer",
   "Files": "Filer",
   "Find a figure": "Find en figur",

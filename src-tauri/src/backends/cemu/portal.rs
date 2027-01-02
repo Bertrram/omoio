@@ -1151,9 +1151,9 @@ fn open(pid: u32) -> Result<HWND, String> {
         out_of_sight(window);
         return Ok(window);
     }
-    // Cemu's own window can't be worked there, and its build with a server isn't out.
-    if cfg!(not(windows)) && super::release::NEXT.download.is_empty() {
-        return Err("Figures don't work with Cemu on Linux yet.".to_string());
+    // Its windows can't be worked there, so only a Cemu with a server will do.
+    if cfg!(not(windows)) && matches!(toy_server(pid), Err(NoServer::OldCemu)) {
+        return Err("Figures on Linux need Omoio's own Cemu. Switch to it in Settings, under Emulators.".to_string());
     }
     let main = main_window(pid).ok_or("Cemu isn't answering. Try again once the game has started.")?;
     let devices = command_when_ready(pid, WINDOW).ok_or("Cemu's portal isn't ready yet. Try again in a moment.")?;
