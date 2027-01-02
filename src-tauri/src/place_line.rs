@@ -10,7 +10,7 @@
 //! and gone with the game. It can't be clicked and never has the front.
 
 use crate::backends::rpcs3::overlay;
-use crate::backends::{Asking, EmulatorBackend};
+use crate::backends::Asking;
 use crate::core::settings::Settings;
 use crate::session::Session;
 use std::path::PathBuf;
