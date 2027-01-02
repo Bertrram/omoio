@@ -369,9 +369,9 @@ struct Seen {
     pad: Pad,
     vendor: Option<u16>,
     product: Option<u16>,
-    /// Whether Windows takes it for an Xbox-style pad, which XInput reads
-    /// too.
-    xbox_like: bool,
+    /// Whether Windows takes it for a gamepad, and so lays out its buttons
+    /// (`answers_through_xinput`).
+    gamepad: bool,
     /// A pad Omoio reads over HID itself that gilrs doesn't list
     /// (`with_unlisted`).
     hid_only: bool,
@@ -384,6 +384,10 @@ struct Seen {
 }
 
 impl Seen {
+    fn answers_through_xinput(&self) -> bool {
+        answers_through_xinput(self.vendor, self.product, self.gamepad)
+    }
+
     fn is_switch_2(&self) -> bool {
         self.vendor.zip(self.product).is_some_and(|(vendor, product)| crate::switch_pro::is_switch_2(vendor, product))
     }
@@ -468,7 +472,7 @@ fn with_unlisted(seen: &mut Vec<Seen>, found: &[(u16, u16)], held: impl Fn((u16,
             },
             vendor: Some(vendor),
             product: Some(product),
-            xbox_like: false,
+            gamepad: false,
             hid_only: true,
             guessed: false,
             held: held((vendor, product), nth),
@@ -502,13 +506,25 @@ fn reported((vendor, product): (u16, u16), nth: usize) -> Vec<&'static str> {
 }
 
 /// Whether a pad gilrs reads is one XInput also answers for. Microsoft's own
-/// are, and so is any pad Windows.Gaming.Input takes for a gamepad, such as a
+/// are, and so is a pad Windows.Gaming.Input takes for a gamepad, such as a
 /// PowerA or PDP Xbox pad: gilrs gives exactly those no uuid
 /// (`Gamepad::new`, `Uuid::nil()` when `WgiGamepad::FromGameController`
 /// succeeds, gilrs-core 0.6.8's `windows_wgi/gamepad.rs`, read 8 October
 /// 2026). Listed twice, the second one took a player of its own.
-fn answers_through_xinput(vendor: Option<u16>, xbox_like: bool) -> bool {
-    vendor == Some(MICROSOFT) || xbox_like
+///
+/// The DualSense and the DualShock 4 are never one. Windows 11 takes them for
+/// gamepads all the same where its own list of pads has them, which goes by
+/// USB ids alone (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\GameInput\Devices`,
+/// build 26300, read 2 January 2027). Omoio showed their buttons as an Xbox
+/// pad's, and hid them beside one.
+fn answers_through_xinput(vendor: Option<u16>, product: Option<u16>, gamepad: bool) -> bool {
+    vendor == Some(MICROSOFT) || (gamepad && crate::sony_pad::reads(vendor, product).is_none())
+}
+
+/// How the buttons of a pad gilrs lists are marked. One XInput answers for is
+/// laid out like an Xbox pad, whoever made it.
+fn listed_family(vendor: Option<u16>, product: Option<u16>, gamepad: bool) -> &'static str {
+    if answers_through_xinput(vendor, product, gamepad) { "xbox" } else { family_of(vendor) }
 }
 
 /// vJoy's USB vendor id, and its product ids: 0xBEAD in Shaul Eizikovich's
@@ -538,11 +554,11 @@ fn is_virtual_joystick(vendor: Option<u16>, product: Option<u16>) -> bool {
 /// (`switch_pro::is_switch_2`). One was "connected but wasnt working at all"
 /// (Discord, ticket 47, 13 November 2026). Nor is one Joy-Con by itself.
 ///
-/// Nor is a pad only HID shows (`with_unlisted`) while an XInput
-/// pad is plugged in: DS4Windows and the like read such a pad and stand an
-/// Xbox pad in for it, and gilrs, which may have missed the pad itself,
-/// had it given to nobody before. It can be picked, and plays as player 1
-/// when nothing else is plugged in.
+/// Nor is a pad only HID shows (`with_unlisted`), or a Sony pad Windows takes
+/// for a gamepad, while an XInput pad is plugged in: DS4Windows and the like
+/// read such a pad and stand an Xbox pad in for it, and Omoio, which missed
+/// the first and hid the second, gave it to nobody before. It can be picked,
+/// and plays as player 1 when nothing else is plugged in.
 pub fn seatable(connected: &[Pad]) -> Vec<Pad> {
     // Only looks at what has been seen, so asking never starts anything.
     let seen = seen().lock().unwrap();
@@ -624,7 +640,7 @@ pub fn in_doubt() -> Vec<Doubt> {
 fn doubts(seen: &[Seen]) -> Vec<Doubt> {
     seen.iter()
         .filter(|s| !(s.hid_only || s.is_switch_2() || is_virtual_joystick(s.vendor, s.product)))
-        .filter(|s| !answers_through_xinput(s.vendor, s.xbox_like))
+        .filter(|s| !s.answers_through_xinput())
         .map(|s| (s, s.vendor == Some(EIGHT_BIT_DO)))
         .filter(|(s, eight_bit_do)| s.guessed || *eight_bit_do)
         .map(|(s, eight_bit_do)| Doubt { name: s.pad.name.clone(), eight_bit_do })
@@ -632,7 +648,7 @@ fn doubts(seen: &[Seen]) -> Vec<Doubt> {
 }
 
 fn may_seat(pad: &Seen, xinput: bool) -> bool {
-    has_a_press(pad) && !(xinput && pad.hid_only)
+    has_a_press(pad) && !(xinput && (pad.hid_only || pad.gamepad))
 }
 
 /// The pads plugged in that the player can be asked to press a button on: all
@@ -933,11 +949,11 @@ fn watch() {
                         let at = named.entry(name.clone()).or_insert(0);
                         let device = format!("{name} {at}");
                         *at += 1;
-                        let xbox_like = pad.uuid() == [0; 16];
+                        let gamepad = pad.uuid() == [0; 16];
                         let ids = (pad.vendor_id(), pad.product_id());
-                        // XInput's pads come laid out by Windows, and
-                        // Omoio knows Sony's and the Pro Controller.
-                        let certain = xbox_like
+                        // A gamepad comes laid out by Windows, and Omoio
+                        // knows Sony's and the Pro Controller.
+                        let certain = gamepad
                             || ids == (Some(NINTENDO), Some(PRO_CONTROLLER))
                             || crate::sony_pad::reads(ids.0, ids.1).is_some();
                         let rests = if certain {
@@ -976,11 +992,11 @@ fn watch() {
                                 device,
                                 name,
                                 handler: "SDL".to_string(),
-                                family: if xbox_like { "xbox" } else { family_of(pad.vendor_id()) }.to_string(),
+                                family: listed_family(ids.0, ids.1, gamepad).to_string(),
                             },
                             vendor: pad.vendor_id(),
                             product: pad.product_id(),
-                            xbox_like,
+                            gamepad,
                             hid_only: false,
                             guessed,
                             held,
@@ -1169,7 +1185,7 @@ fn shown(slots: &[usize], seen: &[Seen], apart: Option<usize>) -> Vec<Pad> {
     let mut found: Vec<Pad> = slots.iter().filter(|&&slot| Some(slot) != apart).map(|&slot| xinput_slot(slot)).collect();
     found.extend(
         seen.iter()
-            .filter(|s| slots.is_empty() || !answers_through_xinput(s.vendor, s.xbox_like))
+            .filter(|s| slots.is_empty() || !s.answers_through_xinput())
             .map(|s| s.pad.clone()),
     );
     found
@@ -1253,7 +1269,7 @@ pub fn held(device: &str) -> Option<Vec<&'static str>> {
 /// can't be told from the host's own there. Those are read through XInput,
 /// so nothing is lost by passing over them.
 fn maybe_the_friends(pad: &Seen, apart: Option<usize>) -> bool {
-    apart.is_some() && answers_through_xinput(pad.vendor, pad.xbox_like)
+    apart.is_some() && pad.answers_through_xinput()
 }
 
 /// `player`'s pad as a game should see it, through their own layout and with
@@ -1585,7 +1601,7 @@ mod tests {
             gilrs_listed("PowerA Nintendo Switch Controller", 0, 0x20D6, 0xA713),
             gilrs_listed("PS5 Controller", 0, SONY, 0x0CE6),
             // In its XInput mode, and in its Switch mode.
-            Seen { xbox_like: true, ..guessed(0x2DC8, 0x310A) },
+            Seen { gamepad: true, ..guessed(0x2DC8, 0x310A) },
             gilrs_listed("Nintendo Switch Pro Controller", 0, NINTENDO, PRO_CONTROLLER),
             guessed(VJOY, VJOY_PRODUCTS[0]),
             guessed(NINTENDO, 0x2069),
@@ -1635,10 +1651,38 @@ mod tests {
 
     #[test]
     fn a_pad_xinput_answers_for_is_known_whoever_made_it() {
-        assert!(answers_through_xinput(Some(MICROSOFT), false));
-        assert!(answers_through_xinput(Some(0x20D6), true), "a PowerA pad Windows takes for a gamepad");
-        assert!(!answers_through_xinput(Some(SONY), false));
-        assert!(!answers_through_xinput(None, false));
+        assert!(answers_through_xinput(Some(MICROSOFT), Some(0x0B13), false));
+        assert!(answers_through_xinput(Some(0x20D6), Some(0x2001), true), "a PowerA pad Windows takes for a gamepad");
+        assert!(!answers_through_xinput(Some(0x20D6), Some(0xA713), false));
+        assert!(!answers_through_xinput(None, None, false));
+    }
+
+    #[test]
+    fn a_sony_pad_has_its_own_signs_also_where_windows_takes_it_for_a_gamepad() {
+        for product in [0x05C4, 0x09CC, 0x0BA0, 0x0CE6, 0x0DF2] {
+            for gamepad in [false, true] {
+                assert!(!answers_through_xinput(Some(SONY), Some(product), gamepad), "{product:04x}");
+                assert_eq!(listed_family(Some(SONY), Some(product), gamepad), "playstation", "{product:04x}");
+            }
+        }
+        // Xbox 360 and Series, PowerA's for the Xbox, Steam's stand-in and
+        // 8BitDo's in its XInput mode.
+        for (vendor, product) in [(MICROSOFT, XBOX_360), (MICROSOFT, 0x0B13), (0x20D6, 0x2001), (0x28DE, 0x11FF), (EIGHT_BIT_DO, 0x310A)] {
+            assert_eq!(listed_family(Some(vendor), Some(product), true), "xbox", "{vendor:04x}:{product:04x}");
+        }
+        assert_eq!(listed_family(Some(NINTENDO), Some(PRO_CONTROLLER), false), "nintendo");
+        assert_eq!(listed_family(Some(EIGHT_BIT_DO), Some(0x6002), false), "generic");
+    }
+
+    /// Two people with one each are two players. Someone with DS4Windows has
+    /// the same two pads, so nobody is given the second by itself.
+    #[test]
+    fn a_dualshock_4_windows_takes_for_a_gamepad_is_shown_beside_an_xbox_pad() {
+        let sony = Seen { gamepad: true, ..gilrs_listed("Sony DualShock4 Gamepad", 0, SONY, 0x05C4) };
+        let seen = [xbox_seen(Vec::new()), sony];
+        assert_eq!(devices(&shown(&[0], &seen, None)), ["XInput Pad #1", "Sony DualShock4 Gamepad 0"]);
+        assert!(has_a_press(&seen[1]) && !may_seat(&seen[1], true) && may_seat(&seen[1], false));
+        assert!(!maybe_the_friends(&seen[1], Some(1)), "a friend's is an Xbox pad");
     }
 
     #[test]
@@ -1826,7 +1870,7 @@ mod tests {
             },
             vendor: Some(vendor),
             product: Some(product),
-            xbox_like: false,
+            gamepad: false,
             hid_only: false,
             guessed: false,
             held: Vec::new(),
@@ -1971,7 +2015,7 @@ mod tests {
 
     /// A pad gilrs lists that XInput answers for too.
     fn xbox_seen(held: Vec<&'static str>) -> Seen {
-        Seen { xbox_like: true, held, ..gilrs_listed("Xbox 360 Controller", 0, MICROSOFT, XBOX_360) }
+        Seen { gamepad: true, held, ..gilrs_listed("Xbox 360 Controller", 0, MICROSOFT, XBOX_360) }
     }
 
     #[test]
