@@ -19,7 +19,7 @@
 - Xbox 360 games, the Xbox 360 versions of Skylanders included. Omoio doesn't run them yet. They are on the plan, after the Linux version.
 - Mac, Linux and the Steam Deck's own system. Omoio runs on Windows only for now. A Linux version is being worked on, and Mac comes after it.
 - A real Portal of Power, if it has to be sure. Omoio can get one ready with one button. Two players have written that theirs works, but we haven't tested it with one ourselves.
-- Better speed. The emulators do the emulation, so Omoio doesn't make a game run faster.
+- Better speed today. The emulators do the emulation, so Omoio doesn't make a game run faster by itself. Omoio Optimized, below, is the plan for that.
 
 ## What it adds if RPCS3, Cemu or Dolphin already works
 
@@ -40,6 +40,13 @@
 - PS3 trophies, play time for every game, and Big Picture for a TV and a controller.
 - Omoio is in English, German, Spanish, French, Italian or Danish, chosen in Settings.
 - Omoio keeps its emulators in folders of its own, so the ones you have stay as they are. It can bring games, saves, trophies and figures over from them.
+
+## Coming: Omoio Optimized
+
+- A mark for games that have passed every test on https://omoio.app/optimized. No game has it yet, and there is no date for the first one.
+- A game also has to let you choose the button for each action and show those buttons in the game. No game meets this yet, and Omoio doesn't offer it today.
+- Among the tests: 4K at 120 frames a second in the three heaviest places, the game played from start to end at 120 without a crash, 50 starts and 100 loads in a row, and at least as fast as in the plain emulator.
+- Each game that passes gets a public test record on omoio.app, with the results, versions, PC and proof.
 
 ## Which Skylanders version to play
 
