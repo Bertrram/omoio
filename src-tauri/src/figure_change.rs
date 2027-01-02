@@ -388,7 +388,10 @@ mod tests {
         let known = of(&one_played(16)).unwrap().unwrap();
         assert_eq!((known.limits.most_level, known.now.level, known.sum.len()), (Some(20), Some(11), 64));
         assert!(of(&made(16, 0)).unwrap().is_none(), "no game has saved to it");
-        assert!(of(&one_played(3400)).unwrap().is_none() && of(&one_played(210)).unwrap().is_none());
+        assert!(of(&one_played(680)).unwrap().is_none() && of(&one_played(210)).unwrap().is_none());
+        let sensei = of(&one_played(601)).unwrap().unwrap();
+        assert_eq!((sensei.limits.most_level, sensei.limits.can_change_upgrades), (Some(20), false));
+        assert!(of(&one_played(3400)).unwrap().unwrap().limits.can_change_upgrades);
         let mut damaged = one_played(16);
         damaged[8 * 16] ^= 1;
         assert_eq!(of(&damaged).err().unwrap().why, Why::Unreadable);

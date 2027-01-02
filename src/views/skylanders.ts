@@ -429,9 +429,7 @@ function details(entry: Entry): HTMLElement[] {
   } else if (saved.length === 0) {
     body.append(node("p", "fig-note", t("Not saved yet. Pick it in the portal menu while a game that takes it is running, and it is saved here.")));
   } else if (figure!.kind === "character") {
-    // Those of the two latest games can't be changed.
-    const later = ["supercharger", "sensei", "villain_sensei"].includes(figure!.class ?? "");
-    body.append(node("p", "fig-note", later ? t("Its level and time played show here once a game has saved to it.") : t("Its level and time played show here once a game has saved to it, and it can be changed then.")));
+    body.append(node("p", "fig-note", t("Its level and time played show here once a game has saved to it, and it can be changed then.")));
   }
 
   if (other) {

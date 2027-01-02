@@ -223,6 +223,8 @@ export interface Changing {
   head: HTMLElement;
   /// Under what the upgrade landed on does.
   foot: HTMLElement;
+  /// False leaves the upgrades out, for a figure that can't have them changed.
+  upgrades: boolean;
   press(one: SkylanderUpgrade, card: HTMLElement): void;
   choose(path: Side): void;
   /// Why it can't be put on another path, if it can't.
@@ -234,6 +236,7 @@ export interface Changing {
 /// their names have been read from a game, to find and draw them anew.
 export function upgradesPage({ figure, known }: Found, again: () => void, nav = false, changing?: Changing): HTMLElement {
   const page = node("section", "up");
+  const tree = changing?.upgrades !== false;
   page.setAttribute("aria-label", t("{name}'s upgrades", { name: figure.name }));
   const of = (kind: SkylanderUpgrade["kind"], side: Side | null = null) => known.upgrades.filter((one) => one.kind === kind && one.path === side);
   const { path } = figure;
@@ -301,7 +304,7 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
   say.append(told, ...(changing ? [changing.foot] : []));
   const body = node("div", "up-tree");
   body.append(top, fork, ways);
-  page.append(head, ...(known.read_from ? [offer(known.read_from, again, nav)] : []), body, say);
+  page.append(head, ...(known.read_from && tree ? [offer(known.read_from, again, nav)] : []), ...(tree ? [body] : []), say);
 
   const cards = [...body.querySelectorAll<HTMLElement>(".up-one")];
   const first = body.querySelector<HTMLElement>(FIRST)!;

@@ -29,7 +29,10 @@ const GOLD = [0, 1000, 5000, 10_000, 25_000, 50_000];
 
 const written = (gold: number) => gold.toLocaleString(locale);
 
-export const changeLabel = (figure: UsedSkylander): string => (figure.half === "bottom" ? t("Change upgrades") : t("Change level and upgrades"));
+export function changeLabel(figure: UsedSkylander): string {
+  if (figure.half === "bottom") return t("Change upgrades");
+  return figure.class?.endsWith("sensei") ? t("Change level and gold") : t("Change level and upgrades");
+}
 
 export const changedText = (name: string): string => t("{name} is changed. The copy from before is kept.", { name });
 export const asItWasText = (name: string): string => t("{name} is as it was.", { name });
@@ -109,9 +112,14 @@ function figureEditor(first: Found, asked: FigureChange, around: Around): Editor
 
   const max = button("small", "max", t("Max out"), () => {
     draft = maxOut(draft, change);
-    changed(draft.path ? null : t("Choose a path to add its upgrades too."));
+    changed(draft.path || !change.can_change_upgrades ? null : t("Choose a path to add its upgrades too."));
   });
-  tells(max, t("Max out"), change.most_level === null ? t("Fills in every upgrade, with those on the chosen path. Nothing is saved yet.") : t("Fills in the highest level, the most gold and every upgrade, with those on the chosen path. Nothing is saved yet."));
+  const fills = () => {
+    if (!change.can_change_upgrades) return t("Fills in the highest level and the most gold. Nothing is saved yet.");
+    if (change.most_level === null) return t("Fills in every upgrade, with those on the chosen path. Nothing is saved yet.");
+    return t("Fills in the highest level, the most gold and every upgrade, with those on the chosen path. Nothing is saved yet.");
+  };
+  tells(max, t("Max out"), fills());
   const head = node("div", "up-set");
   /// Shows the level and the gold as they are to be.
   let paintHead = () => {};
@@ -221,7 +229,7 @@ function figureEditor(first: Found, asked: FigureChange, around: Around): Editor
     paintUpgrades(page, draft.path, (one) => ({ was: bought(from, one), is: bought(draft, one) }));
     const parts = changes();
     if (note) line.replaceChildren(note.text, ...(note.action ? [note.action] : []));
-    else if (parts.length === 0) line.replaceChildren(t("Press an upgrade to add it or take it away."), ...(says ? [` ${says}`] : []));
+    else if (parts.length === 0) line.replaceChildren(change.can_change_upgrades ? t("Press an upgrade to add it or take it away.") : t("Omoio can't change a Sensei's upgrades yet."), ...(says ? [` ${says}`] : []));
     else line.replaceChildren(node("b", "", `${capital(parts.join(", "))}.`), ` ${says ?? t("Omoio keeps a copy of {name} as it is now.", { name })}`);
     line.classList.toggle("bad", note?.bad === true);
     save.textContent = saving ? t("Saving…") : t("Save changes");
@@ -258,6 +266,7 @@ function figureEditor(first: Found, asked: FigureChange, around: Around): Editor
     page = upgradesPage(found, () => void named(), kit !== undefined, {
       head,
       foot,
+      upgrades: change.can_change_upgrades,
       keepsPath,
       press(one, card) {
         const next = press(draft, one);
