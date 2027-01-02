@@ -37,6 +37,7 @@ import { openUpdates } from "../src/components/updatesSheet";
 import * as friend from "../src/coop/session";
 import { watchForOffline } from "../src/offline";
 import { whileStarting } from "../src/starts";
+import { findUpgrades, upgradesPage } from "../src/components/upgrades";
 import { toyLine } from "../src/coop/toy";
 import { figureMenu, hostPuts, joinWords, Offers, type Figures } from "../src/coop/toyFigures";
 import { after, over, start, turnNote } from "../src/coop/visitWords";
@@ -4131,6 +4132,23 @@ async function atFigure(used: UsedSkylander[]): Promise<HTMLElement> {
   await until(() => drawerOf(page).textContent!.includes(used[0].name), "the drawer");
   return page;
 }
+
+test("An upgrade without its picture has its number, and the game is offered to get it from", async () => {
+  const one = (order: number, icon: string | null) => ({ kind: "basic", path: null, order, name: `Name ${order}`, description: "What it does", price: 500, icon, bought: false });
+  const paths = [{ name: "One way", description: "a" }, { name: "Another", description: "b" }];
+  const from = { title_id: "ICONS1", title: "Skylanders Trap Team", again: true };
+  for (const nav of [false, true]) {
+    answer("skylander_upgrades", () => ({ paths, upgrades: [one(1, "/nowhere.png"), one(2, null)], read_from: from }));
+    const page = onScreen(upgradesPage((await findUpgrades(played()))!, () => {}, nav));
+    const without = keyed("upgrade:basic::2", page);
+    check(without.querySelector(".up-number")!.textContent === "2" && !without.querySelector("img") && without.textContent!.includes("Name 2"), without.textContent!);
+    const offer = page.querySelector(".up-offer")!.textContent!;
+    check(offer.includes("missing their picture") && offer.includes("Get pictures again"), offer);
+    answer("skylander_upgrades", () => ({ paths: [], upgrades: [], read_from: from }));
+    const numbered = upgradesPage((await findUpgrades(played()))!, () => {}, nav).querySelector(".up-offer")!.textContent!;
+    check(numbered.includes("to see what these upgrades are"), numbered);
+  }
+});
 
 const keyed = <T extends HTMLElement = HTMLButtonElement>(key: string, within: ParentNode = document) => within.querySelector<T>(`[data-key="${key}"]`)!;
 

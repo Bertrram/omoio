@@ -43,6 +43,8 @@ const LATE: u64 = 30;
 #[derive(Deserialize)]
 struct Read {
     version: u32,
+    /// The reader's version. Those up to v0.7.0 don't say.
+    reader: Option<String>,
     characters: Vec<Character>,
 }
 
@@ -113,7 +115,7 @@ pub struct SkylanderUpgrades {
     /// Empty when no game Omoio has read knows them, and the page numbers
     /// them as the figure's file does.
     upgrades: Vec<Upgrade>,
-    /// Only while there are none.
+    /// While there are none, or an older reader left out some of their icons.
     read_from: Option<Source>,
 }
 
@@ -177,6 +179,12 @@ fn combined(folder: &Path, character: Character, variant: u16, progress: &Progre
 fn read(folder: &Path) -> Option<Read> {
     let found: Read = serde_json::from_slice(&std::fs::read(folder.join(FILE)).ok()?).ok()?;
     (found.version == VERSION).then_some(found)
+}
+
+/// Whether one of a character's icons is missing. Trap Team itself has none
+/// for a few Wow Pows.
+fn lacks_icons(character: &Character) -> bool {
+    character.upgrades.iter().any(|one| one.kind != Kind::WowPow && one.icon.is_none())
 }
 
 /// Whether the reader knows this game's upgrades.
@@ -284,8 +292,9 @@ pub(crate) fn sources(data: &Path, library: &Library, last: Option<&str>, wanted
 /// The upgrades of a saved Skylander, by its file. Two can have one name, as
 /// Spyro.sky and Spyro.bin. `None` for a figure that has none to
 /// show: not a Skylander's, or one no game has written to.
-/// `can_read` is whether the reader Omoio fetches writes upgrades at all.
-pub fn of(data: &Path, figure: &Path, can_read: bool) -> Option<SkylanderUpgrades> {
+/// `can_read` is whether the reader Omoio fetches writes upgrades at all, and
+/// `all_icons` whether it has the icons the ones before it left out.
+pub fn of(data: &Path, figure: &Path, can_read: bool, all_icons: bool) -> Option<SkylanderUpgrades> {
     // Looked for among the files rather than made into a path.
     let figure = std::fs::read_dir(data.join("figures"))
         .ok()?
@@ -313,10 +322,15 @@ pub fn of(data: &Path, figure: &Path, can_read: bool) -> Option<SkylanderUpgrade
         .collect();
     folders.sort_by(|a, b| b.cmp(a));
     for (_, _, folder) in &folders {
-        let found = read(folder).and_then(|read| read.characters.into_iter().find(|character| character.id == id));
-        if let Some(character) = found {
-            return Some(combined(folder, character, variant, &progress));
+        let Some(Read { reader, characters, .. }) = read(folder) else { continue };
+        let Some(character) = characters.into_iter().find(|character| character.id == id) else { continue };
+        let left_out = all_icons && reader.is_none() && lacks_icons(&character);
+        let mut found = combined(folder, character, variant, &progress);
+        if left_out {
+            let same = |game: &library::Game| known(game).filter(|_| folder.file_name().is_some_and(|name| *game.title_id == *name));
+            found.read_from = sources(data, &library, None, same, |_| false).0.into_iter().next();
         }
+        return Some(found);
     }
 
     let read_from = can_read
@@ -445,7 +459,7 @@ mod tests {
         }
 
         fn of(&self, name: &str) -> Option<SkylanderUpgrades> {
-            of(&self.0, Path::new(&format!("{name}.sky")), true)
+            of(&self.0, Path::new(&format!("{name}.sky")), true, true)
         }
 
         fn from(&self) -> Option<String> {
@@ -486,7 +500,7 @@ mod tests {
         write(&mut other, 8, 1, [0u8; 336]);
         data.write("figures/My Bash.bin", &encrypted(&other));
         assert!(bought(&data.of("My Bash").unwrap(), Kind::Basic, None)[0]);
-        assert_eq!(bought(&of(&data.0, Path::new("My Bash.bin"), true).unwrap(), Kind::Basic, None), [false; 4]);
+        assert_eq!(bought(&of(&data.0, Path::new("My Bash.bin"), true, true).unwrap(), Kind::Basic, None), [false; 4]);
     }
 
     #[test]
@@ -509,7 +523,7 @@ mod tests {
         let found = data.of("My Bash").unwrap();
         assert!(found.upgrades.is_empty() && found.paths.is_empty());
         assert_eq!(found.read_from, source("BLES02055", Game::TrapTeam, false), "the newest, and the PS3's needs no copy");
-        assert_eq!(of(&data.0, Path::new("My Bash.sky"), false).unwrap().read_from, None, "with a reader that has none to give");
+        assert_eq!(of(&data.0, Path::new("My Bash.sky"), false, true).unwrap().read_from, None, "with a reader that has none to give");
 
         data.write("figure-pictures/BLES01689/4-0000.png", b"");
         used_in(&data.0, "My Bash.sky", "BLES01689");
@@ -524,6 +538,25 @@ mod tests {
         }
         assert_eq!(data.of("My Bash").unwrap().read_from, None);
         assert!(!data.0.join("figure-pictures/BLES01860/upgrades.json").exists(), "a later reader may know its upgrades");
+    }
+
+    #[test]
+    fn icons_an_older_reader_left_out_are_asked_for_again() {
+        let data = Data::new("icons");
+        let without = character(4).replace(r#","icon":"upgrades/4-2.png""#, "");
+        let put = |text: String| data.write("figure-pictures/WUD1/upgrades.json", text.as_bytes());
+
+        put(file(&[without.clone()]));
+        let found = data.of("My Bash").unwrap();
+        assert_eq!((found.upgrades[1].words.name.as_str(), &found.upgrades[1].icon), ("basic 2", &None), "its name is shown all the same");
+        let same = Source { title_id: "WUD1".to_string(), title: Game::TrapTeam.name(), again: true };
+        assert_eq!(found.read_from, Some(same), "the game it was read from");
+        assert_eq!(of(&data.0, Path::new("My Bash.sky"), true, false).unwrap().read_from, None, "with a reader that leaves them out too");
+
+        put(file(&[without]).replace(r#""version":1"#, r#""version":1,"reader":"0.8.0""#));
+        assert_eq!(data.of("My Bash").unwrap().read_from, None, "a newer reader found none either");
+        put(file(&[character(4)]));
+        assert_eq!(data.of("My Bash").unwrap().read_from, None, "only a Wow Pow has none, as in the game");
     }
 
     #[test]
@@ -543,7 +576,7 @@ mod tests {
         let data = PathBuf::from(std::env::var("OMOIO_DATA").unwrap());
         let names = std::fs::read_dir(data.join("figures")).unwrap().flatten();
         let all: BTreeMap<String, SkylanderUpgrades> =
-            names.filter_map(|entry| Some((entry.file_name().to_string_lossy().into_owned(), of(&data, &entry.path(), true)?))).collect();
+            names.filter_map(|entry| Some((entry.file_name().to_string_lossy().into_owned(), of(&data, &entry.path(), true, true)?))).collect();
         println!("\nREAL {}", serde_json::to_string(&all).unwrap());
     }
 }
