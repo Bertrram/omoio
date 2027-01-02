@@ -134,10 +134,11 @@ export function findGroups(kind: FindKind, finds: SkylanderFinds, collected: Col
   return groups.sort((a, b) => tells(b) - tells(a));
 }
 
-/// The games to read some from, for the chosen one or all.
+/// The games to read some from, for the chosen one or all. One that is
+/// `missing` some may have them all of the other kind.
 export function findSources(kind: FindKind, finds: SkylanderFinds, game: SkylandersGame | ""): SkylanderFinds["read_from"] {
-  const wanting = finds.games.filter((each) => each[SETS[kind]]?.length === 0 && (!game || each.game === game));
-  return finds.read_from.filter(({ title }) => wanting.some((each) => isNamed(title, each.game)));
+  const lacks = (found: Find[] | null, missing: boolean) => found !== null && (missing ? found.some(({ picture }) => !picture) : found.length === 0);
+  return finds.read_from.filter(({ title, missing }) => finds.games.some((each) => (!game || each.game === game) && isNamed(title, each.game) && lacks(each[SETS[kind]], missing)));
 }
 
 /// The newest game left out of those for its encrypted disc image.

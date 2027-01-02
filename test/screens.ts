@@ -3631,10 +3631,14 @@ function hatOf(id: number, name: string, read: ReadHat["read"], picture: string 
   return { id, name, picture, games: read.map(({ game }) => game), read, where: [] };
 }
 
+/// A game with pictures to read, never read before unless it says so, and what
+/// the library has of it.
+type Offered = { title_id: string; title: string; again?: boolean; missing?: boolean; console?: string; available?: boolean };
+
 /// The Skylanders page at its hats, with these figures, what was read and
 /// what the saves say.
-async function atHats(used: UsedSkylander[], read: Partial<SkylanderHats>, collected: CollectedHats[] = []): Promise<HTMLElement> {
-  const hats: SkylanderHats = { hats: [], names: {}, read_from: [], locked: null, ...read };
+async function atHats(used: UsedSkylander[], read: Omit<Partial<SkylanderHats>, "read_from"> & { read_from?: Offered[] }, collected: CollectedHats[] = []): Promise<HTMLElement> {
+  const hats: SkylanderHats = { hats: [], names: {}, locked: null, ...read, read_from: (read.read_from ?? []).map((from) => ({ again: false, missing: false, ...from })) };
   const figure = (id: number) => {
     const saved = used.filter((each) => each.id === id).map(({ name, file }) => ({ name, file, at: 1 }));
     return { id, variant: 0, name: saved[0].name, kind: "character", element: "fire", class: null, half: null, games: ["giants"], nintendo_only: false, picture: null, saved } as unknown as CollectedFigure;
@@ -3645,7 +3649,7 @@ async function atHats(used: UsedSkylander[], read: Partial<SkylanderHats>, colle
   answer("villains", () => []);
   answer("skylander_hats", () => hats);
   answer("collected_hats", () => collected);
-  store.setGames((hats.read_from as (SkylanderHats["read_from"][number] & Partial<Game>)[]).map((from) => ({ ...OWNED, available: true, ...from }) as Game));
+  store.setGames(hats.read_from.map((from) => ({ ...OWNED, available: true, ...from }) as Game));
   store.setView("library");
   const page = onScreen(skylandersPlace);
   store.setView("skylanders");
@@ -3944,6 +3948,18 @@ test("Stop keeps the hats from being read by themselves again", async () => {
   await settle();
 });
 
+test("Hats an older read left without a picture offer the game again, in words of their own", async () => {
+  localStorage.setItem("pictures-stopped-HATS12", "yes");
+  const from = { hats: threeHats(), read_from: [{ title_id: "HATS12", title: "Skylanders Trap Team", again: true, missing: true }] };
+  const page = await atHats([rocky()], from);
+  check(readBox(page).textContent!.includes("Some pictures from Skylanders Trap Team are missing") && !readBox(page).classList.contains("alone"), readBox(page).textContent!);
+  const read = reading();
+  buttonSaying("Get pictures again", page).click();
+  await until(() => reads() === 1, "the read");
+  read.fail("over");
+  await settle();
+});
+
 const COPY = { copy: { need: 20 * 2 ** 30, free: 60 * 2 ** 30 } };
 
 test("A copy that was told of on a game's page isn't made by the Skylanders page, or by Get pictures", async () => {
@@ -3954,7 +3970,7 @@ test("A copy that was told of on a game's page isn't made by the Skylanders page
     return COPY;
   });
   await readFigures("HATS10");
-  const from = { read_from: [{ title_id: "HATS10", title: "Skylanders Imaginators", console: "wiiu" } as SkylanderHats["read_from"][number]] };
+  const from = { read_from: [{ title_id: "HATS10", title: "Skylanders Imaginators", console: "wiiu" }] };
   const page = await atHats([rocky()], from);
   await settle();
   check(asked.length === 1, "the page asked again by itself");
@@ -4003,7 +4019,7 @@ test("A game stopped before Omoio was opened again says how asking for it went",
   for (const [id, title] of [["HATS12", "Skylanders Giants"], ["HATS13", "Skylanders Imaginators"]]) {
     localStorage.setItem(`pictures-stopped-${id}`, "yes");
     const read = reading();
-    const page = await atHats([rocky()], { read_from: [{ title_id: id, title, console: "wiiu" } as SkylanderHats["read_from"][number]] });
+    const page = await atHats([rocky()], { read_from: [{ title_id: id, title, console: "wiiu" }] });
     await settle();
     check(reads() === (id === "HATS12" ? 0 : 1) && readBox(page).textContent!.includes("You stopped it."), readBox(page).textContent!);
     buttonSaying("Get pictures", page).click();
@@ -4064,7 +4080,7 @@ test("Where no hat picture can come from is said plainly", async () => {
   check(readBox(none).textContent!.includes("Imaginators, SuperChargers, SWAP Force or Trap Team on Wii U, SWAP Force, Trap Team or Giants on PS3, or Spyro's Adventure on Wii") && !readBox(none).querySelector("button"), readBox(none).textContent!);
   const locked = await atHats([rocky()], { locked: "Skylanders Trap Team" }, []);
   check(readBox(locked).textContent!.includes("from Skylanders Trap Team") && readBox(locked).textContent!.includes("encrypted PS3 disc image") && !readBox(locked).textContent!.includes("your own copy"), readBox(locked).textContent!);
-  const away = await atHats([rocky()], { read_from: [{ title_id: "HATS7", title: "Skylanders Trap Team", available: false } as SkylanderHats["read_from"][number]] }, []);
+  const away = await atHats([rocky()], { read_from: [{ title_id: "HATS7", title: "Skylanders Trap Team", available: false }] }, []);
   check(readBox(away).textContent!.includes("Connect its drive"), readBox(away).textContent!);
   await settle();
   check(reads() === 0, "with its drive away");
@@ -4158,7 +4174,7 @@ async function atFigure(used: UsedSkylander[]): Promise<HTMLElement> {
 test("An upgrade without its picture has its number, and the game is offered to get it from", async () => {
   const one = (order: number, icon: string | null) => ({ kind: "basic", path: null, order, name: `Name ${order}`, description: "What it does", price: 500, icon, bought: false });
   const paths = [{ name: "One way", description: "a" }, { name: "Another", description: "b" }];
-  const from = { title_id: "ICONS1", title: "Skylanders Trap Team", again: true };
+  const from = { title_id: "ICONS1", title: "Skylanders Trap Team", again: true, missing: true };
   for (const nav of [false, true]) {
     answer("skylander_upgrades", () => ({ paths, upgrades: [one(1, "/nowhere.png"), one(2, null)], read_from: from }));
     const page = onScreen(upgradesPage((await findUpgrades(played()))!, () => {}, nav));

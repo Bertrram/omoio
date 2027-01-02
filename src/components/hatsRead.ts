@@ -1,4 +1,4 @@
-import { EMULATOR_OF, type Game, type SkylanderHats } from "../api";
+import { EMULATOR_OF, type Game, type PictureSource as Source } from "../api";
 import { node } from "../menu/dom";
 import { store } from "../state";
 import { said, t } from "../language";
@@ -8,8 +8,6 @@ import { mayReadNow } from "./readAlone";
 /// Gets the pictures of the hats, trinkets and Legendary Treasures by itself
 /// while the Skylanders page is open, one game at a time, and says on the page
 /// how that goes. The same read brings the figures' pictures and the upgrades.
-
-type Source = SkylanderHats["read_from"][number];
 
 /// The player pressed Stop, so nothing else starts by itself either until
 /// they ask for one or open Omoio again.
@@ -95,7 +93,8 @@ interface Says {
 
 function says(source: Source, read: FigureRead): Says {
   const { title: game } = source;
-  const notYet = t("The pictures haven't been taken from {game} yet", { game });
+  const notYet = source.missing ? t("Some pictures from {game} are missing", { game }) : t("The pictures haven't been taken from {game} yet", { game });
+  const get = source.missing ? t("Get pictures again") : t("Get pictures");
   const inLibrary = gameOf(source);
   if (read.running && read.step === "copy") {
     return { title: t("Making a temporary copy of {game}", { game }), text: t("The pictures are taken from it, and then Omoio deletes it."), button: t("Stop"), percent: read.percent };
@@ -119,9 +118,9 @@ function says(source: Source, read: FigureRead): Says {
         : t("Do you want them here? {emulator} has to make a temporary copy of the game first, and can't run a game meanwhile. It needs {need} for a few minutes, and {free} is free. Omoio deletes it afterwards.", { emulator: EMULATOR_OF[inLibrary.console], need, free });
     return { title: notYet, text, button: t("Make a copy"), percent: null };
   }
-  if (wasStopped(source.title_id)) return { title: notYet, text: t("You stopped it. Do you want them here?"), button: t("Get pictures"), percent: null };
+  if (wasStopped(source.title_id)) return { title: notYet, text: t("You stopped it. Do you want them here?"), button: get, percent: null };
   if (read.said) return { title: t("Couldn't take the pictures from {game}", { game }), text: said(read.said), button: t("Try again"), percent: null };
-  return { title: notYet, text: t("Do you want them here?"), button: t("Get pictures"), percent: null };
+  return { title: notYet, text: t("Do you want them here?"), button: get, percent: null };
 }
 
 /// Which games give hat pictures, where none in the library has any to give.

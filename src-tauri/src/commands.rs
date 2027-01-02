@@ -4140,7 +4140,7 @@ pub async fn skylander_upgrades(app: AppHandle, path: String) -> Result<Option<c
 /// What every hat read from the user's games does, for the Skylanders page.
 #[tauri::command]
 pub async fn skylander_hats(app: AppHandle) -> Result<crate::hat_stats::Overview, String> {
-    off_the_window(move || Ok(crate::hat_stats::overview(&omoio_data_dir(&app)?, crate::figure_pictures::READS_HATS))).await?
+    off_the_window(move || Ok(crate::hat_stats::overview(&omoio_data_dir(&app)?, crate::figure_pictures::READS_HATS, crate::figure_pictures::READS_ALL_ICONS))).await?
 }
 
 /// Which hats, trinkets and Legendary Treasures the player has in each of

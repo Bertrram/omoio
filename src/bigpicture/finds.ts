@@ -134,9 +134,11 @@ const listOf = (kind: Kind, from: Things, game: SkylandersGame | "", around: Aro
 function unread(kind: Kind, { hats: { hats }, finds }: Things, game: SkylandersGame | ""): [string, string] | null {
   const sources = kind === "hat" ? hats.read_from : findSources(kind, finds, game);
   if (sources.length > 0) {
-    // The PS3's copy and the Wii U's have one title.
-    const titles = [...new Set(sources.map(({ title }) => title))];
-    return [t("The pictures haven't been taken from {game} yet", { game: list(titles) }), t("Open the Skylanders page on the desktop to get them.")];
+    // What isn't there at all before what is missing some. The PS3's copy and
+    // the Wii U's have one title.
+    const unread = sources.filter(({ missing }) => !missing);
+    const game = list([...new Set((unread.length > 0 ? unread : sources).map(({ title }) => title))]);
+    return [unread.length > 0 ? t("The pictures haven't been taken from {game} yet", { game }) : t("Some pictures from {game} are missing", { game }), t("Open the Skylanders page on the desktop to get them.")];
   }
   if (kind === "hat" && hats.hats.some(({ picture }) => picture)) return null;
   const locked = kind === "hat" ? hats.locked : findLocked(kind, finds, game);

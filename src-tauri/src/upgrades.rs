@@ -106,6 +106,8 @@ pub struct Source {
     /// Its pictures were read before, by a reader that left out what is
     /// looked for.
     again: bool,
+    /// Some of what is looked for is there, and only the rest is missing.
+    missing: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -194,11 +196,13 @@ fn known(game: &library::Game) -> Option<Game> {
 
 /// Notes that a game's pictures have been read and gave no upgrades, so the
 /// page doesn't ask for them again. Only for a game the reader knows the
-/// upgrades of: another's may come with a later reader.
-pub fn note_none(game: &library::Game, folder: &Path) {
+/// upgrades of: another's may come with a later reader. `all_icons` is whether
+/// this one leaves out nothing it could have, as its own file would say.
+pub fn note_none(game: &library::Game, folder: &Path, all_icons: bool) {
     let file = folder.join(FILE);
     if known(game).is_some() && !file.exists() {
-        let _ = std::fs::write(file, format!(r#"{{"version":{VERSION},"characters":[]}}"#));
+        let reader = if all_icons { r#""reader":"","# } else { "" };
+        let _ = std::fs::write(file, format!(r#"{{"version":{VERSION},{reader}"characters":[]}}"#));
     }
 }
 
@@ -279,7 +283,7 @@ pub(crate) fn sources(data: &Path, library: &Library, last: Option<&str>, wanted
         let locked = game.console == Console::Ps3
             && crate::import::is_image(&game.path)
             && crate::backends::rpcs3::image_encrypted(&game.path);
-        let own = Source { title_id: game.title_id.clone(), title: which.name(), again: folder.is_dir() };
+        let own = Source { title_id: game.title_id.clone(), title: which.name(), again: folder.is_dir(), missing: false };
         // Of two of the same game, the one that needs no copy first.
         Some(((last == Some(&*game.title_id), which, game.console == Console::Ps3), locked, own))
     };
@@ -287,6 +291,25 @@ pub(crate) fn sources(data: &Path, library: &Library, last: Option<&str>, wanted
     found.sort_by_key(|(rank, ..)| std::cmp::Reverse(*rank));
     let (locked, open): (Vec<_>, Vec<_>) = found.into_iter().partition(|(_, locked, _)| *locked);
     (open.into_iter().map(|(.., own)| own).collect(), locked.into_iter().map(|(.., own)| own.title).collect())
+}
+
+/// `sources` for games read before that gave only some of what is looked for.
+fn the_rest(data: &Path, library: &Library, wanted: impl Fn(&library::Game) -> Option<Game>) -> Vec<Source> {
+    let (found, _) = sources(data, library, None, wanted, |_| false);
+    found.into_iter().map(|from| Source { missing: true, ..from }).collect()
+}
+
+/// The games an older reader left out pictures of that the one Omoio fetches
+/// now has, as long as the page is without some of them (`lacks`): Trap Team
+/// on the Wii U, of which the readers up to v0.7.0 drew 35 of the 242 hats, 2
+/// of the 33 trinkets and no treasure. Its upgrades' file says which reader it
+/// was, so each is asked for once. Any other game gives what it gave before.
+pub(crate) fn left_out(data: &Path, library: &Library, lacks: impl Fn(&library::Game) -> bool) -> Vec<Source> {
+    let older = |game: &library::Game| {
+        let folder = data.join("figure-pictures").join(&game.title_id);
+        is_plain_id(&game.title_id) && read(&folder).is_some_and(|read| read.reader.is_none())
+    };
+    the_rest(data, library, |game| known(game).filter(|&which| (game.console, which) == (Console::WiiU, Game::TrapTeam) && older(game) && lacks(game)))
 }
 
 /// The upgrades of a saved Skylander, by its file. Two can have one name, as
@@ -328,7 +351,7 @@ pub fn of(data: &Path, figure: &Path, can_read: bool, all_icons: bool) -> Option
         let mut found = combined(folder, character, variant, &progress);
         if left_out {
             let same = |game: &library::Game| known(game).filter(|_| folder.file_name().is_some_and(|name| *game.title_id == *name));
-            found.read_from = sources(data, &library, None, same, |_| false).0.into_iter().next();
+            found.read_from = the_rest(data, &library, same).into_iter().next();
         }
         return Some(found);
     }
@@ -519,7 +542,7 @@ mod tests {
     #[test]
     fn pictures_from_before_ask_to_be_read_again_once() {
         let data = Data::new("again");
-        let source = |id: &str, game: Game, again| Some(Source { title_id: id.to_string(), title: game.name(), again });
+        let source = |id: &str, game: Game, again| Some(Source { title_id: id.to_string(), title: game.name(), again, missing: false });
         let found = data.of("My Bash").unwrap();
         assert!(found.upgrades.is_empty() && found.paths.is_empty());
         assert_eq!(found.read_from, source("BLES02055", Game::TrapTeam, false), "the newest, and the PS3's needs no copy");
@@ -534,7 +557,7 @@ mod tests {
         for game in library.games() {
             let folder = data.0.join("figure-pictures").join(&game.title_id);
             std::fs::create_dir_all(&folder).unwrap();
-            note_none(game, &folder);
+            note_none(game, &folder, false);
         }
         assert_eq!(data.of("My Bash").unwrap().read_from, None);
         assert!(!data.0.join("figure-pictures/BLES01860/upgrades.json").exists(), "a later reader may know its upgrades");
@@ -549,7 +572,7 @@ mod tests {
         put(file(&[without.clone()]));
         let found = data.of("My Bash").unwrap();
         assert_eq!((found.upgrades[1].words.name.as_str(), &found.upgrades[1].icon), ("basic 2", &None), "its name is shown all the same");
-        let same = Source { title_id: "WUD1".to_string(), title: Game::TrapTeam.name(), again: true };
+        let same = Source { title_id: "WUD1".to_string(), title: Game::TrapTeam.name(), again: true, missing: true };
         assert_eq!(found.read_from, Some(same), "the game it was read from");
         assert_eq!(of(&data.0, Path::new("My Bash.sky"), true, false).unwrap().read_from, None, "with a reader that leaves them out too");
 
@@ -557,6 +580,28 @@ mod tests {
         assert_eq!(data.of("My Bash").unwrap().read_from, None, "a newer reader found none either");
         put(file(&[character(4)]));
         assert_eq!(data.of("My Bash").unwrap().read_from, None, "only a Wow Pow has none, as in the game");
+    }
+
+    #[test]
+    fn only_trap_team_on_the_wii_u_has_more_to_give_and_it_is_asked_once() {
+        let data = Data::new("left-out");
+        let library = Library::load(&data.0.join("library.json"));
+        let asked = |lacks| left_out(&data.0, &library, |_| lacks).into_iter().map(|from| (from.title_id, from.again, from.missing)).collect::<Vec<_>>();
+        assert!(asked(true).is_empty(), "never read, which is asked for as before");
+        for game in library.games() {
+            let folder = data.0.join("figure-pictures").join(&game.title_id);
+            std::fs::create_dir_all(&folder).unwrap();
+            note_none(game, &folder, false);
+        }
+        assert_eq!(asked(true), [("WUD1".to_string(), true, true)]);
+        assert!(asked(false).is_empty(), "every picture is there");
+
+        data.write("figure-pictures/WUD1/upgrades.json", file(&[character(4)]).replace(r#""version":1"#, r#""version":1,"reader":"0.7.1""#).as_bytes());
+        assert!(asked(true).is_empty(), "read by the one that has them");
+        let folder = data.0.join("figure-pictures/WUD1");
+        std::fs::remove_file(folder.join(FILE)).unwrap();
+        note_none(library.games().iter().find(|game| game.title_id == "WUD1").unwrap(), &folder, true);
+        assert!(asked(true).is_empty(), "and that gave no upgrades");
     }
 
     #[test]

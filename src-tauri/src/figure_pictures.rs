@@ -56,8 +56,9 @@ pub const READS_HATS: bool = true;
 /// SWAP Force's hats. v0.6.0 does neither. This goes with the address and
 /// fingerprint too.
 pub const READS_FINDS: bool = true;
-/// Whether it reads every icon of the upgrades from Trap Team on the Wii U.
-/// Up to v0.7.0 those in the Wii U's DXT1 are left out. This goes with the
+/// Whether it reads every icon of the upgrades from Trap Team on the Wii U, and
+/// the pictures of all its hats, trinkets and treasures. Up to v0.7.0 the icons
+/// in the Wii U's DXT1 are left out, and most of the others. This goes with the
 /// address and fingerprint too.
 pub const READS_ALL_ICONS: bool = false;
 
@@ -697,7 +698,7 @@ fn read_pictures(app: &AppHandle, reader: &Path, game: &Game, copy: &Path, folde
         return Err(NONE_FOUND.to_string());
     }
     if READS_UPGRADES {
-        crate::upgrades::note_none(game, &fresh);
+        crate::upgrades::note_none(game, &fresh, READS_ALL_ICONS);
     }
     if READS_HATS {
         crate::hat_stats::keep(folder, &fresh);

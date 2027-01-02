@@ -282,7 +282,7 @@ export const FINDS: [string, () => Promise<void>][] = [
       line("Legendary Treasures")!.click();
       say(stage().includes("Couldn't take the pictures from Skylanders Giants"), stage());
       choose("");
-      await open({ finds: { games: [UNREAD], read_from: [{ title_id: "FINDS1", title: "Skylanders Trap Team", again: false }] } });
+      await open({ finds: { games: [UNREAD], read_from: [{ title_id: "FINDS1", title: "Skylanders Trap Team", again: false, missing: false }] } });
       line("Trinkets")!.click();
       say(stage().includes("The pictures haven't been taken from Skylanders Trap Team yet"), stage());
     },
@@ -355,13 +355,32 @@ export const FINDS: [string, () => Promise<void>][] = [
   [
     "Big Picture sends the player to the desktop for a copy that isn't read yet",
     async () => {
-      const { screen, first, press } = await onTv({ finds: { games: [UNREAD], read_from: [{ title_id: "FINDS1", title: "Skylanders Trap Team", again: false }] } });
+      const { screen, first, press } = await onTv({ finds: { games: [UNREAD], read_from: [{ title_id: "FINDS1", title: "Skylanders Trap Team", again: false, missing: false }] } });
       await press("things:trinket");
       say(first() === "none" && screen().includes("The pictures haven't been taken from Skylanders Trap Team yet") && screen().includes("on the desktop"), `${first()}: ${screen()}`);
-      const copy = (title_id: string) => ({ title_id, title: "Skylanders Trap Team", again: false });
+      const copy = (title_id: string) => ({ title_id, title: "Skylanders Trap Team", again: false, missing: false });
       const two = await onTv({ finds: { games: [UNREAD], read_from: [copy("FINDS1"), copy("FINDS2")] } });
       await two.press("things:trinket");
       say(two.screen().includes("haven't been taken from Skylanders Trap Team yet"), two.screen());
+    },
+  ],
+  [
+    "A list an older read left without some pictures offers the game again, and a whole one doesn't",
+    async () => {
+      const from = { title_id: "FINDS3", title: "Skylanders Trap Team", again: true, missing: true };
+      const drawn = { ...TRAP_TEAM, treasures: TRAP_TEAM.treasures!.map((each) => ({ ...each, picture: "there.png" })) };
+      const bare = { ...drawn, trinkets: TRAP_TEAM.trinkets!.map((each) => ({ ...each, picture: null })) };
+      await open({ finds: { games: [bare], read_from: [from] } });
+      line("Trinkets")!.click();
+      say(stage().includes("Some pictures from Skylanders Trap Team are missing") && names() !== "", stage());
+      line("Legendary Treasures")!.click();
+      say(!stage().includes("are missing") && names() !== "", stage());
+      const { screen, press, back } = await onTv({ finds: { games: [bare], read_from: [from] } });
+      await press("things:trinket");
+      say(screen().includes("Some pictures from Skylanders Trap Team are missing. Open the Skylanders page on the desktop"), screen());
+      back();
+      await press("things:treasure");
+      say(!screen().includes("are missing."), screen());
     },
   ],
 ];

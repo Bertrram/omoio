@@ -2545,6 +2545,16 @@ export interface HatBonuses {
   critical_damage: number;
 }
 
+/// A game in the library to read names and pictures from.
+export interface PictureSource {
+  title_id: string;
+  title: string;
+  /// Its pictures were read before, without what is looked for.
+  again: boolean;
+  /// Some of it is there, and an older reader left out the rest.
+  missing: boolean;
+}
+
 /// Every hat read from the player's games, by number.
 export interface SkylanderHats {
   hats: {
@@ -2563,7 +2573,7 @@ export interface SkylanderHats {
   names: Record<number, string>;
   /// The games in the library with hats to read, newer than those read, the
   /// newest first. The next is for when that one can't be read.
-  read_from: { title_id: string; title: string }[];
+  read_from: PictureSource[];
   /// The newest left out of those because its disc image is encrypted.
   locked: string | null;
 }
@@ -2625,7 +2635,7 @@ export interface SkylanderFinds {
   /// kind the game doesn't have, and empty until it has been read.
   games: { game: SkylandersGame; trinkets: Find[] | null; treasures: Find[] | null }[];
   /// The games with some to read, the newest first.
-  read_from: { title_id: string; title: string; again: boolean }[];
+  read_from: PictureSource[];
   /// Those left out of those because their disc image is encrypted, the
   /// newest first.
   locked: string[];
@@ -2707,7 +2717,7 @@ export interface SkylanderUpgrades {
   upgrades: SkylanderUpgrade[];
   /// While there are none, or some lack an icon the game has: a game in the
   /// library to get them from. `again` is one whose pictures were got before.
-  read_from: { title_id: string; title: string; again: boolean } | null;
+  read_from: PictureSource | null;
 }
 
 /// What a saved Skylander's upgrades are, by its file. Null for one

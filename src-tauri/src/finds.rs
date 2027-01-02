@@ -12,7 +12,7 @@ use crate::commands::{library_path, omoio_data_dir};
 use crate::core::console::Console;
 use crate::core::figures::{self, Game};
 use crate::core::library::{self, Library};
-use crate::figure_pictures::{png_names, READS_FINDS};
+use crate::figure_pictures::{png_names, READS_ALL_ICONS, READS_FINDS};
 use crate::upgrades::{self, Source};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -136,7 +136,8 @@ struct InGame {
 pub struct Overview {
     /// The games in the library that have any, the newest first.
     games: Vec<InGame>,
-    /// Those with some to read, the newest first.
+    /// Those with some to read, the newest first, and then those an older
+    /// reader left out pictures of (`upgrades::left_out`).
     read_from: Vec<Source>,
     /// Those left out of those because their disc image is encrypted, the
     /// newest first.
@@ -201,8 +202,9 @@ fn is_read(folder: &Path, game: Game) -> bool {
     Kind::of(game).all(|kind| read(folder, kind).is_some() && folder.join(kind.name()).is_dir())
 }
 
-/// `can_read` is whether the reader Omoio fetches writes them at all.
-fn overview(data: &Path, library: &Library, can_read: bool) -> Overview {
+/// `can_read` is whether the reader Omoio fetches writes them at all, and
+/// `all_pictures` whether it has the pictures the ones before it left out.
+fn overview(data: &Path, library: &Library, can_read: bool, all_pictures: bool) -> Overview {
     let pictures = data.join("figure-pictures");
     let folder = |game: &library::Game| library::is_plain_id(&game.title_id).then(|| pictures.join(&game.title_id));
     let present: BTreeSet<Game> = library.games().iter().filter_map(known).collect();
@@ -211,13 +213,20 @@ fn overview(data: &Path, library: &Library, can_read: bool) -> Overview {
         let of = |kind: Kind| kind.is_in(which).then(|| list(&folders, kind));
         InGame { game: which, trinkets: of(Kind::Trinkets), treasures: of(Kind::Treasures) }
     });
-    let games = games.collect();
+    let games: Vec<InGame> = games.collect();
     // One copy of a game that gave some of each leaves the others nothing to
     // give, and one that gave none leaves them to be tried.
     let gave = |folder: &Path, which| is_read(folder, which) && Kind::of(which).all(|kind| read(folder, kind).is_some_and(|list| !list.is_empty()));
     let had: BTreeSet<Game> = library.games().iter().filter_map(|game| known(game).filter(|&which| folder(game).is_some_and(|folder| gave(&folder, which)))).collect();
     let wanted = |game: &library::Game| known(game).filter(|which| !had.contains(which) && !folder(game).is_some_and(|folder| is_read(&folder, *which)));
-    let (read_from, locked) = if can_read { upgrades::sources(data, library, None, wanted, |_| false) } else { Default::default() };
+    let (mut read_from, locked) = if can_read { upgrades::sources(data, library, None, wanted, |_| false) } else { Default::default() };
+    if all_pictures {
+        // One the game's other copy has the picture of isn't missing. A game
+        // with a kind unread is asked for that already.
+        let drawn = |list: &Option<Vec<Find>>| list.as_ref().is_none_or(|list| list.iter().all(|find| find.picture.is_some()));
+        let lacks = |game: &library::Game| wanted(game).is_none() && games.iter().any(|one| known(game) == Some(one.game) && !(drawn(&one.trinkets) && drawn(&one.treasures)));
+        read_from.extend(upgrades::left_out(data, library, lacks));
+    }
     Overview { games, read_from, locked }
 }
 
@@ -262,7 +271,7 @@ pub fn note_none(game: &library::Game, folder: &Path) {
 /// them, as read from the player's own copies.
 #[tauri::command]
 pub async fn skylander_finds(app: AppHandle) -> Result<Overview, String> {
-    crate::commands::off_the_window(move || Ok(overview(&omoio_data_dir(&app)?, &Library::load(&library_path(&app)?), READS_FINDS))).await?
+    crate::commands::off_the_window(move || Ok(overview(&omoio_data_dir(&app)?, &Library::load(&library_path(&app)?), READS_FINDS, READS_ALL_ICONS))).await?
 }
 
 #[cfg(test)]
@@ -315,7 +324,7 @@ mod tests {
         }
 
         fn overview(&self) -> Overview {
-            overview(&self.0, &self.loaded(), true)
+            overview(&self.0, &self.loaded(), true, true)
         }
 
         fn loaded(&self) -> Library {
@@ -427,7 +436,7 @@ mod tests {
         assert_eq!(data.asks(), Vec::<String>::new());
         assert_eq!(read(&data.folder("BLES02055"), Kind::Trinkets).unwrap().len(), 3, "what was read stays");
         assert!(!data.folder("WUD5").join("treasures.json").exists() && !data.folder("BLES01689").join("trinkets.json").exists(), "a later reader may know them");
-        assert!(overview(&data.0, &data.loaded(), false).read_from.is_empty());
+        assert!(overview(&data.0, &data.loaded(), false, false).read_from.is_empty());
     }
 
     #[test]
@@ -442,9 +451,35 @@ mod tests {
     }
 
     #[test]
+    fn those_an_older_reader_drew_no_picture_of_are_asked_for_once() {
+        let data = Data::new("left-out");
+        data.library(&GAMES[3..5]);
+        data.read("WUD1", "upgrades.json", r#"{"version":1,"characters":[]}"#);
+        data.read("WUD1", "trinkets.json", TRINKETS);
+        data.read("WUD1", "trinkets/0.png", "");
+        data.read("WUD1", "treasures.json", TREASURES);
+        data.read("WUD1", "treasures/314.png", "");
+        assert_eq!(data.asks(), ["WUD1"]);
+        assert_eq!(serde_json::to_value(&data.overview().read_from[0]).unwrap()["missing"], true);
+        assert!(overview(&data.0, &data.loaded(), true, false).read_from.is_empty(), "with a reader that leaves them out too");
+
+        let found = data.overview();
+        for (kind, list) in [("trinkets", &found.games[0].trinkets), ("treasures", &found.games[0].treasures)] {
+            for find in list.as_ref().unwrap() {
+                data.read("BLES02055", &format!("{kind}/{}.png", find.id), "");
+            }
+        }
+        assert!(data.asks().is_empty(), "the other copy has them all");
+        std::fs::remove_file(data.folder("BLES02055").join("trinkets/1.png")).unwrap();
+        assert_eq!(data.asks(), ["WUD1"]);
+        data.read("WUD1", "upgrades.json", r#"{"version":1,"reader":"0.7.1","characters":[]}"#);
+        assert!(data.asks().is_empty(), "the newer one found none either");
+    }
+
+    #[test]
     fn a_reader_that_has_none_to_give_isnt_asked() {
         let data = Data::new("older");
-        let found = overview(&data.0, &data.loaded(), false);
+        let found = overview(&data.0, &data.loaded(), false, false);
         assert_eq!((found.read_from.len(), found.games.len()), (0, 4));
     }
 

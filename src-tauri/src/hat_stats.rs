@@ -149,7 +149,8 @@ pub struct Overview {
     /// The names of all Omoio knows, for one collected and not read.
     names: BTreeMap<u16, &'static str>,
     /// The games in the library to read hats from, newer than those read. The
-    /// newest first, and the next in case that one can't be read.
+    /// newest first, and the next in case that one can't be read. Then those an
+    /// older reader left out pictures of (`upgrades::left_out`).
     read_from: Vec<Source>,
     /// The newest left out of those because its disc image is encrypted.
     locked: Option<&'static str>,
@@ -328,8 +329,9 @@ impl Hats {
     }
 }
 
-/// `can_read` is whether the reader Omoio fetches writes hats at all.
-pub fn overview(data: &Path, can_read: bool) -> Overview {
+/// `can_read` is whether the reader Omoio fetches writes hats at all, and
+/// `all_pictures` whether it has the pictures the ones before it left out.
+pub fn overview(data: &Path, can_read: bool, all_pictures: bool) -> Overview {
     let library = Library::load(&data.join("library.json"));
     let hats = Hats::load(data, &library);
     // Worth reading as long as it is newer than what there is, be it of the
@@ -337,7 +339,12 @@ pub fn overview(data: &Path, can_read: bool) -> Overview {
     let had = hats.newest(|one| !one.pictures.is_empty()).min(hats.newest(|one| one.hats.values().any(|hat| hat.bonuses.is_some())));
     let wanted = |game: &library::Game| known(game).filter(|&which| had.is_none_or(|had| which > had));
     let has = |folder: &Path| read(folder).is_some() && folder.join(PICTURES).is_dir();
-    let (read_from, locked) = if can_read { upgrades::sources(data, &library, None, wanted, has) } else { Default::default() };
+    let (mut read_from, locked) = if can_read { upgrades::sources(data, &library, None, wanted, has) } else { Default::default() };
+    if all_pictures {
+        // One another game has the picture of isn't missing.
+        let lacks = |game: &library::Game| hats.0.iter().any(|one| one.title_id == game.title_id && one.hats.keys().any(|&hat| hats.picture(hat).is_none()));
+        read_from.extend(upgrades::left_out(data, &library, lacks));
+    }
     Overview { hats: hats.listed(), names: hats::all().collect(), read_from, locked: locked.first().copied() }
 }
 
@@ -416,7 +423,7 @@ mod tests {
         assert_eq!(hats.of(92, Some("BLES02055")), Some(Does { bonuses: Bonuses::default(), from: Some(Game::Giants) }), "not in the last one");
         assert_eq!(hats.of(5, None), None, "in none of them");
 
-        let all = overview(&data.0, true).hats;
+        let all = overview(&data.0, true, true).hats;
         assert_eq!(all.iter().map(|hat| (hat.id, hat.name.as_str())).collect::<Vec<_>>(), [(12, "Viking Helmet"), (92, "Knight Helm")], "by Omoio's own names");
         assert_eq!(all[0].read, [InGame { game: Game::TrapTeam, bonuses: trap_team }, InGame { game: Game::Giants, bonuses: giants }]);
     }
@@ -427,7 +434,7 @@ mod tests {
         for id in ["WUD1", "BLES02055"] {
             data.write(&format!("figure-pictures/{id}/hats.json"), &file(&hat(231, "Made up", &[("armor", 1)])));
         }
-        let all = overview(&data.0, true).hats;
+        let all = overview(&data.0, true, true).hats;
         assert_eq!((all.len(), all[0].name.as_str(), all[0].read.len()), (1, "Made up", 1));
         assert_eq!(data.hats().name(231), Some("Made up"));
     }
@@ -448,7 +455,7 @@ mod tests {
         data.draw("BLES01860", &["12.png", "92.png"]);
         assert_eq!((of(12), of(92)), (file("BLES02055", "12.png"), file("BLES01860", "92.png")));
 
-        let all = overview(&data.0, true).hats;
+        let all = overview(&data.0, true, true).hats;
         assert_eq!(all.iter().map(|hat| (hat.id, hat.name.as_str(), hat.read.len())).collect::<Vec<_>>(), [(12, "Viking Helmet", 0), (92, "Knight Helm", 0)]);
         assert_eq!(all[0].games, [Game::TrapTeam, Game::SwapForce, Game::Giants]);
     }
@@ -458,7 +465,7 @@ mod tests {
         let data = Data::new("numbers");
         data.draw("BLES02055", &["7.png", "007.png", "+8.png", "0.png", "70000.png", "12-0000.png", "9.txt", "x.png", "999.png"]);
         assert_eq!(pictured(&data.0.join("figure-pictures/BLES02055")).into_iter().collect::<Vec<_>>(), [7, 999]);
-        assert_eq!(overview(&data.0, true).hats.len(), 1, "one with no name isn't listed");
+        assert_eq!(overview(&data.0, true, true).hats.len(), 1, "one with no name isn't listed");
     }
 
     #[test]
@@ -469,7 +476,7 @@ mod tests {
         let giants = Bonuses { critical: 3, ..Bonuses::default() };
         assert_eq!(data.hats().of(12, Some("BLES02055")), Some(Does { bonuses: giants, from: Some(Game::Giants) }));
         assert_eq!(data.hats().of(231, None), None, "not a hat that adds nothing");
-        let all = overview(&data.0, true).hats;
+        let all = overview(&data.0, true, true).hats;
         assert_eq!((all[0].games.len(), all[0].read.len()), (2, 1));
     }
 
@@ -500,7 +507,7 @@ mod tests {
         let data = Data::new("imaginators");
         let game = |id: &str, title: &str| format!(r#"{{"console":"wiiu","title_id":"{id}","title":"{title}","version":null,"update_version":null,"path":"x","size_bytes":1}}"#);
         data.write("library.json", &format!(r#"{{"games":[{},{}]}}"#, game("WUD1", "Skylanders - Trap Team"), game("WUD2", "Skylanders Imaginators")));
-        let from = || overview(&data.0, true).read_from.iter().map(|from| serde_json::to_value(from).unwrap()["title_id"].clone()).collect::<Vec<_>>();
+        let from = || overview(&data.0, true, true).read_from.iter().map(|from| serde_json::to_value(from).unwrap()["title_id"].clone()).collect::<Vec<_>>();
         assert_eq!(from(), ["WUD2", "WUD1"]);
         for id in ["WUD1", "WUD2"] {
             data.write(&format!("figure-pictures/{id}/hats.json"), &file(&hat(12, "A", &[("armor", 1)])));
@@ -520,11 +527,11 @@ mod tests {
         let game = |id: &str, title: &str, path: &str| format!(r#"{{"console":"ps3","title_id":"{id}","title":"{title}","version":null,"update_version":null,"path":{path},"size_bytes":1}}"#);
         let trap_team = game("BLES02055", "Skylanders Trap Team", &path);
         data.write("library.json", &format!(r#"{{"games":[{trap_team}]}}"#));
-        let found = overview(&data.0, true);
+        let found = overview(&data.0, true, true);
         assert_eq!((found.read_from.len(), found.locked), (0, Some(Game::TrapTeam.name())));
-        assert_eq!(overview(&data.0, false).locked, None, "with a reader that has none to give");
+        assert_eq!(overview(&data.0, false, true).locked, None, "with a reader that has none to give");
         data.write("library.json", &format!(r#"{{"games":[{trap_team},{}]}}"#, game("BLES01689", "Skylanders Giants", r#""x""#)));
-        assert_eq!(overview(&data.0, true).read_from.len(), 1, "the one that can be read");
+        assert_eq!(overview(&data.0, true, true).read_from.len(), 1, "the one that can be read");
     }
 
     #[test]
@@ -551,8 +558,8 @@ mod tests {
     #[test]
     fn pictures_from_before_ask_to_be_read_again_once() {
         let data = Data::new("again");
-        let from = |can_read| overview(&data.0, can_read).read_from.first().map(|from| serde_json::to_value(from).unwrap());
-        let all = overview(&data.0, true).read_from.iter().map(|from| serde_json::to_value(from).unwrap()["title_id"].clone()).collect::<Vec<_>>();
+        let from = |can_read| overview(&data.0, can_read, true).read_from.first().map(|from| serde_json::to_value(from).unwrap());
+        let all = overview(&data.0, true, true).read_from.iter().map(|from| serde_json::to_value(from).unwrap()["title_id"].clone()).collect::<Vec<_>>();
         let every: &[&str] = if READS_FINDS { &["BLES02055", "WUD1", "BLES01860", "BLES01689"] } else { &["BLES02055", "WUD1", "BLES01689"] };
         assert_eq!(all, every, "the next one, should that not be read");
         assert_eq!(from(false), None, "with a reader that has none to give");
@@ -588,6 +595,27 @@ mod tests {
     }
 
     #[test]
+    fn hats_an_older_reader_drew_no_picture_of_are_asked_for_until_every_one_has_one() {
+        let data = Data::new("left-out");
+        let asked = |all| overview(&data.0, true, all).read_from.iter().map(|from| serde_json::to_value(from).unwrap()).map(|from| (from["title_id"].clone(), from["missing"].clone())).collect::<Vec<_>>();
+        let of = |hats: &[u16]| file(&hats.iter().map(|&id| hat(id, "A", &[("armor", 1)])).collect::<Vec<_>>().join(","));
+        data.write("figure-pictures/WUD1/upgrades.json", r#"{"version":1,"characters":[]}"#);
+        data.write("figure-pictures/WUD1/hats.json", &of(&[1, 2]));
+        data.draw("WUD1", &["1.png"]);
+        assert_eq!(asked(true), [("WUD1".into(), true.into())]);
+        assert!(asked(false).is_empty(), "with a reader that leaves them out too");
+
+        // Giants has the one that is missing.
+        data.write("figure-pictures/BLES01689/hats.json", &of(&[2]));
+        data.draw("BLES01689", &["2.png"]);
+        assert!(asked(true).is_empty());
+        std::fs::remove_file(data.0.join("figure-pictures/BLES01689/hats/2.png")).unwrap();
+        assert_eq!(asked(true).len(), 1);
+        data.write("figure-pictures/WUD1/upgrades.json", r#"{"version":1,"reader":"0.7.1","characters":[]}"#);
+        assert!(asked(true).is_empty(), "the newer one found none either");
+    }
+
+    #[test]
     fn what_only_the_later_games_hats_add_to_counts_too() {
         let data = Data::new("more");
         let made = r#"{"id":12,"name":"A","more":[{"stat":"health","amount":20}]},{"id":13,"name":"B","bonuses":[{"stat":"armor","amount":4}],"more":[{"stat":"critical_damage","amount":10}]},{"id":14,"name":"C","more":[{"stat":"health","amount":1},{"stat":"health","amount":2}]}"#;
@@ -603,7 +631,7 @@ mod tests {
         let data = Data::new("where");
         data.write("figure-pictures/BLES01860/hats.json", &file(r#"{"id":12,"name":"A","where":"In a\nmade-up level."},{"id":13,"name":"B","where":" "}"#));
         data.write("figure-pictures/BLES02055/hats.json", &file(&hat(12, "A", &[])));
-        let all = overview(&data.0, true).hats;
+        let all = overview(&data.0, true, true).hats;
         assert_eq!(all[0].places, [Said { game: Game::SwapForce, text: "In a made-up level.".into() }]);
         assert!(all[1].places.is_empty());
         assert_eq!(serde_json::to_value(&all[0]).unwrap()["where"][0]["game"], "swapforce");

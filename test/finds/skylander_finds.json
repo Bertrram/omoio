@@ -15,6 +15,6 @@
     },
     { "game": "giants", "trinkets": null, "treasures": [] }
   ],
-  "read_from": [{ "title_id": "BLES01689", "title": "Skylanders Giants", "again": false }],
+  "read_from": [{ "title_id": "BLES01689", "title": "Skylanders Giants", "again": false, "missing": false }],
   "locked": []
 }
