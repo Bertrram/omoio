@@ -18,12 +18,15 @@
 //!
 //! SuperChargers' own characters and the Senseis came after that (2 January
 //! 2027), and no changed one has been in a game yet. What is known of them:
-//! - Spitfire, saved 20 times by SuperChargers, and two Senseis, saved once
-//!   each by Imaginators, have the same two parts and checksums. Spitfire's
-//!   last save comes out byte for byte from the one before.
-//!   A Sensei's can't be held against one: there is no second save.
-//! - Gold is seen rising on Spitfire. Experience and upgrades are zero on all
-//!   three. Where they sit is from Runes' notes, and from these two games
+//! - One character of SuperChargers' own has been seen, Spitfire, and one
+//!   Sensei, King Pen, in two variants. They have the same two parts and
+//!   checksums. The others, villain Senseis too, are taken to be alike.
+//! - Spitfire's first part was saved over and over, and each save comes out
+//!   byte for byte from the one before. His later part, where levels 11 to 20
+//!   go, was written at the start only, empty. King Pen was saved once in each
+//!   variant, so there is no save to hold his against.
+//! - Gold is seen rising on Spitfire. Experience and upgrades are zero on
+//!   both. Where they sit is from Runes' notes, and from these two games
 //!   keeping a Trap Team character's as they were.
 //! - Nobody has described how many upgrades a Sensei has in its file, and a
 //!   swapper shows that kinds differ. So a Sensei's level and gold can be
@@ -204,13 +207,18 @@ pub fn changed(figure: &[u8; SIZE], wanted: &Wanted) -> Result<[u8; SIZE], No> {
 /// An experience as the three pieces it is kept in, which fill in order. A
 /// full middle piece is 65,535 on the first two games' characters, as on the
 /// figures lent for duels, and 63,500 on those since (Runes' notes; SWAP Force
-/// wrote that on a plain Freeze Blade). Trap Team's own are written as the
-/// first two games', and the games took one at level 20 like that.
+/// wrote that on a plain Freeze Blade).
+///
+/// Trap Team's own, SuperChargers' own and the Senseis get 65,535 all the
+/// same. SuperChargers and Imaginators both kept it on Trap Team's, and no
+/// file has been seen with 63,500 from either. It gives the right level whether a game stops
+/// counting at 63,500 or adds up all of it, where 63,500 is a level short in a
+/// game that wants 65,535.
 fn pieces(id: u16, experience: u32) -> (u32, u16, u32) {
     let low = experience.min(PARTS[0]);
     let middle = (experience - low).min(PARTS[1]);
     let high = experience - low - middle;
-    let full = middle == PARTS[1] && id < 1000 && imaginators::sensei(id).is_none();
+    let full = middle == PARTS[1] && !matches!(id, 1000..=3199);
     (low, if full { u16::MAX } else { middle as u16 }, high)
 }
 
@@ -385,8 +393,16 @@ mod tests {
         }
         assert_eq!(pieces(16, 42_700), (33_000, 9_700, 0));
         assert_eq!(pieces(16, 113_700), (33_000, 65_535, 17_200));
-        for id in [601, 631, 3004, 3412] {
+        for id in [450, 601, 631, 3400, 3412] {
+            assert_eq!(pieces(id, 113_700), (33_000, 65_535, 17_200), "{id}");
+        }
+        for id in [1004, 2014, 3004] {
             assert_eq!(pieces(id, 113_700), (33_000, 63_500, 17_200), "{id}");
+        }
+        // The right level too in a game that adds up all 65,535.
+        for (level, starts) in (16..).zip(LEVELS[15..].windows(2)) {
+            let (low, middle, high) = pieces(601, starts[0]);
+            assert!((starts[0]..starts[1]).contains(&(low + u32::from(middle) + high)), "{level}");
         }
         assert_eq!(pieces(16, 0), (0, 0, 0));
     }
@@ -553,14 +569,17 @@ mod tests {
         let data = decrypted(&out);
         // As Runes' notes have it: the path, the four, its three, the soul gem.
         assert_eq!(u16::from_le_bytes([data[37 * BLOCK], data[37 * BLOCK + 1]]), 0b1111_1111_1101);
-        assert_eq!(data[45 * BLOCK + 3..][..2], 63_500u16.to_le_bytes());
+        assert_eq!(data[45 * BLOCK + 3..][..2], 65_535u16.to_le_bytes());
         let read = progress(&out).unwrap();
         assert_eq!((read.level, read.gold, read.path), (Some(20), Some(65_000), Some(Path::Left)));
     }
 
     /// Makes the last save of every played figure in the folder OMOIO_FIGURES
     /// names again, from the save before it, and holds it against the game's.
-    /// Only reads. To run by hand:
+    /// Only reads. What it couldn't hold against anything is counted by why:
+    /// a kind with no first parts made again has not been checked, and one
+    /// that can't be read or doesn't count on by one may be saved another way.
+    /// To run by hand:
     /// `cargo test --lib figures_games_wrote -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -568,7 +587,7 @@ mod tests {
         let mut folders = vec![std::path::PathBuf::from(std::env::var_os("OMOIO_FIGURES").expect("a folder in OMOIO_FIGURES"))];
         let mut figures = std::collections::BTreeSet::new();
         while let Some(folder) = folders.pop() {
-            for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            for entry in std::fs::read_dir(&folder).expect("a folder that can be read").flatten() {
                 let Ok(is) = entry.metadata() else { continue };
                 if is.is_dir() {
                     folders.push(entry.path());
@@ -579,12 +598,21 @@ mod tests {
         }
         // By kind: the first part and the later made again, and those changed.
         let mut counts = std::collections::BTreeMap::<&str, [usize; 3]>::new();
+        let mut skipped = std::collections::BTreeMap::<(&str, &str), usize>::new();
         for figure in figures {
-            let Ok(save) = read(&figure) else { continue };
             let kind = match figures::class(id(&figure)) {
                 Some(figures::Class::SuperCharger) => "SuperChargers' own",
                 Some(figures::Class::Sensei | figures::Class::VillainSensei) => "Senseis",
                 _ => "others",
+            };
+            let mut skip = |why| *skipped.entry((kind, why)).or_default() += 1;
+            let save = match read(&figure) {
+                Ok(save) => save,
+                Err(No::Unreadable) => {
+                    skip("can't be read");
+                    continue;
+                }
+                Err(_) => continue,
             };
             let count = counts.entry(kind).or_default();
             let data = decrypted(&figure);
@@ -602,7 +630,10 @@ mod tests {
                 }
                 before
             };
-            if let Some((_, before)) = newest(&without(AREA_STARTS[save.at], 0, LATER.start), head_ok).filter(|(_, area)| area[9].wrapping_add(1) == save.first[9]) {
+            let before = newest(&without(AREA_STARTS[save.at], 0, LATER.start), head_ok);
+            if before.is_none() {
+                skip("first part saved once");
+            } else if let Some((_, before)) = before.filter(|(_, area)| area[9].wrapping_add(1) == save.first[9]) {
                 let mut first = save.first;
                 first[9] = before[9].wrapping_add(1);
                 first[0xA..0x10].fill(0);
@@ -611,10 +642,15 @@ mod tests {
                 put(&mut again, AREA_STARTS[save.at], 0, &first);
                 assert!(again == figure, "the first part of a figure of {}", id(&figure));
                 count[0] += 1;
+            } else {
+                skip("first part doesn't count on by one");
             }
             if let Some((at, counter)) = save.later_at.filter(|_| save.first[0x16] & 1 == 1) {
                 let plain = without(AREA_STARTS[at], LATER.start, LATER.len());
-                if let Some((_, before)) = newest_later(&plain).filter(|(_, half)| half[2].wrapping_add(1) == counter) {
+                let before = newest_later(&plain);
+                if before.is_none() {
+                    skip("later part saved once");
+                } else if let Some((_, before)) = before.filter(|(_, half)| half[2].wrapping_add(1) == counter) {
                     let mut later = save.later;
                     later[2] = before[2].wrapping_add(1);
                     seal_later(&mut later);
@@ -622,6 +658,8 @@ mod tests {
                     put(&mut again, AREA_STARTS[at], LATER.start, &later);
                     assert!(again == figure, "the later part of a figure of {}", id(&figure));
                     count[1] += 1;
+                } else {
+                    skip("later part doesn't count on by one");
                 }
             }
             // In memory only.
@@ -644,6 +682,8 @@ mod tests {
             }
         }
         println!("first parts, later parts, changed: {counts:?}");
+        println!("not held against a save before: {skipped:#?}");
+        assert!(counts.values().any(|[first, ..]| *first > 0), "no figure with a save to make again");
     }
 
     #[test]
