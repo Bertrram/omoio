@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "place",
+  "description": "Capability for the line over a game that asks for a figure, which only shows",
+  "windows": ["place"],
+  "permissions": ["place-window", "core:event:default"]
+}

@@ -109,6 +109,16 @@ pub enum ExtraKind {
     AddOns,
 }
 
+/// Whom a running game asks for a figure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asking {
+    /// The emulator hasn't answered yet.
+    NotYet,
+    Nobody,
+    /// Counted from 1.
+    Player(usize),
+}
+
 pub trait EmulatorBackend: Sync {
     fn console(&self) -> Console;
 
@@ -482,6 +492,12 @@ pub trait EmulatorBackend: Sync {
     /// What the game's own pictures of those buttons show the next time it
     /// starts. Nothing where they are always its own.
     fn button_pictures(&self, _app: &AppHandle, _game: &Game) -> Option<crate::core::game_buttons::ButtonPictures> {
+        None
+    }
+
+    /// Whether the running game asks a player for a figure right now. `None`
+    /// for an emulator or a game that can't tell, which isn't asked again.
+    fn asks_for_figure(&self, _pid: u32, _title: &str) -> Option<Asking> {
         None
     }
 

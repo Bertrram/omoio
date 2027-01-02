@@ -5,6 +5,7 @@
 //
 //   node scripts/check-cemu.mjs           the builds release.rs names
 //   node scripts/check-cemu.mjs v2.6-8    one that isn't in there yet
+//   node scripts/check-cemu.mjs <branch>  what the next one is made from
 //
 // Reads Cemu's source at the tag from GitHub. It can't see whether a build
 // works: that still has to be tried in the games, also as a new player whose
@@ -68,6 +69,12 @@ async function faults(tag) {
   needs(server, "ok cemu-portal 1", "the portal server answers hello with something else");
   for (const command of ["status", "load", "remove", "clear", "create", "hush", "infinity", "toypad"])
     needs(server, `"${command}"`, `the portal server has no "${command}"`);
+  // The build that first shows a player's own buttons is also the first that
+  // says when Trap Team asks for a Skylander (waiting.rs).
+  const shows = Number(release.match(/const SHOWS_BUTTONS: u32 = (\d+)/)?.[1]);
+  if (!shows) throw new Error("release.rs has no SHOWS_BUTTONS any more. Mend this check along with it.");
+  if (Number(tag.match(/^v2\.6-(\d+)/)?.[1]) >= shows || !tag.startsWith("v"))
+    for (const command of ["icons", "watch"]) needs(server, `"${command}"`, `the portal server has no "${command}"`);
   // A friend's controller, which the earlier Cemu players can go back to never had.
   if (tag !== named("OMOIO")) needs(server, '"controller"', 'the portal server has no "controller"');
 

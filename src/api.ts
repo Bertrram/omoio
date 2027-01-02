@@ -749,6 +749,8 @@ export interface Settings {
   auto_update_emulators: boolean;
   /// The player went back to an earlier RPCS3, which stays until they ask.
   hold_rpcs3: boolean;
+  /// Say which button opens the menu while a game asks for a figure.
+  place_line: boolean;
   /// Leave the toy menus out of streams, recordings and screenshots.
   hide_menu_from_capture: boolean;
   /// Keep the portal menu's tabs to the figures of the game being played.
@@ -837,6 +839,10 @@ export function setCopySavesAfterPlay(on: boolean): Promise<void> {
 
 export function setToyGuideSeen(toy: Toy): Promise<void> {
   return invoke("set_toy_guide_seen", { toy });
+}
+
+export function setPlaceLine(on: boolean): Promise<void> {
+  return invoke("set_place_line", { on });
 }
 
 export function setHideMenuFromCapture(on: boolean): Promise<void> {
@@ -2225,6 +2231,16 @@ export function openPortalMenu(): Promise<void> {
 /// Tab or the Portal button did.
 export function portalMenuFamily(): Promise<string> {
   return invoke("portal_menu_family");
+}
+
+/// The signs of the buttons that open the menu, each a whole SVG file of
+/// Omoio's own, while the game asks for a figure. Empty while it doesn't.
+export function placeLine(): Promise<string[]> {
+  return invoke("place_line");
+}
+
+export function onPlaceLine(handler: (signs: string[]) => void): Promise<UnlistenFn> {
+  return listen<string[]>("place-line", (event) => handler(event.payload));
 }
 
 /// A character the running game's emulator can make a figure of.

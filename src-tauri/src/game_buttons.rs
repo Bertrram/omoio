@@ -85,6 +85,30 @@ fn shown_as(app: &AppHandle, pad: &Pad) -> String {
     chosen.filter(|_| !pad.is_keyboard()).unwrap_or_else(|| pad.family.clone())
 }
 
+/// What player `number` presses for the menu over the game, as whole SVG
+/// files: the chosen button as it looks on their controller, or both keys for
+/// a player on the keyboard. The button works on any controller, so without
+/// one of their own it is drawn as on the first plugged in.
+pub fn menu_signs(app: &AppHandle, title_id: &str, number: usize) -> Vec<String> {
+    let connected = crate::pads::connected();
+    let players = crate::controllers::about_to_play(app, title_id);
+    let own = number.checked_sub(1).and_then(|at| players.into_iter().nth(at)).map(|player| player.pad);
+    let pad = own
+        .filter(|pad| pad.is_keyboard() || connected.iter().any(|each| each.device == pad.device))
+        .or_else(|| connected.first().cloned())
+        .unwrap_or_else(Pad::keyboard);
+    signs_of_menu(&shown_as(app, &pad), &crate::portal_menu::button(app))
+}
+
+fn signs_of_menu(family: &str, button: &str) -> Vec<String> {
+    let names = if family == "keyboard" {
+        vec!["key-Tab".to_string(), "key-Insert".to_string()]
+    } else {
+        vec![symbol_name(family, button, &prints)]
+    };
+    names.iter().map(|name| button_symbols::symbol(name, false).svg()).collect()
+}
+
 /// What a key prints on the keyboard Windows has now, an accent key's accent
 /// included. `MapVirtualKeyEx` marks those with its highest bit
 /// (MAPVK_VK_TO_CHAR, "MapVirtualKeyExW function", Microsoft Learn).
@@ -419,6 +443,18 @@ pub fn show_game_buttons(app: AppHandle, title_id: String, number: usize, device
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn the_menus_button_is_drawn_as_on_the_players_controller() {
+        let sign = |name| button_symbols::symbol(name, false).svg();
+        assert_eq!(signs_of_menu("xbox", "North"), [sign("round-y")]);
+        assert_eq!(signs_of_menu("playstation", "North"), [sign("shape-triangle")]);
+        assert_eq!(signs_of_menu("generic", "Guide"), [sign("small-home")]);
+        // No key is the menu's button, whatever is chosen for a controller.
+        let keys = signs_of_menu("keyboard", "North");
+        assert_eq!(keys, [sign("key-Tab"), sign("key-Insert")]);
+        assert_ne!(keys[0], keys[1]);
+    }
 
     #[test]
     fn the_page_says_what_the_game_will_show() {
