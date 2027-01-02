@@ -1868,7 +1868,8 @@ impl super::EmulatorBackend for Cemu {
         }
         if toy == Some(Toy::Skylanders) {
             if let Ok(data) = app.path().data_dir() {
-                portal::know_kept_names(&data.join("Omoio").join(crate::core::figures::characters_file(Console::WiiU)));
+                let own = release::has_own_list(detect_version(app).as_deref());
+                portal::know_names_of(own, &data.join("Omoio").join(crate::core::figures::characters_file(Console::WiiU)));
             }
         }
         crate::fps_counter::prepare(app, &portable.join("settings.xml"), &COUNTER);

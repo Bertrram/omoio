@@ -1,0 +1,2442 @@
+[
+{
+"name": "Whirlwind",
+"id": 0,
+"variant": 0
+},
+{
+"name": "Series 2 Whirlwind",
+"id": 0,
+"variant": 6145
+},
+{
+"name": "Polar Whirlwind",
+"id": 0,
+"variant": 7170
+},
+{
+"name": "Horn Blast Whirlwind",
+"id": 0,
+"variant": 10245
+},
+{
+"name": "Eon's Elite Whirlwind",
+"id": 0,
+"variant": 14352
+},
+{
+"name": "Sonic Boom",
+"id": 1,
+"variant": 0
+},
+{
+"name": "Series 2 Sonic Boom",
+"id": 1,
+"variant": 6145
+},
+{
+"name": "Warnado",
+"id": 2,
+"variant": 0
+},
+{
+"name": "LightCore Warnado",
+"id": 2,
+"variant": 8710
+},
+{
+"name": "Lightning Rod",
+"id": 3,
+"variant": 0
+},
+{
+"name": "Series 2 Lightning Rod",
+"id": 3,
+"variant": 6145
+},
+{
+"name": "Bash",
+"id": 4,
+"variant": 0
+},
+{
+"name": "Series 2 Bash",
+"id": 4,
+"variant": 6145
+},
+{
+"name": "Terrafin",
+"id": 5,
+"variant": 0
+},
+{
+"name": "Series 2 Terrafin",
+"id": 5,
+"variant": 6145
+},
+{
+"name": "Knockout Terrafin",
+"id": 5,
+"variant": 10245
+},
+{
+"name": "Eon's Elite Terrafin",
+"id": 5,
+"variant": 14352
+},
+{
+"name": "Dino Rang",
+"id": 6,
+"variant": 0
+},
+{
+"name": "Eon's Elite Dino Rang",
+"id": 6,
+"variant": 18448
+},
+{
+"name": "Prism Break",
+"id": 7,
+"variant": 0
+},
+{
+"name": "LightCore Prism Break",
+"id": 7,
+"variant": 4614
+},
+{
+"name": "Series 2 Prism Break",
+"id": 7,
+"variant": 6145
+},
+{
+"name": "Hyper Beam Prism Break",
+"id": 7,
+"variant": 10245
+},
+{
+"name": "Sunburn",
+"id": 8,
+"variant": 0
+},
+{
+"name": "Eruptor",
+"id": 9,
+"variant": 0
+},
+{
+"name": "LightCore Eruptor",
+"id": 9,
+"variant": 4614
+},
+{
+"name": "Series 2 Eruptor",
+"id": 9,
+"variant": 6145
+},
+{
+"name": "Lava Barf Eruptor",
+"id": 9,
+"variant": 10245
+},
+{
+"name": "Volcanic Eruptor",
+"id": 9,
+"variant": 11266
+},
+{
+"name": "Eon's Elite Eruptor",
+"id": 9,
+"variant": 14352
+},
+{
+"name": "Ignitor",
+"id": 10,
+"variant": 0
+},
+{
+"name": "Series 2 Ignitor",
+"id": 10,
+"variant": 6145
+},
+{
+"name": "Legendary Ignitor",
+"id": 10,
+"variant": 7171
+},
+{
+"name": "Flameslinger",
+"id": 11,
+"variant": 0
+},
+{
+"name": "Series 2 Flameslinger",
+"id": 11,
+"variant": 6145
+},
+{
+"name": "Zap",
+"id": 12,
+"variant": 0
+},
+{
+"name": "Series 2 Zap",
+"id": 12,
+"variant": 6145
+},
+{
+"name": "Wham Shell",
+"id": 13,
+"variant": 0
+},
+{
+"name": "LightCore Wham Shell",
+"id": 13,
+"variant": 8710
+},
+{
+"name": "Gill Grunt",
+"id": 14,
+"variant": 0
+},
+{
+"name": "Series 2 Gill Grunt",
+"id": 14,
+"variant": 6145
+},
+{
+"name": "Anchors Away Gill Grunt",
+"id": 14,
+"variant": 10245
+},
+{
+"name": "Tidal Wave Gill Grunt",
+"id": 14,
+"variant": 14341
+},
+{
+"name": "Eon's Elite Gill Grunt",
+"id": 14,
+"variant": 14352
+},
+{
+"name": "Slam Bam",
+"id": 15,
+"variant": 0
+},
+{
+"name": "Series 2 Slam Bam",
+"id": 15,
+"variant": 6145
+},
+{
+"name": "Legendary Slam Bam",
+"id": 15,
+"variant": 7171
+},
+{
+"name": "Eon's Elite Slam Bam",
+"id": 15,
+"variant": 18448
+},
+{
+"name": "Spyro",
+"id": 16,
+"variant": 0
+},
+{
+"name": "Series 2 Spyro",
+"id": 16,
+"variant": 6145
+},
+{
+"name": "Mega Ram Spyro",
+"id": 16,
+"variant": 10245
+},
+{
+"name": "Dark Mega Ram Spyro",
+"id": 16,
+"variant": 11266
+},
+{
+"name": "Eon's Elite Spyro",
+"id": 16,
+"variant": 14352
+},
+{
+"name": "Voodood",
+"id": 17,
+"variant": 0
+},
+{
+"name": "Eon's Elite Voodood",
+"id": 17,
+"variant": 18448
+},
+{
+"name": "Double Trouble",
+"id": 18,
+"variant": 0
+},
+{
+"name": "Series 2 Double Trouble",
+"id": 18,
+"variant": 6145
+},
+{
+"name": "Royal Double Trouble",
+"id": 18,
+"variant": 7170
+},
+{
+"name": "Trigger Happy",
+"id": 19,
+"variant": 0
+},
+{
+"name": "Series 2 Trigger Happy",
+"id": 19,
+"variant": 6145
+},
+{
+"name": "Big Bang Trigger Happy",
+"id": 19,
+"variant": 10245
+},
+{
+"name": "Springtime Trigger Happy",
+"id": 19,
+"variant": 11266
+},
+{
+"name": "Eon's Elite Trigger Happy",
+"id": 19,
+"variant": 14352
+},
+{
+"name": "Drobot",
+"id": 20,
+"variant": 0
+},
+{
+"name": "LightCore Drobot",
+"id": 20,
+"variant": 4614
+},
+{
+"name": "Series 2 Drobot",
+"id": 20,
+"variant": 6145
+},
+{
+"name": "Drill Sergeant",
+"id": 21,
+"variant": 0
+},
+{
+"name": "Series 2 Drill Sergeant",
+"id": 21,
+"variant": 6145
+},
+{
+"name": "Boomer",
+"id": 22,
+"variant": 0
+},
+{
+"name": "Eon's Elite Boomer",
+"id": 22,
+"variant": 18448
+},
+{
+"name": "Wrecking Ball",
+"id": 23,
+"variant": 0
+},
+{
+"name": "Series 2 Wrecking Ball",
+"id": 23,
+"variant": 6145
+},
+{
+"name": "Camo",
+"id": 24,
+"variant": 0
+},
+{
+"name": "Thorn Horn Camo",
+"id": 24,
+"variant": 10245
+},
+{
+"name": "Zook",
+"id": 25,
+"variant": 0
+},
+{
+"name": "Series 2 Zook",
+"id": 25,
+"variant": 6145
+},
+{
+"name": "Eon's Elite Zook",
+"id": 25,
+"variant": 18448
+},
+{
+"name": "Stealth Elf",
+"id": 26,
+"variant": 0
+},
+{
+"name": "Series 2 Stealth Elf",
+"id": 26,
+"variant": 6145
+},
+{
+"name": "Legendary Stealth Elf",
+"id": 26,
+"variant": 7171
+},
+{
+"name": "Ninja Stealth Elf",
+"id": 26,
+"variant": 10245
+},
+{
+"name": "Dark Stealth Elf",
+"id": 26,
+"variant": 11266
+},
+{
+"name": "Eon's Elite Stealth Elf",
+"id": 26,
+"variant": 14352
+},
+{
+"name": "Stump Smash",
+"id": 27,
+"variant": 0
+},
+{
+"name": "Series 2 Stump Smash",
+"id": 27,
+"variant": 6145
+},
+{
+"name": "Dark Spyro",
+"id": 28,
+"variant": 0
+},
+{
+"name": "Hex",
+"id": 29,
+"variant": 0
+},
+{
+"name": "LightCore Hex",
+"id": 29,
+"variant": 4614
+},
+{
+"name": "Series 2 Hex",
+"id": 29,
+"variant": 6145
+},
+{
+"name": "Chop Chop",
+"id": 30,
+"variant": 0
+},
+{
+"name": "Series 2 Chop Chop",
+"id": 30,
+"variant": 6145
+},
+{
+"name": "Twin Blade Chop Chop",
+"id": 30,
+"variant": 10245
+},
+{
+"name": "Eon's Elite Chop Chop",
+"id": 30,
+"variant": 14352
+},
+{
+"name": "Ghost Roaster",
+"id": 31,
+"variant": 0
+},
+{
+"name": "Eon's Elite Ghost Roaster",
+"id": 31,
+"variant": 18448
+},
+{
+"name": "Cynder",
+"id": 32,
+"variant": 0
+},
+{
+"name": "Series 2 Cynder",
+"id": 32,
+"variant": 6145
+},
+{
+"name": "Phantom Cynder",
+"id": 32,
+"variant": 10245
+},
+{
+"name": "Jet Vac",
+"id": 100,
+"variant": 0
+},
+{
+"name": "LightCore Jet Vac",
+"id": 100,
+"variant": 4614
+},
+{
+"name": "Legendary Jet Vac",
+"id": 100,
+"variant": 5123
+},
+{
+"name": "Turbo Jet Vac",
+"id": 100,
+"variant": 10245
+},
+{
+"name": "Full Blast Jet Vac",
+"id": 100,
+"variant": 14341
+},
+{
+"name": "Swarm",
+"id": 101,
+"variant": 0
+},
+{
+"name": "Crusher",
+"id": 102,
+"variant": 0
+},
+{
+"name": "Granite Crusher",
+"id": 102,
+"variant": 5634
+},
+{
+"name": "Flashwing",
+"id": 103,
+"variant": 0
+},
+{
+"name": "Jade Flash Wing",
+"id": 103,
+"variant": 5122
+},
+{
+"name": "LightCore Flashwing",
+"id": 103,
+"variant": 8710
+},
+{
+"name": "Hot Head",
+"id": 104,
+"variant": 0
+},
+{
+"name": "Hot Dog",
+"id": 105,
+"variant": 0
+},
+{
+"name": "Molten Hot Dog",
+"id": 105,
+"variant": 5122
+},
+{
+"name": "Fire Bone Hot Dog",
+"id": 105,
+"variant": 10245
+},
+{
+"name": "Chill",
+"id": 106,
+"variant": 0
+},
+{
+"name": "LightCore Chill",
+"id": 106,
+"variant": 4614
+},
+{
+"name": "Legendary Chill",
+"id": 106,
+"variant": 5635
+},
+{
+"name": "Blizzard Chill",
+"id": 106,
+"variant": 10245
+},
+{
+"name": "Thumpback",
+"id": 107,
+"variant": 0
+},
+{
+"name": "Pop Fizz",
+"id": 108,
+"variant": 0
+},
+{
+"name": "LightCore Pop Fizz",
+"id": 108,
+"variant": 4614
+},
+{
+"name": "Punch Pop Fizz",
+"id": 108,
+"variant": 5122
+},
+{
+"name": "Super Gulp Pop Fizz",
+"id": 108,
+"variant": 10245
+},
+{
+"name": "Fizzy Frenzy Pop Fizz",
+"id": 108,
+"variant": 14341
+},
+{
+"name": "Love Potion Pop Fizz",
+"id": 108,
+"variant": 15362
+},
+{
+"name": "Ninjini",
+"id": 109,
+"variant": 0
+},
+{
+"name": "Scarlet Ninjini",
+"id": 109,
+"variant": 5634
+},
+{
+"name": "Bouncer",
+"id": 110,
+"variant": 0
+},
+{
+"name": "Legendary Bouncer",
+"id": 110,
+"variant": 5635
+},
+{
+"name": "Sprocket",
+"id": 111,
+"variant": 0
+},
+{
+"name": "Heavy Duty Sprocket",
+"id": 111,
+"variant": 10245
+},
+{
+"name": "Tree Rex",
+"id": 112,
+"variant": 0
+},
+{
+"name": "Gnarly Tree Rex",
+"id": 112,
+"variant": 5634
+},
+{
+"name": "Shroomboom",
+"id": 113,
+"variant": 0
+},
+{
+"name": "LightCore Shroomboom",
+"id": 113,
+"variant": 4614
+},
+{
+"name": "Sure Shot Shroomboom",
+"id": 113,
+"variant": 14341
+},
+{
+"name": "Eye Brawl",
+"id": 114,
+"variant": 0
+},
+{
+"name": "Fright Rider",
+"id": 115,
+"variant": 0
+},
+{
+"name": "Anvil Rain",
+"id": 200,
+"variant": 0
+},
+{
+"name": "Hidden Treasure",
+"id": 201,
+"variant": 0
+},
+{
+"name": "Platinum Hidden Treasure",
+"id": 201,
+"variant": 8192
+},
+{
+"name": "Healing Elixir",
+"id": 202,
+"variant": 0
+},
+{
+"name": "Ghost Pirate Swords",
+"id": 203,
+"variant": 0
+},
+{
+"name": "Time Twist Hourglass",
+"id": 204,
+"variant": 0
+},
+{
+"name": "Sky Iron Shield",
+"id": 205,
+"variant": 0
+},
+{
+"name": "Winged Boots",
+"id": 206,
+"variant": 0
+},
+{
+"name": "Sparx the Dragonfly",
+"id": 207,
+"variant": 0
+},
+{
+"name": "Dragonfire Cannon",
+"id": 208,
+"variant": 4614
+},
+{
+"name": "Golden Dragonfire Cannon",
+"id": 208,
+"variant": 5634
+},
+{
+"name": "Scorpion Striker",
+"id": 209,
+"variant": 4614
+},
+{
+"name": "Biter's Bane",
+"id": 210,
+"variant": 12290
+},
+{
+"name": "Sorcerous Skull",
+"id": 210,
+"variant": 12296
+},
+{
+"name": "Axe of Illusion",
+"id": 210,
+"variant": 12299
+},
+{
+"name": "Arcane Hourglass",
+"id": 210,
+"variant": 12302
+},
+{
+"name": "Spell Slapper",
+"id": 210,
+"variant": 12306
+},
+{
+"name": "Rune Rocket",
+"id": 210,
+"variant": 12308
+},
+{
+"name": "Tidal Tiki",
+"id": 211,
+"variant": 12289
+},
+{
+"name": "Wet Walter",
+"id": 211,
+"variant": 12290
+},
+{
+"name": "Flood Flask",
+"id": 211,
+"variant": 12294
+},
+{
+"name": "Soaking Staff",
+"id": 211,
+"variant": 12295
+},
+{
+"name": "Aqua Axe",
+"id": 211,
+"variant": 12299
+},
+{
+"name": "Frost Helm",
+"id": 211,
+"variant": 12310
+},
+{
+"name": "Legendary Flood Flask",
+"id": 211,
+"variant": 13318
+},
+{
+"name": "Breezy Bird",
+"id": 212,
+"variant": 12291
+},
+{
+"name": "Drafty Decanter",
+"id": 212,
+"variant": 12294
+},
+{
+"name": "Tempest Timer",
+"id": 212,
+"variant": 12301
+},
+{
+"name": "Cloudy Cobra",
+"id": 212,
+"variant": 12304
+},
+{
+"name": "Storm Warning",
+"id": 212,
+"variant": 12305
+},
+{
+"name": "Cyclone Saber",
+"id": 212,
+"variant": 12312
+},
+{
+"name": "Spirit Sphere",
+"id": 213,
+"variant": 12292
+},
+{
+"name": "Spectral Skull",
+"id": 213,
+"variant": 12296
+},
+{
+"name": "Haunted Hatchet",
+"id": 213,
+"variant": 12299
+},
+{
+"name": "Grim Gripper",
+"id": 213,
+"variant": 12300
+},
+{
+"name": "Spooky Snake",
+"id": 213,
+"variant": 12304
+},
+{
+"name": "Dream Piercer",
+"id": 213,
+"variant": 12311
+},
+{
+"name": "Legendary Spirit Sphere",
+"id": 213,
+"variant": 13316
+},
+{
+"name": "Legendary Spectral Skull",
+"id": 213,
+"variant": 13320
+},
+{
+"name": "Tech Totem",
+"id": 214,
+"variant": 12288
+},
+{
+"name": "Automatic Angel",
+"id": 214,
+"variant": 12295
+},
+{
+"name": "Factory Flower",
+"id": 214,
+"variant": 12297
+},
+{
+"name": "Grabbing Gadget",
+"id": 214,
+"variant": 12300
+},
+{
+"name": "Makers Mana",
+"id": 214,
+"variant": 12310
+},
+{
+"name": "Topsy Techy",
+"id": 214,
+"variant": 12314
+},
+{
+"name": "Eternal Flame",
+"id": 215,
+"variant": 12293
+},
+{
+"name": "Fire Flower",
+"id": 215,
+"variant": 12297
+},
+{
+"name": "Scorching Stopper",
+"id": 215,
+"variant": 12305
+},
+{
+"name": "Searing Spinner",
+"id": 215,
+"variant": 12306
+},
+{
+"name": "Spark Spear",
+"id": 215,
+"variant": 12311
+},
+{
+"name": "Blazing Belch",
+"id": 215,
+"variant": 12315
+},
+{
+"name": "Banded Boulder",
+"id": 216,
+"variant": 12288
+},
+{
+"name": "Rock Hawk",
+"id": 216,
+"variant": 12291
+},
+{
+"name": "Slag Hammer",
+"id": 216,
+"variant": 12298
+},
+{
+"name": "Dust Of Time",
+"id": 216,
+"variant": 12302
+},
+{
+"name": "Spinning Sandstorm",
+"id": 216,
+"variant": 12307
+},
+{
+"name": "Rubble Trouble",
+"id": 216,
+"variant": 12314
+},
+{
+"name": "Oak Eagle",
+"id": 217,
+"variant": 12291
+},
+{
+"name": "Emerald Energy",
+"id": 217,
+"variant": 12293
+},
+{
+"name": "Weed Whacker",
+"id": 217,
+"variant": 12298
+},
+{
+"name": "Seed Serpent",
+"id": 217,
+"variant": 12304
+},
+{
+"name": "Jade Blade",
+"id": 217,
+"variant": 12312
+},
+{
+"name": "Shrub Shrieker",
+"id": 217,
+"variant": 12315
+},
+{
+"name": "Dark Dagger",
+"id": 218,
+"variant": 12288
+},
+{
+"name": "Shadow Spider",
+"id": 218,
+"variant": 12308
+},
+{
+"name": "Ghastly Grimace",
+"id": 218,
+"variant": 12314
+},
+{
+"name": "Shining Ship",
+"id": 219,
+"variant": 12288
+},
+{
+"name": "Heavenly Hawk",
+"id": 219,
+"variant": 12303
+},
+{
+"name": "Beam Scream",
+"id": 219,
+"variant": 12315
+},
+{
+"name": "Kaos Trap",
+"id": 220,
+"variant": 12318
+},
+{
+"name": "Ultimate Kaos Trap",
+"id": 220,
+"variant": 13599
+},
+{
+"name": "Hand of Fate",
+"id": 230,
+"variant": 12288
+},
+{
+"name": "Legendary Hand of Fate",
+"id": 230,
+"variant": 13315
+},
+{
+"name": "Piggy Bank",
+"id": 231,
+"variant": 12288
+},
+{
+"name": "Rocket Ram",
+"id": 232,
+"variant": 12288
+},
+{
+"name": "Tiki Speaky",
+"id": 233,
+"variant": 12288
+},
+{
+"name": "Bronze Mystery Chest",
+"id": 235,
+"variant": 20481
+},
+{
+"name": "Silver Mystery Chest",
+"id": 235,
+"variant": 20482
+},
+{
+"name": "Gold Mystery Chest",
+"id": 235,
+"variant": 20483
+},
+{
+"name": "Cursed Tiki Temple Mystery Chest",
+"id": 235,
+"variant": 20503
+},
+{
+"name": "Lost Imaginite Mines Mystery Chest",
+"id": 235,
+"variant": 20505
+},
+{
+"name": "Dragonâ€™s Peak",
+"id": 300,
+"variant": 0
+},
+{
+"name": "Empire of Ice",
+"id": 301,
+"variant": 0
+},
+{
+"name": "Pirate Seas",
+"id": 302,
+"variant": 0
+},
+{
+"name": "Darklight Crypt",
+"id": 303,
+"variant": 0
+},
+{
+"name": "Volcanic Vault",
+"id": 304,
+"variant": 0
+},
+{
+"name": "Mirror of Mystery",
+"id": 305,
+"variant": 12288
+},
+{
+"name": "Nightmare Express",
+"id": 306,
+"variant": 12288
+},
+{
+"name": "Sunscraper Spire",
+"id": 307,
+"variant": 12806
+},
+{
+"name": "Midnight Museum",
+"id": 308,
+"variant": 12806
+},
+{
+"name": "Gryphon Park Observatory",
+"id": 310,
+"variant": 20480
+},
+{
+"name": "Enchanted Elven Forest",
+"id": 311,
+"variant": 20480
+},
+{
+"name": "Legendary Bash",
+"id": 404,
+"variant": 0
+},
+{
+"name": "Legendary Spyro",
+"id": 416,
+"variant": 0
+},
+{
+"name": "Legendary Trigger Happy",
+"id": 419,
+"variant": 0
+},
+{
+"name": "Legendary Chop Chop",
+"id": 430,
+"variant": 0
+},
+{
+"name": "Gusto",
+"id": 450,
+"variant": 0
+},
+{
+"name": "Thunderbolt",
+"id": 451,
+"variant": 0
+},
+{
+"name": "Fling Kong",
+"id": 452,
+"variant": 0
+},
+{
+"name": "Blades",
+"id": 453,
+"variant": 0
+},
+{
+"name": "Legendary Blades",
+"id": 453,
+"variant": 13315
+},
+{
+"name": "Wallop",
+"id": 454,
+"variant": 0
+},
+{
+"name": "Head Rush",
+"id": 455,
+"variant": 0
+},
+{
+"name": "Nitro Head Rush",
+"id": 455,
+"variant": 13314
+},
+{
+"name": "Fist Bump",
+"id": 456,
+"variant": 0
+},
+{
+"name": "Rocky Roll",
+"id": 457,
+"variant": 0
+},
+{
+"name": "Wildfire",
+"id": 458,
+"variant": 0
+},
+{
+"name": "Dark Wildfire",
+"id": 458,
+"variant": 13314
+},
+{
+"name": "Ka Boom",
+"id": 459,
+"variant": 0
+},
+{
+"name": "Trail Blazer",
+"id": 460,
+"variant": 0
+},
+{
+"name": "Torch",
+"id": 461,
+"variant": 0
+},
+{
+"name": "Snap Shot",
+"id": 462,
+"variant": 12288
+},
+{
+"name": "Dark Snap Shot",
+"id": 462,
+"variant": 13314
+},
+{
+"name": "Lob Star",
+"id": 463,
+"variant": 0
+},
+{
+"name": "Winterfest Lob-Star",
+"id": 463,
+"variant": 13314
+},
+{
+"name": "Flip Wreck",
+"id": 464,
+"variant": 0
+},
+{
+"name": "Echo",
+"id": 465,
+"variant": 0
+},
+{
+"name": "Blastermind",
+"id": 466,
+"variant": 0
+},
+{
+"name": "Enigma",
+"id": 467,
+"variant": 0
+},
+{
+"name": "Deja Vu",
+"id": 468,
+"variant": 0
+},
+{
+"name": "Legendary Deja Vu",
+"id": 468,
+"variant": 13315
+},
+{
+"name": "Cobra Candabra",
+"id": 469,
+"variant": 0
+},
+{
+"name": "King Cobra Cadabra",
+"id": 469,
+"variant": 13314
+},
+{
+"name": "Jawbreaker",
+"id": 470,
+"variant": 0
+},
+{
+"name": "Legendary Jawbreaker",
+"id": 470,
+"variant": 13315
+},
+{
+"name": "Gearshift",
+"id": 471,
+"variant": 0
+},
+{
+"name": "Chopper",
+"id": 472,
+"variant": 0
+},
+{
+"name": "Tread Head",
+"id": 473,
+"variant": 0
+},
+{
+"name": "Bushwack",
+"id": 474,
+"variant": 0
+},
+{
+"name": "Legendary Bushwack",
+"id": 474,
+"variant": 13315
+},
+{
+"name": "Tuff Luck",
+"id": 475,
+"variant": 0
+},
+{
+"name": "Food Fight",
+"id": 476,
+"variant": 0
+},
+{
+"name": "Dark Food Fight",
+"id": 476,
+"variant": 13314
+},
+{
+"name": "High Five",
+"id": 477,
+"variant": 0
+},
+{
+"name": "Krypt King",
+"id": 478,
+"variant": 0
+},
+{
+"name": "Nitro Krypt King",
+"id": 478,
+"variant": 13314
+},
+{
+"name": "Short Cut",
+"id": 479,
+"variant": 0
+},
+{
+"name": "Bat Spin",
+"id": 480,
+"variant": 0
+},
+{
+"name": "Funny Bone",
+"id": 481,
+"variant": 0
+},
+{
+"name": "Knight Light",
+"id": 482,
+"variant": 0
+},
+{
+"name": "Spotlight",
+"id": 483,
+"variant": 0
+},
+{
+"name": "Knight Mare",
+"id": 484,
+"variant": 0
+},
+{
+"name": "Blackout",
+"id": 485,
+"variant": 0
+},
+{
+"name": "Bop",
+"id": 502,
+"variant": 0
+},
+{
+"name": "Spry",
+"id": 503,
+"variant": 0
+},
+{
+"name": "Hijinx",
+"id": 504,
+"variant": 0
+},
+{
+"name": "Terrabite",
+"id": 505,
+"variant": 0
+},
+{
+"name": "Breeze",
+"id": 506,
+"variant": 0
+},
+{
+"name": "Weeruptor",
+"id": 507,
+"variant": 0
+},
+{
+"name": "Eggcellent Weeruptor",
+"id": 507,
+"variant": 13314
+},
+{
+"name": "Pet Vac",
+"id": 508,
+"variant": 0
+},
+{
+"name": "Power Punch Pet Vac",
+"id": 508,
+"variant": 13314
+},
+{
+"name": "Small Fry",
+"id": 509,
+"variant": 0
+},
+{
+"name": "Drobit",
+"id": 510,
+"variant": 0
+},
+{
+"name": "Gill Runt",
+"id": 514,
+"variant": 0
+},
+{
+"name": "Trigger Snappy",
+"id": 519,
+"variant": 0
+},
+{
+"name": "Whisper Elf",
+"id": 526,
+"variant": 0
+},
+{
+"name": "Barkley",
+"id": 540,
+"variant": 0
+},
+{
+"name": "Gnarly Barkley",
+"id": 540,
+"variant": 13314
+},
+{
+"name": "Thumpling",
+"id": 541,
+"variant": 0
+},
+{
+"name": "Mini-Jini",
+"id": 542,
+"variant": 0
+},
+{
+"name": "Eye Small",
+"id": 543,
+"variant": 0
+},
+{
+"name": "King Pen",
+"id": 601,
+"variant": 0
+},
+{
+"name": "Tri-Tip",
+"id": 602,
+"variant": 0
+},
+{
+"name": "Chopscotch",
+"id": 603,
+"variant": 0
+},
+{
+"name": "Boom Bloom",
+"id": 604,
+"variant": 0
+},
+{
+"name": "Pit Boss",
+"id": 605,
+"variant": 0
+},
+{
+"name": "Barbella",
+"id": 606,
+"variant": 0
+},
+{
+"name": "Air Strike",
+"id": 607,
+"variant": 0
+},
+{
+"name": "Ember",
+"id": 608,
+"variant": 0
+},
+{
+"name": "Ambush",
+"id": 609,
+"variant": 0
+},
+{
+"name": "Dr. Krankcase",
+"id": 610,
+"variant": 0
+},
+{
+"name": "Hood Sickle",
+"id": 611,
+"variant": 0
+},
+{
+"name": "Tae Kwon Crow",
+"id": 612,
+"variant": 0
+},
+{
+"name": "Golden Queen",
+"id": 613,
+"variant": 0
+},
+{
+"name": "Wolfgang",
+"id": 614,
+"variant": 0
+},
+{
+"name": "Pain-Yatta",
+"id": 615,
+"variant": 0
+},
+{
+"name": "Mysticat",
+"id": 616,
+"variant": 0
+},
+{
+"name": "Starcast",
+"id": 617,
+"variant": 0
+},
+{
+"name": "Buckshot",
+"id": 618,
+"variant": 0
+},
+{
+"name": "Aurora",
+"id": 619,
+"variant": 0
+},
+{
+"name": "Flare Wolf",
+"id": 620,
+"variant": 0
+},
+{
+"name": "Chompy Mage",
+"id": 621,
+"variant": 0
+},
+{
+"name": "Bad Juju",
+"id": 622,
+"variant": 0
+},
+{
+"name": "Grave Clobber",
+"id": 623,
+"variant": 0
+},
+{
+"name": "Blaster-Tron",
+"id": 624,
+"variant": 0
+},
+{
+"name": "Ro-Bow",
+"id": 625,
+"variant": 0
+},
+{
+"name": "Chain Reaction",
+"id": 626,
+"variant": 0
+},
+{
+"name": "Kaos",
+"id": 627,
+"variant": 0
+},
+{
+"name": "Wild Storm",
+"id": 628,
+"variant": 0
+},
+{
+"name": "Tidepool",
+"id": 629,
+"variant": 0
+},
+{
+"name": "Crash Bandicoot",
+"id": 630,
+"variant": 0
+},
+{
+"name": "Dr. Neo Cortex",
+"id": 631,
+"variant": 0
+},
+{
+"name": "Boom Jet (Bottom)",
+"id": 1000,
+"variant": 0
+},
+{
+"name": "Free Ranger (Bottom)",
+"id": 1001,
+"variant": 0
+},
+{
+"name": "Legendary Free Ranger (Bottom)",
+"id": 1001,
+"variant": 9219
+},
+{
+"name": "Rubble Rouser (Bottom)",
+"id": 1002,
+"variant": 0
+},
+{
+"name": "Doom Stone (Bottom)",
+"id": 1003,
+"variant": 0
+},
+{
+"name": "Blast Zone (Bottom)",
+"id": 1004,
+"variant": 0
+},
+{
+"name": "Dark Blast Zone (Bottom)",
+"id": 1004,
+"variant": 9218
+},
+{
+"name": "Fire Kraken (Bottom)",
+"id": 1005,
+"variant": 0
+},
+{
+"name": "Jade Fire Kraken (Bottom)",
+"id": 1005,
+"variant": 9218
+},
+{
+"name": "Stink Bomb (Bottom)",
+"id": 1006,
+"variant": 0
+},
+{
+"name": "Grilla Drilla (Bottom)",
+"id": 1007,
+"variant": 0
+},
+{
+"name": "Hoot Loop (Bottom)",
+"id": 1008,
+"variant": 0
+},
+{
+"name": "Enchanted Hoot Loop (Bottom)",
+"id": 1008,
+"variant": 9218
+},
+{
+"name": "Trap Shadow (Bottom)",
+"id": 1009,
+"variant": 0
+},
+{
+"name": "Magna Charge (Bottom)",
+"id": 1010,
+"variant": 0
+},
+{
+"name": "Nitro Magna Charge (Bottom)",
+"id": 1010,
+"variant": 9218
+},
+{
+"name": "Spy Rise (Bottom)",
+"id": 1011,
+"variant": 0
+},
+{
+"name": "Night Shift (Bottom)",
+"id": 1012,
+"variant": 0
+},
+{
+"name": "Legendary Night Shift (Bottom)",
+"id": 1012,
+"variant": 9219
+},
+{
+"name": "Rattle Shake (Bottom)",
+"id": 1013,
+"variant": 0
+},
+{
+"name": "Quick Draw Rattle Shake (Bottom)",
+"id": 1013,
+"variant": 9218
+},
+{
+"name": "Freeze Blade (Bottom)",
+"id": 1014,
+"variant": 0
+},
+{
+"name": "Nitro Freeze Blade (Bottom)",
+"id": 1014,
+"variant": 9218
+},
+{
+"name": "Wash Buckler (Bottom)",
+"id": 1015,
+"variant": 0
+},
+{
+"name": "Dark Wash Buckler (Bottom)",
+"id": 1015,
+"variant": 9218
+},
+{
+"name": "Boom Jet (Top)",
+"id": 2000,
+"variant": 0
+},
+{
+"name": "Free Ranger (Top)",
+"id": 2001,
+"variant": 0
+},
+{
+"name": "Legendary Free Ranger (Top)",
+"id": 2001,
+"variant": 9219
+},
+{
+"name": "Rubble Rouser (Top)",
+"id": 2002,
+"variant": 0
+},
+{
+"name": "Doom Stone (Top)",
+"id": 2003,
+"variant": 0
+},
+{
+"name": "Blast Zone (Top)",
+"id": 2004,
+"variant": 0
+},
+{
+"name": "Dark Blast Zone (Top)",
+"id": 2004,
+"variant": 9218
+},
+{
+"name": "Fire Kraken (Top)",
+"id": 2005,
+"variant": 0
+},
+{
+"name": "Jade Fire Kraken (Top)",
+"id": 2005,
+"variant": 9218
+},
+{
+"name": "Stink Bomb (Top)",
+"id": 2006,
+"variant": 0
+},
+{
+"name": "Grilla Drilla (Top)",
+"id": 2007,
+"variant": 0
+},
+{
+"name": "Hoot Loop (Top)",
+"id": 2008,
+"variant": 0
+},
+{
+"name": "Enchanted Hoot Loop (Top)",
+"id": 2008,
+"variant": 9218
+},
+{
+"name": "Trap Shadow (Top)",
+"id": 2009,
+"variant": 0
+},
+{
+"name": "Magna Charge (Top)",
+"id": 2010,
+"variant": 0
+},
+{
+"name": "Nitro Magna Charge (Top)",
+"id": 2010,
+"variant": 9218
+},
+{
+"name": "Spy Rise (Top)",
+"id": 2011,
+"variant": 0
+},
+{
+"name": "Night Shift (Top)",
+"id": 2012,
+"variant": 0
+},
+{
+"name": "Legendary Night Shift (Top)",
+"id": 2012,
+"variant": 9219
+},
+{
+"name": "Rattle Shake (Top)",
+"id": 2013,
+"variant": 0
+},
+{
+"name": "Quick Draw Rattle Shake (Top)",
+"id": 2013,
+"variant": 9218
+},
+{
+"name": "Freeze Blade (Top)",
+"id": 2014,
+"variant": 0
+},
+{
+"name": "Nitro Freeze Blade (Top)",
+"id": 2014,
+"variant": 9218
+},
+{
+"name": "Wash Buckler (Top)",
+"id": 2015,
+"variant": 0
+},
+{
+"name": "Dark Wash Buckler (Top)",
+"id": 2015,
+"variant": 9218
+},
+{
+"name": "Scratch",
+"id": 3000,
+"variant": 0
+},
+{
+"name": "Pop Thorn",
+"id": 3001,
+"variant": 0
+},
+{
+"name": "Slobber Tooth",
+"id": 3002,
+"variant": 0
+},
+{
+"name": "Dark Slobber Tooth",
+"id": 3002,
+"variant": 9218
+},
+{
+"name": "Scorp",
+"id": 3003,
+"variant": 0
+},
+{
+"name": "Fryno",
+"id": 3004,
+"variant": 0
+},
+{
+"name": "Hog Wild Fryno",
+"id": 3004,
+"variant": 14341
+},
+{
+"name": "Smolderdash",
+"id": 3005,
+"variant": 0
+},
+{
+"name": "LightCore Smolderdash",
+"id": 3005,
+"variant": 8710
+},
+{
+"name": "Bumble Blast",
+"id": 3006,
+"variant": 0
+},
+{
+"name": "LightCore Bumble Blast",
+"id": 3006,
+"variant": 8710
+},
+{
+"name": "Jolly Bumble Blast",
+"id": 3006,
+"variant": 9218
+},
+{
+"name": "Zoo Lou",
+"id": 3007,
+"variant": 0
+},
+{
+"name": "Legendary Zoo Lou",
+"id": 3007,
+"variant": 9219
+},
+{
+"name": "Dune Bug",
+"id": 3008,
+"variant": 0
+},
+{
+"name": "Star Strike",
+"id": 3009,
+"variant": 0
+},
+{
+"name": "LightCore Star Strike",
+"id": 3009,
+"variant": 8710
+},
+{
+"name": "Enchanted Star Strike",
+"id": 3009,
+"variant": 9730
+},
+{
+"name": "Countdown",
+"id": 3010,
+"variant": 0
+},
+{
+"name": "LightCore Countdown",
+"id": 3010,
+"variant": 8710
+},
+{
+"name": "Kickoff Countdown",
+"id": 3010,
+"variant": 9218
+},
+{
+"name": "Wind Up",
+"id": 3011,
+"variant": 0
+},
+{
+"name": "Gear Head VVind Up",
+"id": 3011,
+"variant": 9220
+},
+{
+"name": "Roller Brawl",
+"id": 3012,
+"variant": 0
+},
+{
+"name": "Grim Creeper",
+"id": 3013,
+"variant": 0
+},
+{
+"name": "LightCore Grim Creeper",
+"id": 3013,
+"variant": 8710
+},
+{
+"name": "Legendary Grim Creeper",
+"id": 3013,
+"variant": 9731
+},
+{
+"name": "Rip Tide",
+"id": 3014,
+"variant": 0
+},
+{
+"name": "Punk Shock",
+"id": 3015,
+"variant": 0
+},
+{
+"name": "Battle Hammer",
+"id": 3200,
+"variant": 8192
+},
+{
+"name": "Sky Diamond",
+"id": 3201,
+"variant": 8192
+},
+{
+"name": "Platinum Sheep",
+"id": 3202,
+"variant": 8192
+},
+{
+"name": "Groove Machine",
+"id": 3203,
+"variant": 8192
+},
+{
+"name": "UFO Hat",
+"id": 3204,
+"variant": 8192
+},
+{
+"name": "Jet Stream",
+"id": 3220,
+"variant": 0
+},
+{
+"name": "Tomb Buggy",
+"id": 3221,
+"variant": 0
+},
+{
+"name": "Reef Ripper",
+"id": 3222,
+"variant": 0
+},
+{
+"name": "Burn Cycle",
+"id": 3223,
+"variant": 0
+},
+{
+"name": "Hot Streak",
+"id": 3224,
+"variant": 0
+},
+{
+"name": "E3 Hot Streak",
+"id": 3224,
+"variant": 16388
+},
+{
+"name": "Dark Hot Streak",
+"id": 3224,
+"variant": 17410
+},
+{
+"name": "Golden Hot Streak",
+"id": 3224,
+"variant": 17438
+},
+{
+"name": "Shark Tank",
+"id": 3225,
+"variant": 0
+},
+{
+"name": "Thump Truck",
+"id": 3226,
+"variant": 0
+},
+{
+"name": "Crypt Crusher",
+"id": 3227,
+"variant": 0
+},
+{
+"name": "Stealth Stinger",
+"id": 3228,
+"variant": 0
+},
+{
+"name": "Nitro Stealth Stinger",
+"id": 3228,
+"variant": 17410
+},
+{
+"name": "Dive Bomber",
+"id": 3231,
+"variant": 0
+},
+{
+"name": "Spring Ahead Dive Bomber",
+"id": 3231,
+"variant": 17410
+},
+{
+"name": "Sky Slicer",
+"id": 3232,
+"variant": 0
+},
+{
+"name": "Clown Cruiser (Nintendo Only)",
+"id": 3233,
+"variant": 0
+},
+{
+"name": "Dark Clown Cruiser (Nintendo Only)",
+"id": 3233,
+"variant": 17410
+},
+{
+"name": "Gold Rusher",
+"id": 3234,
+"variant": 0
+},
+{
+"name": "Power Blue Gold Rusher",
+"id": 3234,
+"variant": 17410
+},
+{
+"name": "Shield Striker",
+"id": 3235,
+"variant": 0
+},
+{
+"name": "Sun Runner",
+"id": 3236,
+"variant": 0
+},
+{
+"name": "Legendary Sun Runner",
+"id": 3236,
+"variant": 17411
+},
+{
+"name": "Sea Shadow",
+"id": 3237,
+"variant": 0
+},
+{
+"name": "Dark Sea Shadow",
+"id": 3237,
+"variant": 17410
+},
+{
+"name": "Splatter Splasher",
+"id": 3238,
+"variant": 0
+},
+{
+"name": "Power Blue Splatter Splasher",
+"id": 3238,
+"variant": 17410
+},
+{
+"name": "Soda Skimmer",
+"id": 3239,
+"variant": 0
+},
+{
+"name": "Nitro Soda Skimmer",
+"id": 3239,
+"variant": 17410
+},
+{
+"name": "Barrel Blaster (Nintendo Only)",
+"id": 3240,
+"variant": 0
+},
+{
+"name": "Dark Barrel Blaster (Nintendo Only)",
+"id": 3240,
+"variant": 17410
+},
+{
+"name": "Buzz Wing",
+"id": 3241,
+"variant": 0
+},
+{
+"name": "Sheep Wreck Island",
+"id": 3300,
+"variant": 8192
+},
+{
+"name": "Tower of Time",
+"id": 3301,
+"variant": 8192
+},
+{
+"name": "Fiery Forge",
+"id": 3302,
+"variant": 8710
+},
+{
+"name": "Arkeyan Crossbow",
+"id": 3303,
+"variant": 8710
+},
+{
+"name": "Fiesta",
+"id": 3400,
+"variant": 0
+},
+{
+"name": "Frightful Fiesta",
+"id": 3400,
+"variant": 17685
+},
+{
+"name": "High Volt",
+"id": 3401,
+"variant": 0
+},
+{
+"name": "Splat",
+"id": 3402,
+"variant": 0
+},
+{
+"name": "Power Blue Splat",
+"id": 3402,
+"variant": 17666
+},
+{
+"name": "Stormblade",
+"id": 3406,
+"variant": 0
+},
+{
+"name": "Smash Hit",
+"id": 3411,
+"variant": 0
+},
+{
+"name": "Steel Plated Smash Hit",
+"id": 3411,
+"variant": 17666
+},
+{
+"name": "Spitfire",
+"id": 3412,
+"variant": 0
+},
+{
+"name": "Dark Spitfire",
+"id": 3412,
+"variant": 17666
+},
+{
+"name": "Hurricane Jet Vac",
+"id": 3413,
+"variant": 0
+},
+{
+"name": "Legendary Hurricane Jet Vac",
+"id": 3413,
+"variant": 17667
+},
+{
+"name": "Double Dare Trigger Happy",
+"id": 3414,
+"variant": 0
+},
+{
+"name": "Power Blue Double Dare Trigger Happy",
+"id": 3414,
+"variant": 17666
+},
+{
+"name": "Super Shot Stealth Elf",
+"id": 3415,
+"variant": 0
+},
+{
+"name": "Dark Super Shot Stealth Elf",
+"id": 3415,
+"variant": 17666
+},
+{
+"name": "Shark Shooter Terrafin",
+"id": 3416,
+"variant": 0
+},
+{
+"name": "Bone Bash Roller Brawl",
+"id": 3417,
+"variant": 0
+},
+{
+"name": "Legendary Bone Bash Roller Brawl",
+"id": 3417,
+"variant": 17667
+},
+{
+"name": "Big Bubble Pop Fizz",
+"id": 3420,
+"variant": 0
+},
+{
+"name": "Birthday Bash Big Bubble Pop Fizz",
+"id": 3420,
+"variant": 17678
+},
+{
+"name": "Lava Lance Eruptor",
+"id": 3421,
+"variant": 0
+},
+{
+"name": "Deep Dive Gill Grunt",
+"id": 3422,
+"variant": 0
+},
+{
+"name": "Turbo Charge Donkey Kong (Nintendo Only)",
+"id": 3423,
+"variant": 0
+},
+{
+"name": "Dark Turbo Charge Donkey Kong (Nintendo Only)",
+"id": 3423,
+"variant": 17666
+},
+{
+"name": "Hammer Slam Bowser (Nintendo Only)",
+"id": 3424,
+"variant": 0
+},
+{
+"name": "Dark Hammer Slam Bowser (Nintendo Only)",
+"id": 3424,
+"variant": 17666
+},
+{
+"name": "Dive-Clops",
+"id": 3425,
+"variant": 0
+},
+{
+"name": "Missile-Tow Dive-Clops",
+"id": 3425,
+"variant": 17678
+},
+{
+"name": "Astroblast",
+"id": 3426,
+"variant": 0
+},
+{
+"name": "Legendary Astroblast",
+"id": 3426,
+"variant": 17667
+},
+{
+"name": "Nightfall",
+"id": 3427,
+"variant": 0
+},
+{
+"name": "Thrillipede",
+"id": 3428,
+"variant": 0
+},
+{
+"name": "Eggcited Thrillipede",
+"id": 3428,
+"variant": 17677
+},
+{
+"name": "Sky Trophy",
+"id": 3500,
+"variant": 16384
+},
+{
+"name": "Land Trophy",
+"id": 3501,
+"variant": 16384
+},
+{
+"name": "Sea Trophy",
+"id": 3502,
+"variant": 16384
+},
+{
+"name": "Kaos Trophy",
+"id": 3503,
+"variant": 16384
+}
+]

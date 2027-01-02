@@ -34,6 +34,7 @@ jobs:
       - run: node --test src/figureDraft.test.mjs src/halves.test.mjs src/ofGame.test.mjs src/availableTrap.test.mjs src/still.test.mjs src/takes.test.mjs src/where/where.test.mjs
       - run: node --test scripts/pad-join.mjs
       - run: node scripts/texts.mjs
+      - run: node scripts/check-cemu.mjs
 
   rust:
     runs-on: windows-latest

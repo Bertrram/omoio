@@ -1,6 +1,7 @@
 {
-  "version": "0.6.2",
+  "version": "0.6.3",
   "lines": [
+    "Mended: with the Cemu that came in 0.6.2, the Skylanders menu could say that Cemu's portal isn't ready yet and show no figures, mostly if you had never opened it before. If you went back to the earlier Cemu, you can take the newer one again under Settings, Emulators.",
     "Find what you're missing: open a hat, a trinket or a Legendary Treasure on the Skylanders page, and Omoio says which level it is in and where, or who sells it. It's in Big Picture too. The places come from darkSpyro, the Skylanders Wiki and GamesRadar, so tell us if one is wrong. SuperChargers gives most of its hats and treasures by luck.",
     "Change a saved Skylander's level, gold and upgrades: open it on the Skylanders page and press Change level and upgrades. Omoio keeps a copy from before, and you can go back to it. We changed ten and tried them in the games, all six between them. Traps, vehicles, Creation Crystals, Senseis and the new characters from SuperChargers can't be changed.",
     "Trap Team's trinkets and the Legendary Treasures have lists of their own on the Skylanders page, with pictures from your own copy of Giants on PS3, SWAP Force or Trap Team on PS3 or Wii U, or SuperChargers on Wii U. Omoio reads from your saves which ones you have in Trap Team, and which treasures in Giants on PS3. It shows the treasures in SWAP Force and SuperChargers too, but can't see which you've found there.",

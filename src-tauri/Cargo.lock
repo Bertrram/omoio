@@ -3316,7 +3316,7 @@ dependencies = [
 
 [[package]]
 name = "omoio"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "aes 0.9.3",
  "aws-lc-rs",
