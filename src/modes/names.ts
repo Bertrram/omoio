@@ -13,7 +13,7 @@ export const MODES: { mode: Mode; name: string; line: string; icon: IconName }[]
   {
     mode: "last_standing",
     name: t("Last one standing"),
-    line: t("A drawn team plays the game. Whoever falls is out."),
+    line: t("A team you draw or pick plays the game. Whoever falls is out."),
     icon: "shield",
   },
   {

@@ -3265,6 +3265,158 @@ test("Who can be drawn is chosen where the game has the groups, and a small one 
   turnTo(null);
 });
 
+const PICKABLE = [
+  [2015, "Wash Buckler", "water", 1015], [14, "Gill Grunt", "water"], [16, "Spyro", "magic"], [18, "Double Trouble", "magic"],
+  [9, "Eruptor", "fire"], [112, "Tree Rex", "life"], [26, "Stealth Elf", "life"], [4, "Bash", "earth"],
+].map(([id, name, element, bottom = null], index) => ({
+  id, name, element, bottom, seat: null, versions: [id], class: id === 112 ? "giant" : null, state: "ready", words: null, on: false, saved: index < 4,
+}));
+
+/// The set-up of Last one standing, and how to press a word of it.
+function setsUpATeam(facts: Partial<ModesSetup> = {}) {
+  portal([]);
+  Object.assign(host, { classCorner: () => null, className: () => "Giant" });
+  answer("run_pictures", ({ members }) => members.map(() => []));
+  setUp("last_standing", { ...setupFacts(false), groups: [{ group: "giants", all: 8, saved: 0 }], pickable: PICKABLE, ...facts } as unknown as ModesSetup);
+  const says = () => modePage!.element.textContent!;
+  const press = (word: string) =>
+    [...modePage!.element.querySelectorAll<HTMLElement>(".modes-word")].find((each) => each.textContent!.startsWith(word))!.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
+  const tiles = () => [...modePage!.element.querySelectorAll<HTMLElement>(".modes-pick-wall .portal-name")].map((each) => each.textContent).join();
+  const team = () => [...modePage!.element.querySelectorAll<HTMLElement>(".modes-pick-team .modes-row")].map((each) => each.querySelector("b")?.textContent ?? "").join();
+  return { says, press, tiles, team };
+}
+
+/// What the start was asked for. Nothing starts.
+function starts(): { asked: any } {
+  const start = { asked: null as any };
+  answer("run_start", (args) => {
+    start.asked = args;
+    throw "Stop here";
+  });
+  return start;
+}
+
+test("A team is picked by hand with the pad, a swapper whole, and plays in the order picked", async () => {
+  const { says, press, tiles, team } = setsUpATeam();
+  const start = starts();
+  press("six Skylanders");
+  check(says().includes("Omoio draws three Skylanders. Whoever falls is out.") && says().includes("Anyone can be drawn"), says());
+  press("Omoio draws");
+  check(says().includes("You pick three Skylanders. Whoever falls is out.") && !says().includes("can be drawn"), says());
+  modePage!.press("South");
+  check(tiles() === "Bash,Eruptor,Gill Grunt,Wash Buckler,Stealth Elf,Tree Rex,Double Trouble,Spyro", tiles());
+  check(says().includes("They start new at level 1") && says().includes("0 of 3 picked"), says());
+
+  modePage!.press("South");
+  modePage!.press("Down");
+  modePage!.press("RB");
+  modePage!.press("Right");
+  modePage!.press("South");
+  check(team() === "Bash,Wash Buckler,", team());
+  modePage!.press("Start");
+  check(!start.asked, "two of three started");
+  modePage!.press("LB");
+  modePage!.press("LB");
+  modePage!.press("LB");
+  modePage!.press("South");
+  check(team() === ",Wash Buckler,", `one picked again comes out: ${team()}`);
+  modePage!.press("Down");
+  modePage!.press("South");
+  modePage!.press("RB");
+  modePage!.press("South");
+  check(team() === "Eruptor,Wash Buckler,Gill Grunt" && says().includes("3 of 3 picked"), team());
+  modePage!.press("RB");
+  modePage!.press("South");
+  check(team() === "Eruptor,Wash Buckler,Gill Grunt" && said().includes("The team is full"), "a fourth one");
+
+  // Back to the sentence and here again with the same ones.
+  modePage!.press("East");
+  check(says().includes("You pick three Skylanders"), says());
+  modePage!.press("South");
+  check(team() === "Eruptor,Wash Buckler,Gill Grunt", team());
+  modePage!.press("Start");
+  await until(() => start.asked, "the start");
+  const { setup, own, team: asked } = start.asked;
+  check(asked.map((one: any) => `${one.id}/${one.bottom}`).join() === "9/null,2015/1015,14/null", JSON.stringify(asked));
+  check(setup.mode === "last_standing" && setup.team === 3 && setup.group === null && !own, JSON.stringify(start.asked));
+  await until(() => said().includes("Stop here"), "why it didn't start");
+  check(team() === "Eruptor,Wash Buckler,Gill Grunt", "a start that fails keeps the team");
+  notify(null);
+  turnTo(null);
+});
+
+test("A figure for the team is found by typing, and by its element or kind", async () => {
+  const { says, press, tiles, team } = setsUpATeam();
+  press("Omoio draws");
+  modePage!.press("South");
+  const field = modePage!.element.querySelector<HTMLInputElement>(".portal-search-field")!;
+  const type = (text: string) => {
+    field.value = text;
+    field.dispatchEvent(new Event("input"));
+  };
+  type("water");
+  check(tiles() === "Gill Grunt,Wash Buckler", tiles());
+  type("giant");
+  check(tiles() === "Tree Rex", tiles());
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  check(team().startsWith("Tree Rex"), team());
+  type("nobody");
+  check(says().includes("No figure found"), says());
+  modePage!.press("East");
+  check(field.value === "" && tiles().split(",").length === 8, "back clears what was typed first");
+  modePage!.press("East");
+  check(says().includes("You pick six Skylanders"), says());
+  turnTo(null);
+});
+
+test("A picked team of saved ones offers only those, and only where there are enough", async () => {
+  const { says, press, tiles, team } = setsUpATeam();
+  press("Omoio draws");
+  press("new at level 1");
+  check(says().includes("new at level 1") && says().includes("You have 4 saved. Playing with your saved ones needs 6."), says());
+  press("six Skylanders");
+  press("new at level 1");
+  check(says().includes("your saved ones"), says());
+  modePage!.press("South");
+  check(tiles() === "Gill Grunt,Wash Buckler,Double Trouble,Spyro" && says().includes("These are your saved ones"), tiles());
+  modePage!.press("South");
+  check(team().startsWith("Gill Grunt"), team());
+  turnTo(null);
+});
+
+test("Two players with a team each pick one after the other, and nobody is in both", async () => {
+  const { press, team, says } = setsUpATeam();
+  const start = starts();
+  press("Omoio draws");
+  press("six Skylanders");
+  press("One player");
+  press("Two players, one team");
+  modePage!.press("South");
+  const tiles = [...modePage!.element.querySelectorAll<HTMLElement>(".modes-pick-wall .portal-item")];
+  for (const index of [0, 1, 2, 3, 4, 5]) tiles[index].click();
+  check(says().includes("Player 1") && says().includes("Player 2") && says().includes("6 of 6 picked"), says());
+  check(new Set(team().split(",")).size === 6, team());
+  modePage!.element.querySelector<HTMLElement>(".modes-go")!.click();
+  await until(() => start.asked, "the start");
+  check(start.asked.team.map((one: any) => one.seat).join() === "0,0,0,1,1,1", JSON.stringify(start.asked.team));
+  await until(() => said().includes("Stop here"), "why it didn't start");
+  notify(null);
+  turnTo(null);
+});
+
+test("Only Last one standing lets the player pick the team, and a code never does", async () => {
+  setsUpATeam();
+  const facts = { ...setupFacts(false), pickable: PICKABLE } as unknown as ModesSetup;
+  const sentence = () => modePage!.element.querySelector(".modes-sentence")!.textContent!;
+  for (const mode of ["unboxing", "surprise", "one_element", "daily"] as Mode[]) {
+    setUp(mode, facts);
+    check(!sentence().includes("Omoio draws"), `${mode}: ${sentence()}`);
+  }
+  setUp("last_standing", facts, { mode: "last_standing", game: "giants", element: null, group: null, team: 3, falls: "out", minutes: null, players: "one", seed: 1 });
+  check(sentence().includes("Omoio draws three") && ![...modePage!.element.querySelectorAll(".modes-word")].some((each) => each.textContent!.includes("draws")), "a code is a draw");
+  turnTo(null);
+});
+
 test("A friend with no figures of their own reads who puts one on", async () => {
   answer("visit_figures", () => []);
   const now: Figures = { t: "figures", on: [], mine: [], said: null };

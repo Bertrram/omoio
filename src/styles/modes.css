@@ -279,7 +279,7 @@
 }
 
 .modes-acts button:not(:disabled):active,
-.modes-go:active,
+.modes-go:not(:disabled):active,
 .modes-choice:active {
   transform: scale(0.98);
 }
@@ -633,6 +633,144 @@
   font-size: var(--menu-name);
 }
 
+/* ---- a team picked by hand ---- */
+
+.modes-pick .modes-middle {
+  flex-direction: row;
+  gap: 32px;
+  padding-inline: var(--side);
+}
+
+.modes-pick-from,
+.modes-pick-team {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.modes-pick-from {
+  flex: 1;
+}
+
+.modes-pick-note {
+  margin: 0;
+  color: var(--mute);
+  font-size: var(--menu-line);
+}
+
+.modes-pick-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+
+.modes-pick-search svg {
+  flex: none;
+  width: var(--menu-line);
+  height: var(--menu-line);
+  color: var(--mute);
+}
+
+/* Room around the tiles for the ring of the one selected. */
+.modes-pick-wall {
+  flex: 1;
+  min-height: 0;
+  margin-inline: -10px;
+  padding-inline: 10px;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+  /* More below fades out. */
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - 22px), transparent);
+}
+
+/* The heading over them says it. */
+.modes-pick-wall .portal-kind {
+  display: none;
+}
+
+.modes-pick-wall .modes-team {
+  grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+  margin-block: 0;
+  padding-bottom: 20px;
+  overflow: visible;
+}
+
+/* The place it has in the team, or whose team it is in. */
+.modes-pick-number {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  min-width: 0.7em;
+  height: 1.7em;
+  padding-inline: 0.5em;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-size: var(--menu-small);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.modes-pick-team .modes-list {
+  flex: 1;
+  min-height: 0;
+}
+
+.modes-pick-team .modes-list:not(.two) {
+  width: min(340px, 25 * var(--vw));
+}
+
+.modes-pick-team .modes-list.two {
+  width: min(520px, 38 * var(--vw));
+}
+
+.modes-pick-team .modes-list.two > .modes-list {
+  width: auto;
+}
+
+/* Six rows and the button fit a small screen with the largest text. */
+.modes-pick-team .modes-row {
+  overflow: hidden;
+  font-size: var(--menu-name);
+}
+
+.modes-pick-team .modes-row-words b {
+  -webkit-line-clamp: 1;
+  word-break: break-all;
+}
+
+@media (max-height: 800px) {
+  .modes-pick-team .portal-kind {
+    display: none;
+  }
+}
+
+.modes-pick-team button.modes-row {
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.modes-pick-team .modes-go {
+  align-self: stretch;
+  min-width: 0;
+}
+
+.modes-go:disabled {
+  background: var(--raise);
+  border-color: var(--line2);
+  color: var(--dim);
+  cursor: default;
+}
+
 /* ---- a pack ---- */
 
 .modes-pack .modes-middle {
@@ -711,6 +849,7 @@
 .modes-word:focus-visible,
 .modes-go:focus-visible,
 .modes-letter:focus-visible,
+.modes-row:focus-visible,
 .modes-card:focus-visible,
 .modes-acts button:focus-visible {
   outline: 2px solid var(--brand);

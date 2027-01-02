@@ -16,7 +16,7 @@ use crate::core::draws::{self, DailyRule};
 use crate::core::figure_data;
 use crate::core::figures::{self, half, Character, Element, Game, Half};
 use crate::core::roster;
-use crate::core::runs::{self, Action, Group, Member, Mode, Picks, PlayedIn, Run, RunView, Setup, State};
+use crate::core::runs::{self, Action, Group, Member, Mode, Pickable, Picks, PlayedIn, Run, RunView, Setup, State};
 use crate::own_portal;
 use crate::portal_lock;
 use crate::portal_menu;
@@ -406,6 +406,8 @@ pub struct Facts {
     saved: usize,
     /// The groups the game has.
     groups: Vec<GroupFacts>,
+    /// Everyone the player can pick for a team of their own.
+    pickable: Vec<Pickable>,
     /// Whether Surprise can bring someone new by itself.
     timed: bool,
     /// `Here::two`.
@@ -434,6 +436,7 @@ pub async fn modes_setup(app: AppHandle) -> Result<Facts, String> {
             elements: draws::elements(game),
             saved: runs::drawable(&saved, game, None),
             groups: groups(game, &saved),
+            pickable: runs::pickable(game, &saved),
             timed: backend.portal_is_quiet(pid),
             two: two_play(&app),
             daily: Daily {
@@ -484,8 +487,10 @@ fn pause_others(runs: &Path, title_id: &str, but: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Starts a run with the `team` the player picked, or with one drawn when
+/// that is empty.
 #[tauri::command]
-pub async fn run_start(app: AppHandle, setup: Setup, picks: Picks, own: bool, guests: bool) -> Result<Here, String> {
+pub async fn run_start(app: AppHandle, setup: Setup, team: Vec<Member>, picks: Picks, own: bool, guests: bool) -> Result<Here, String> {
     after_a_swap(move || {
         let (playing, game) = playing(&app)?;
         let at = now();
@@ -501,6 +506,7 @@ pub async fn run_start(app: AppHandle, setup: Setup, picks: Picks, own: bool, gu
             own: own && !daily,
             saved: if own { saved_ids(&app) } else { Vec::new() },
             guests: guests && !daily,
+            own_team: false,
             on_in: None,
             games: Vec::new(),
             seconds: 0,
@@ -509,7 +515,8 @@ pub async fn run_start(app: AppHandle, setup: Setup, picks: Picks, own: bool, gu
             versions: Vec::new(),
         };
         let title_id = playing.title_id.clone();
-        let run = runs::start(run, PlayedIn { title_id: playing.title_id, title: playing.title, game }, at)?;
+        let played = PlayedIn { title_id: playing.title_id, title: playing.title, game };
+        let run = if team.is_empty() { runs::start(run, played, at)? } else { runs::start_with(run, &team, played, at)? };
         {
             let _held = hold(&FILES);
             let dir = dir(&app)?;
@@ -1294,6 +1301,7 @@ mod tests {
             own: false,
             saved: Vec::new(),
             guests: true,
+            own_team: false,
             on_in: None,
             games: Vec::new(),
             seconds: 0,

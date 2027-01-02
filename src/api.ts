@@ -2995,6 +2995,11 @@ export type RunAction =
   | { guest: { id: number } }
   | { end: "finished" | "stopped" };
 
+/// One to pick for a team, a swapper with its own bottom half.
+export interface Pickable extends RunMember {
+  saved: boolean;
+}
+
 /// What can be set up in the running game.
 export interface ModesSetup {
   game: SkylandersGame;
@@ -3007,6 +3012,8 @@ export interface ModesSetup {
   /// The groups the game has: how many are in each, and how many of those can
   /// be drawn from the saved figures.
   groups: { group: Group; all: number; saved: number }[];
+  /// Everyone who can be picked for a team of the player's own.
+  pickable: Pickable[];
   timed: boolean;
   /// `Here.two`.
   two: boolean;
@@ -3055,8 +3062,9 @@ export function runReadCode(text: string): Promise<Setup> {
   return invoke("run_read_code", { text });
 }
 
-export function runStart(setup: Setup, picks: Picks, own: boolean, guests: boolean): Promise<Here> {
-  return invoke("run_start", { setup, picks, own, guests });
+/// With nobody in `team` Omoio draws it.
+export function runStart(setup: Setup, team: Member[], picks: Picks, own: boolean, guests: boolean): Promise<Here> {
+  return invoke("run_start", { setup, team, picks, own, guests });
 }
 
 export function runDo(run: string, action: RunAction): Promise<Here> {
