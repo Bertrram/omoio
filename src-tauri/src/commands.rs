@@ -4134,7 +4134,7 @@ pub async fn used_skylanders(app: AppHandle) -> Result<Vec<crate::portal_menu::U
 /// not. By its file, as `used_skylanders` gives it. `None` for one with no upgrades to show.
 #[tauri::command]
 pub async fn skylander_upgrades(app: AppHandle, path: String) -> Result<Option<crate::upgrades::SkylanderUpgrades>, String> {
-    Ok(crate::upgrades::of(&omoio_data_dir(&app)?, Path::new(&path), crate::figure_pictures::READS_UPGRADES))
+    Ok(crate::upgrades::of(&omoio_data_dir(&app)?, Path::new(&path), crate::figure_pictures::READS_UPGRADES, crate::figure_pictures::READS_ALL_ICONS))
 }
 
 /// What every hat read from the user's games does, for the Skylanders page.

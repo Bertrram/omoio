@@ -65,7 +65,7 @@ import {
 } from "../api";
 import { icon } from "../components/icons";
 import { shownInGames } from "../components/gameButtons";
-import { changedCount, putAllBack, GRAPHICS_COME_BACK, GROUP_TITLES, nothingFaster, nothingLarger, OMOIOS_CHOICE, PICTURE_AND_RATE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY, FRAMES, onlySixty, pastScreen, rateWords } from "../components/gameSettingsSheet";
+import { changedCount, putAllBack, GRAPHICS_COME_BACK, GROUP_TITLES, nothingFaster, nothingLarger, OMOIOS_CHOICE, PICTURE_AND_RATE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY, FRAMES, onlySixty, ownRate, pastScreen, rateWords } from "../components/gameSettingsSheet";
 import {
   ASK_HINT,
   ASK_LABEL,
@@ -741,7 +741,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section, only?:
           const on = smooth.now !== null;
           list.append(row("opt:smooth", SIXTY, on ? t("On") : t("Off"), () => (on ? runAt(smooth, null) : askSixty(smooth)), words));
         } else {
-          list.append(row("opt:smooth", FRAMES, smooth.now === null ? PICTURE_NAMES.original : String(smooth.now), () => pickRate(smooth), words));
+          list.append(row("opt:smooth", FRAMES, smooth.now === null ? ownRate(smooth) : String(smooth.now), () => pickRate(smooth), words));
         }
       } else if (only) {
         list.append(row("opt:smooth", FRAMES, "", undefined, nothingFaster(game.features.packs)));
@@ -853,7 +853,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section, only?:
   async function pickRate(smooth: Smooth): Promise<void> {
     const rates = smooth.rates.map((rate) => ({ value: String(rate), label: String(rate), about: pastScreen(smooth, rate) ? t("Won't look smoother on this screen.") : undefined }));
     const now = String(smooth.now ?? "");
-    const picked = await kit.pick(FRAMES, [{ value: "", label: PICTURE_NAMES.original }, ...rates], now);
+    const picked = await kit.pick(FRAMES, [{ value: "", label: ownRate(smooth) }, ...rates], now);
     if (picked === null || picked === now) return;
     await runAt(smooth, picked === "" ? null : Number(picked));
   }

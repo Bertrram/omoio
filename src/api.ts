@@ -544,6 +544,8 @@ export interface GameSettings {
 export interface Smooth {
   /// Null at the game's own rate.
   now: number | null;
+  /// That rate. Null where it isn't known for certain.
+  own: number | null;
   /// Those to choose from above that, lowest first.
   rates: number[];
   /// The most this screen shows. Null when Windows doesn't say.
@@ -2703,8 +2705,8 @@ export interface SkylanderUpgrades {
   paths: UpgradeWords[];
   /// Empty when none of the games Omoio has read knows them.
   upgrades: SkylanderUpgrade[];
-  /// While there are none: a game in the library to get them from. `again`
-  /// is one whose pictures were got before Omoio read the upgrades.
+  /// While there are none, or some lack an icon the game has: a game in the
+  /// library to get them from. `again` is one whose pictures were got before.
   read_from: { title_id: string; title: string; again: boolean } | null;
 }
 

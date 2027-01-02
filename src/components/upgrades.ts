@@ -209,11 +209,16 @@ export async function findUpgrades(figure: UsedSkylander): Promise<Found | null>
   return { figure, known: { ...found, upgrades } };
 }
 
-function offer(from: NonNullable<SkylanderUpgrades["read_from"]>, again: () => void, nav: boolean): HTMLElement {
+/// Whether nothing is known of them but their numbers.
+export const onlyNumbered = ({ upgrades }: SkylanderUpgrades): boolean => upgrades.every((one) => !one.description);
+
+function offer(from: NonNullable<SkylanderUpgrades["read_from"]>, numbered: boolean, again: () => void, nav: boolean): HTMLElement {
   const { title } = from;
-  const why = from.again
-    ? t("Get the pictures from {title} again to see what these upgrades are.", { title })
-    : t("Get the pictures from {title} to see what these upgrades are.", { title });
+  const why = !numbered
+    ? t("Some of these upgrades are missing their picture. Get the pictures from {title} again to add them.", { title })
+    : from.again
+      ? t("Get the pictures from {title} again to see what these upgrades are.", { title })
+      : t("Get the pictures from {title} to see what these upgrades are.", { title });
   return picturesOffer(from, why, again, nav);
 }
 
@@ -304,7 +309,7 @@ export function upgradesPage({ figure, known }: Found, again: () => void, nav = 
   say.append(told, ...(changing ? [changing.foot] : []));
   const body = node("div", "up-tree");
   body.append(top, fork, ways);
-  page.append(head, ...(known.read_from && tree ? [offer(known.read_from, again, nav)] : []), ...(tree ? [body] : []), say);
+  page.append(head, ...(known.read_from && tree ? [offer(known.read_from, onlyNumbered(known), again, nav)] : []), ...(tree ? [body] : []), say);
 
   const cards = [...body.querySelectorAll<HTMLElement>(".up-one")];
   const first = body.querySelector<HTMLElement>(FIRST)!;

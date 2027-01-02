@@ -56,6 +56,10 @@ pub const READS_HATS: bool = true;
 /// SWAP Force's hats. v0.6.0 does neither. This goes with the address and
 /// fingerprint too.
 pub const READS_FINDS: bool = true;
+/// Whether it reads every icon of the upgrades from Trap Team on the Wii U.
+/// Up to v0.7.0 those in the Wii U's DXT1 are left out. This goes with the
+/// address and fingerprint too.
+pub const READS_ALL_ICONS: bool = false;
 
 /// The games, on the consoles whose disc images need a copy, whose pictures
 /// the reader at `READER_URL` knows (its README). A copy of a disc image is
@@ -777,6 +781,7 @@ mod tests {
         assert_eq!(READS_UPGRADES, !READER_URL.contains("/v0.4.0/"));
         assert_eq!(READS_HATS, !READER_URL.contains("/v0.4.0/") && !READER_URL.contains("/v0.5.0/"));
         assert_eq!(READS_FINDS, !["/v0.4.0/", "/v0.5.0/", "/v0.6.0/"].iter().any(|version| READER_URL.contains(version)));
+        assert_eq!(READS_ALL_ICONS, !["/v0.4.0/", "/v0.5.0/", "/v0.6.0/", "/v0.7.0/"].iter().any(|version| READER_URL.contains(version)));
     }
 
     #[test]

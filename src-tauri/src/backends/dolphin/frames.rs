@@ -258,7 +258,7 @@ pub fn smooth(app: &AppHandle, title_id: &str, revision: Option<u16>) -> Option<
     let known = known(id, revision)?;
     let now = packs::rate(app, id).ok()?.filter(|rate| known.rates.contains(rate));
     let config = super::install::user_dir(app).ok()?.join("Config");
-    Some(Smooth { now, rates: known.rates.to_vec(), screen: None, about: about(id, &known, hardcore(&config)) })
+    Some(Smooth { now, own: None, rates: known.rates.to_vec(), screen: None, about: about(id, &known, hardcore(&config)) })
 }
 
 /// Runs the game at this rate from its next start, or at its own.

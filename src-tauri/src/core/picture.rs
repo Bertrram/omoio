@@ -57,6 +57,8 @@ pub struct PictureChoice {
 pub struct Smooth {
     /// What it runs at now, `None` at the game's own rate.
     pub now: Option<u32>,
+    /// The game's own rate, where that is known for certain.
+    pub own: Option<u32>,
     /// The rates to choose from above the game's own, lowest first.
     pub rates: Vec<u32>,
     /// The most the screen Omoio is on shows. `None` when Windows doesn't say.
