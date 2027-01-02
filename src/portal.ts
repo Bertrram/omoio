@@ -58,6 +58,7 @@ import {
 import { availableTrap, fits, soldIn } from "./availableTrap";
 import { figureLayers, image, node, svg } from "./menu/dom";
 import { icon, lines } from "./components/icons";
+import { playersButton } from "./components/playersButton";
 import { couldChange, couldMakeWay, pairHalves, type Half } from "./halves";
 import { ask, asking as questionUp, attachAsk, closeAsk, pressAsk } from "./menu/ask";
 import { chooseCopy } from "./menu/earlier";
@@ -368,6 +369,9 @@ let game: SkylandersGame | null = null;
 /// the Wii.
 let racing = false;
 let onWiiU = false;
+/// What player 2 presses to join a game on the Wii U, as it is called on what
+/// they play with.
+let joinButton = "";
 let onWii = false;
 /// Whether the player was told how player 2 joins Trap Team, once until the
 /// menu opens over an empty portal.
@@ -3568,7 +3572,7 @@ function tellJoining(): boolean {
   notify({
     ...notice,
     kind: "hint",
-    detail: t("For player 2? Take this Skylander off. They press B, Circle on PlayStation or E on the keyboard, when the game shows Join. Then put it on again."),
+    detail: t("For player 2? Take this Skylander off. They press {button} when the game shows Join, even if another button stands there. Then put it on again.", { button: joinButton }),
   });
   return true;
 }
@@ -4493,10 +4497,12 @@ async function show() {
       return;
     }
     game = await portalGame().catch(() => null);
-    const console = (await playingGame().catch(() => null))?.console;
+    const playing = await playingGame().catch(() => null);
+    const console = playing?.console;
     onWii = console === "wii";
     racing = game === "superchargers" && onWii;
     onWiiU = console === "wiiu";
+    if (playing && onWiiU) joinButton = await playersButton(playing.title_id, 2, "East");
     const wasOn = modes.running();
     await modes.load();
     made = await portalMadeFigures().catch(() => null);

@@ -1953,10 +1953,36 @@ test("Trap Team on the Wii U says how player 2 joins, with the second Skylander 
       await until(() => on.includes(name) && notice().includes(`${name} is on the portal`), `${name} on the portal`);
       await until(() => !notice().includes("Putting"), "the end of it");
       await new Promise((done) => setTimeout(done, 50));
-      const told = notice().includes("when the game shows Join.");
+      const told = notice().includes("when the game shows Join,");
       check(told === (console === "wiiu" && name === "Wildfire"), `${console}, ${name}: ${notice()}`);
     }
   }
+});
+
+test("The word about player 2 joining names the button they have", async () => {
+  const pair = [saved("Snap Shot", 455), saved("Wildfire", 460)];
+  const at = (inputs: string[]) => ({ actions: [{ at: [{ place: "East", inputs }] }] });
+  const keyboard = { ...PAD, family: "keyboard", handler: "Keyboard" };
+  const cases: [string, unknown, unknown, string][] = [
+    ["changed for this game", { pad: PAD, ...at(["West"]) }, controllers(), "press X when"],
+    ["on the keyboard", { pad: keyboard, ...at(["KeyG", "MouseMiddle"]) }, controllers(), "press G when"],
+    ["changed in the settings", null, controllers({ players: [{ pad: PAD, connected: true, buttons: PLAIN, mouse: 100 }, { pad: PAD, connected: true, buttons: { ...PLAIN, East: "North" }, mouse: 100 }] }), "press Y when"],
+    ["without a controller", null, controllers({ players: [] }), "press B when"],
+  ];
+  for (const [what, own, settings, words] of cases) {
+    answer("game_buttons", ({ number }: any) => (number === 2 ? own : null));
+    answer("controller_view", () => settings);
+    const menu = await portalMenu("trapteam", "wiiu", "none", pair, MADE);
+    workingPortal(["", "", "", ""]);
+    for (const { name } of pair as { name: string }[]) {
+      await pressSaved(menu, name);
+      await until(() => notice().includes(`${name} is on the portal`), name);
+    }
+    await until(() => notice().includes("shows Join,"), `${what}: the word about player 2`);
+    check(notice().includes(words), `${what}: ${notice()}`);
+  }
+  answer("game_buttons", () => null);
+  answer("controller_view", () => controllers());
 });
 
 const water = (name: string, more: Partial<Figure> = {}): Partial<Figure> => ({ ...saved(name, 211), variant: 0x3006, kind: "trap", element: "water", holds: null, empty: true, ...more });
@@ -2181,9 +2207,9 @@ test("SWAP Force on the Wii U says how player 2 joins once both have a whole Sky
   await pressSaved(menu, "Wash Buckler (Top)");
   await until(() => on.includes("Wash Buckler (Top)") && notice().includes("is on the portal"), "the first half on");
   await new Promise((done) => setTimeout(done, 50));
-  check(!notice().includes("shows Join."), `half a swapper: ${notice()}`);
+  check(!notice().includes("shows Join,"), `half a swapper: ${notice()}`);
   await pressSaved(menu, "Wash Buckler (Bottom)");
-  await until(() => on.includes("Wash Buckler (Bottom)") && notice().includes("shows Join."), "the word about player 2");
+  await until(() => on.includes("Wash Buckler (Bottom)") && notice().includes("shows Join,"), "the word about player 2");
 });
 
 test("An item put on beside two Skylanders says nothing about player 2", async () => {
@@ -2194,7 +2220,7 @@ test("An item put on beside two Skylanders says nothing about player 2", async (
     await pressSaved(menu, name);
     await until(() => notice().includes(`${name} is on the portal`), name);
   }
-  await until(() => notice().includes("shows Join."), "the word about player 2");
+  await until(() => notice().includes("shows Join,"), "the word about player 2");
   // An empty portal has it said again, and then both are back.
   await portalMenu("trapteam", "wiiu", "none", figures, MADE);
   await new Promise((done) => setTimeout(done, 50));
@@ -2205,7 +2231,7 @@ test("An item put on beside two Skylanders says nothing about player 2", async (
   await pressSaved(menu, "Anvil Rain");
   await until(() => notice().includes("Anvil Rain is on the portal"), "the item on the portal");
   await new Promise((done) => setTimeout(done, 50));
-  check(!notice().includes("shows Join."), notice());
+  check(!notice().includes("shows Join,"), notice());
 });
 
 test("A game mode for two on the Wii U says how player 2 joins too", async () => {
@@ -2228,7 +2254,7 @@ test("A game mode for two on the Wii U says how player 2 joins too", async () =>
   await pressSaved(menu, "Snap Shot");
   await until(() => slots.length === 1, "the first one on");
   await pressSaved(menu, "Wildfire");
-  await until(() => slots.length === 2 && notice().includes("shows Join."), "the word about player 2");
+  await until(() => slots.length === 2 && notice().includes("shows Join,"), "the word about player 2");
   answer("run_here", () => ({ run: null, slots: [], others: [], unread: 0 }));
   send("portal-menu", { open: false, family: "keyboard" });
   send("portal-menu", { open: true, family: "keyboard" });

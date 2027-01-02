@@ -935,7 +935,7 @@
   "For a small screen, or a TV far away.": "Til en lille skærm eller et tv langt væk.",
   "For a vehicle or gadget": "Til et fartøj eller en gadget",
   "For a vehicle or gadget, put a Blank Tag on the centre pad and build it in the game.": "Til et fartøj eller en gadget sætter du et tomt tag på det midterste felt og bygger det i spillet.",
-  "For player 2? Take this Skylander off. They press B, Circle on PlayStation or E on the keyboard, when the game shows Join. Then put it on again.": "Til spiller 2? Tag denne Skylander af. Spiller 2 trykker på B, Cirkel på PlayStation eller E på tastaturet, når spillet viser Join. Sæt den så på igen.",
+  "For player 2? Take this Skylander off. They press {button} when the game shows Join, even if another button stands there. Then put it on again.": "Til spiller 2? Tag denne Skylander af. Spiller 2 trykker på {button}, når spillet viser Join, også selvom der står en anden knap. Sæt den så på igen.",
   "For this game only. The PC's own volume stays as it is": "Kun for dette spil. Pc'ens egen lydstyrke bliver, som den er",
   "For this game only. The PC's own volume stays as it is.": "Kun for dette spil. Pc'ens egen lydstyrke bliver, som den er.",
   "For two players, have both controllers in before you press Play, then put a second figure on.": "Er I to, så tilslut begge controllere, før du trykker på Spil, og sæt så en figur mere på.",
