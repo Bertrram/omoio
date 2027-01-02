@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import type { HatBonuses, SkylandersGame, UsedSkylander } from "./api";
+import type { FigureClass, HatBonuses, SkylandersGame, UsedSkylander } from "./api";
 import { figureLayers, node, svg } from "./menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS } from "./menu/elements";
 import { playTimeText, whenText } from "./playTime";
@@ -15,6 +15,16 @@ export const SKYLANDER_GAMES: Record<SkylandersGame, string> = {
   trapteam: "Trap Team",
   superchargers: "SuperChargers",
   imaginators: "Imaginators",
+};
+
+/// What a figure is besides its element.
+export const CLASS_NAMES: Record<FigureClass, string> = {
+  giant: t("Giant"),
+  trap_master: t("Trap Master"),
+  mini: t("Mini"),
+  supercharger: t("SuperCharger"),
+  sensei: t("Sensei"),
+  villain_sensei: t("Villain Sensei"),
 };
 
 export type SkylanderSort = "time" | "level" | "used" | "name" | "element";

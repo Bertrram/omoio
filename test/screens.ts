@@ -13,6 +13,7 @@ import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
 import { gameButtonsScreen } from "../src/bigpicture/gameButtons";
 import { friendScreen } from "../src/bigpicture/friend";
+import { skylandersScreen } from "../src/bigpicture/skylanders";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail, renderGamePage } from "../src/components/detail";
 import { watchForDroppedGames } from "../src/components/dropZone";
@@ -4271,6 +4272,21 @@ test("Figure files dropped on the window go in with the figures, and a game besi
   } finally {
     over.remove();
   }
+});
+
+test("Big Picture says what a Skylander is besides its element", async () => {
+  const pen = wearing("King Pen", 601, { ...played(), name: "King Pen", id: 601, file: "C:/figures/King Pen.sky", class: "sensei" });
+  const { figure } = changeable(pen, { can_change_upgrades: false, can_change_path: false });
+  answer("used_skylanders", () => [figure]);
+  answer("skylanders_collection", () => ({ games: ["imaginators"], used: [], figures: [], pictures: {} }));
+  const { kit, show } = bigPictureKit();
+  let opened: Screen | undefined;
+  const page = show(skylandersScreen({ ...kit, open: (screen) => void (opened = screen) }, (input) => input));
+  const tile = () => [...page.querySelectorAll<HTMLElement>(".nav")].find((each) => each.textContent!.includes("King Pen"));
+  await until(tile, "King Pen");
+  tile()!.click();
+  const his = show(opened!);
+  check(his.querySelector(".bp-figure .sky-element")?.textContent?.endsWith("Sensei") === true, his.querySelector(".sky-element")?.textContent ?? "no line");
 });
 
 test("Big Picture changes a Skylander, and asks before another place takes the page away", async () => {

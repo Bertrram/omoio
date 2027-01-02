@@ -1391,6 +1391,9 @@ body.bp-on .bp {
   font-size: max(14px * var(--bp-text), 0.9em);
   font-weight: 600;
 }
+.bp-figure-class {
+  color: var(--mute);
+}
 .bp-figs {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(10em, 1fr));

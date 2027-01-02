@@ -14,7 +14,6 @@ import {
   type CollectedFigure,
   type CollectedHats,
   type FigureChange,
-  type FigureClass,
   type FigureElement,
   type FigureKind,
   type FigureRefused,
@@ -60,7 +59,7 @@ import { figureLayers, image, node, svg } from "../menu/dom";
 import { ELEMENT_MARKS, ELEMENT_NAMES, ELEMENTS, withKaos } from "../menu/elements";
 import { KIND_MARKS } from "../menu/kinds";
 import { playTimeText, whenText } from "../playTime";
-import { dayOf, SKYLANDER_GAMES as GAMES, SKYLANDER_SORTS, skylanderFacts, skylanderNote, type SkylanderFact, type SkylanderSort } from "../skylanders";
+import { CLASS_NAMES, dayOf, SKYLANDER_GAMES as GAMES, SKYLANDER_SORTS, skylanderFacts, skylanderNote, type SkylanderFact, type SkylanderSort } from "../skylanders";
 import { store } from "../state";
 import { emptyState } from "./view";
 import { whereCredit } from "../where/credit";
@@ -91,15 +90,6 @@ interface Entry {
   figure?: CollectedFigure;
   villain?: Villain;
 }
-
-const CLASSES: Record<FigureClass, string> = {
-  giant: t("Giant"),
-  trap_master: t("Trap Master"),
-  mini: t("Mini"),
-  supercharger: t("SuperCharger"),
-  sensei: t("Sensei"),
-  villain_sensei: t("Villain Sensei"),
-};
 
 /// What is listed under "Also": what each is called in the rail, and one of
 /// them alone.
@@ -321,7 +311,7 @@ function about({ figure, villain, tint }: Entry): HTMLElement {
   if (element) line.append(symbol(element), node("span", "fig-element", ELEMENT_NAMES.get(element)));
   const kind = villain ? t("Villain") : ALSO.find(([each]) => each === figure!.kind)?.[2];
   const half = figure?.half && (figure.half === "top" ? t("Top half") : t("Bottom half"));
-  const rest = [kind, figure?.class && CLASSES[figure.class], half, figure?.series && t("Series {series}", { series: figure.series })].filter(Boolean);
+  const rest = [kind, figure?.class && CLASS_NAMES[figure.class], half, figure?.series && t("Series {series}", { series: figure.series })].filter(Boolean);
   if (rest.length > 0) line.append(node("span", "", rest.join(" · ")));
   return line;
 }
