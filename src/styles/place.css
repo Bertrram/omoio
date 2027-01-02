@@ -15,11 +15,12 @@ body {
   gap: 0.34em;
   height: 100%;
   color: var(--over-game);
-  font: 600 41vh/1 var(--ui);
-  letter-spacing: 0.02em;
+  font: 400 39vh/1 var(--ui);
+  letter-spacing: 0.045em;
   white-space: nowrap;
-  /* A line of the letters' own colour around them makes their ends round. */
-  -webkit-text-stroke: 0.045em var(--over-game);
+  /* Thin letters with a thick line of their own colour around them have round
+     ends, as the game's have. */
+  -webkit-text-stroke: 0.075em var(--over-game);
   stroke-linejoin: round;
   text-shadow:
     0 0 0.1em rgb(var(--shadow) / 0.9),
@@ -36,5 +37,5 @@ body {
   filter: drop-shadow(0.03em 0.05em 0.06em rgb(var(--shadow) / 0.7));
 }
 #place .sign svg {
-  height: 1.24em;
+  height: 1.2em;
 }
