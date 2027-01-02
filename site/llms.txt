@@ -44,7 +44,7 @@
 ## Coming: Omoio Optimized
 
 - A mark for games that have passed every test on https://omoio.app/optimized. No game has it yet, and there is no date for the first one.
-- A game also has to let you choose the button for each action and show those buttons in the game. No game meets this yet, and Omoio doesn't offer it today.
+- A game also has to let you choose the button for each action and show those buttons in the game. Since 0.6.4 Omoio lets you choose them for one game, and Trap Team on Wii U shows them. That alone doesn't give a game the mark.
 - Among the tests: 4K at 120 frames a second in the three heaviest places, the game played from start to end at 120 without a crash, 50 starts and 100 loads in a row, and at least as fast as in the plain emulator.
 - Each game that passes gets a public test record on omoio.app, with the results, versions, PC and proof.
 

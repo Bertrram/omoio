@@ -17,17 +17,17 @@
 //! between them.
 //!
 //! SuperChargers' own characters and the Senseis came after that (2 January
-//! 2027), and no changed one has been in a game yet. What is known of them:
-//! - One character of SuperChargers' own has been seen, Spitfire, and one
-//!   Sensei, King Pen, in two variants. They have the same two parts and
-//!   checksums. The others, villain Senseis too, are taken to be alike.
-//! - Spitfire's first part was saved over and over, and each save comes out
-//!   byte for byte from the one before. His later part, where levels 11 to 20
-//!   go, was written at the start only, empty. King Pen was saved once in each
-//!   variant, so there is no save to hold his against.
-//! - Gold is seen rising on Spitfire. Experience and upgrades are zero on
-//!   both. Where they sit is from Runes' notes, and from these two games
-//!   keeping a Trap Team character's as they were.
+//! 2027). What is known of them:
+//! - One character of SuperChargers' own has been seen, Spitfire, and two
+//!   Senseis, King Pen and the villain Wolfgang. They have the same two parts
+//!   and checksums. The others are taken to be alike.
+//! - The saves the games wrote of all three come out byte for byte from the
+//!   one before.
+//! - Changed ones were tried on the Wii U, King Pen and Wolfgang in
+//!   Imaginators and Spitfire in SuperChargers. Each showed level 20 and his
+//!   new gold, and King Pen and Spitfire still did after a restart. Spitfire
+//!   also had the upgrades of his left path. Wolfgang after a restart,
+//!   Spitfire's right path, other characters and other consoles weren't tried.
 //! - Nobody has described how many upgrades a Sensei has in its file, and a
 //!   swapper shows that kinds differ. So a Sensei's level and gold can be
 //!   changed, and its path and upgrades can't.
