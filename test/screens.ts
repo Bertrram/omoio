@@ -203,7 +203,7 @@ test("Putting every setting back takes the frame rate and the picture with it", 
   const picture = { key: null, standard: "720", now: "1440", now_size: "2560 x 1440", choices: [{ id: "original", value: "720", size: "1280 x 720", hint: "", what: "" }, { id: "best", value: "1440", size: "2560 x 1440", hint: "", what: "" }] };
   const facts = () => ({
     emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: { ...picture },
-    smooth: { now: 244, rates: [60, 120, 244], screen: 240, about: "" },
+    smooth: { now: 244, own: null, rates: [60, 120, 244], screen: 240, about: "" },
   });
   const set: unknown[] = [];
   answer("game_settings", facts);
@@ -407,7 +407,7 @@ const FILTERING = { group: "Video", key: "Video\nAnisotropic Filter Override", n
 test("The row for 60 frames says what it stops, and a value no longer on offer is still shown", async () => {
   answer("game_settings", () => ({
     emulator: "Cemu", options: [FILTERING], chosen: { [FILTERING.key]: "3" }, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null,
-    smooth: { now: null, rates: [60], screen: 60, about: STOPS },
+    smooth: { now: null, own: 30, rates: [60], screen: 60, about: STOPS },
   }));
   await openGameSettings("00050000101F4D00", "A game", () => {});
   const sheet = document.querySelector(".scrim")!;
@@ -424,7 +424,7 @@ test("The row for 60 frames says what it stops, and a value no longer on offer i
 });
 
 test("The rates a pack has are one choice, and one above the screen's says it won't look smoother", async () => {
-  const smooth = { now: 75, rates: [60, 75, 120, 144], screen: 100, about: "Jumps are lower." };
+  const smooth = { now: 75, own: 30, rates: [60, 75, 120, 144], screen: 100, about: "Jumps are lower." };
   answer("game_settings", () => ({
     emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null, smooth: { ...smooth },
   }));
@@ -434,12 +434,12 @@ test("The rates a pack has are one choice, and one above the screen's says it wo
   await openGameSettings("00050000101F4D00", "A game", () => {});
   const sheet = document.querySelector(".scrim")!;
   const choice = sheet.querySelector('[role=group][aria-label="Frames a second"]')!;
-  check(choice.textContent === "Original6075120144", `the choices: ${choice.textContent}`);
+  check(choice.textContent === "Original (30)6075120144", `the choices: ${choice.textContent}`);
   check(choice.querySelector('[aria-pressed="true"]')!.textContent === "75", "the one picked in Community packs");
   check(sheet.textContent!.includes("This screen shows at most 100. Higher rates"), "what the screen shows");
   buttonSaying("144", choice).click();
   check(sheet.textContent!.includes("so 144 won't look smoother"), "above the screen's");
-  buttonSaying("Original", choice).click();
+  buttonSaying("Original (30)", choice).click();
   check(sheet.textContent!.includes("This screen shows at most 100. Higher rates"), "and back");
   buttonSaying("Save", sheet).click();
   await until(() => set.length === 1, "saving it");
@@ -458,8 +458,30 @@ test("The rates a pack has are one choice, and one above the screen's says it wo
   [...page.querySelectorAll<HTMLElement>("button, [tabindex]")].find((each) => each.textContent!.includes("Frames a second"))!.click();
   await until(() => set.length === 2, "picking it there");
   check(set[1] === 120, `the rate picked: ${set}`);
-  check(offered.join() === "Original,60,75,120: Won't look smoother on this screen.,144: Won't look smoother on this screen.", offered.join());
+  check(offered.join() === "Original (30),60,75,120: Won't look smoother on this screen.,144: Won't look smoother on this screen.", offered.join());
   await until(() => page.textContent!.includes("so 120 won't look smoother"), "the row after");
+});
+
+test("Original says the game's own rate where it is known, on one line with the rest", async () => {
+  const { kit, show } = bigPictureKit();
+  answer("get_settings", () => ({ game_language: "" }));
+  answer("list_languages", () => []);
+  for (const [own, says] of [[30, "Original (30)"], [null, "Original"]] as const) {
+    answer("game_settings", () => ({
+      emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null,
+      smooth: { now: null, own, rates: [60, 120, 144, 165, 244], screen: 60, about: "Jumps are lower." },
+    }));
+    document.querySelectorAll(".scrim").forEach((each) => each.remove());
+    await openGameSettings("00050000101F4D00", "A game", () => {});
+    const rates = [...document.querySelectorAll<HTMLElement>('.scrim [aria-label="Frames a second"] button')];
+    check(rates[0].textContent === says && rates[0].getAttribute("aria-pressed") === "true", rates[0].textContent!);
+    check(new Set(rates.map((each) => each.offsetTop)).size === 1, "the rates are on more than one line");
+    const page = show(gameOptionsScreen(kit, OWNED, "home"));
+    const row = () => [...page.querySelectorAll<HTMLElement>("button, [tabindex]")].find((each) => each.textContent!.includes("Frames a second"));
+    await until(row, "the row in Big Picture");
+    check(row()!.textContent!.includes("Original (30)") === (own === 30), row()!.textContent!);
+  }
+  document.querySelectorAll(".scrim").forEach((each) => each.remove());
 });
 
 test("The picture and the frame rate have a row of their own, and say when there is nothing higher", async () => {
@@ -469,7 +491,7 @@ test("The picture and the frame rate have a row of their own, and say when there
     choices: [size("original", "100", "1280 x 720"), size("fits", "200", "2560 x 1440"), size("best", "300", "3840 x 2160")],
   };
   const plain = { emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null, smooth: null };
-  const smooth = { now: 60, rates: [60, 120], screen: 60, about: "" };
+  const smooth = { now: 60, own: null, rates: [60, 120], screen: 60, about: "" };
   const words = (more: object) => pictureAndRate({ ...plain, picture, smooth, ...more } as unknown as GameSettings);
   check(words({ chosen: { Resolution: "300" } }) === "4K, 60", words({ chosen: { Resolution: "300" } }));
   check(words({ chosen: { Resolution: "200" }, smooth: null }) === "1440p", "the size of a screen");

@@ -1341,6 +1341,9 @@ const SUPERCHARGERS_GLITCH: &str = "The game can glitch at high frame rates.";
 /// makers' description that say so. Gone from there, that is mended, and the
 /// description itself is shown as it is for any other pack. The raft is from
 /// a player's report to the packs' makers, still open on 25 December 2026.
+/// The rate each of these packs calls its default is the game's own: at it
+/// their `vsyncFrequency` comes to the console's 60 refreshes a second, one
+/// for each picture at 60 and two at 30 (read 2 January 2027).
 const FAULTS: [(&str, &str, &str); 6] = [
     ("Skylanders: Spyro's Adventure/Mods/FPS", "tied to the frame rate", SPEEDS_FOLLOW),
     ("Skylanders: Giants/Mods/FPS", "tied to the frame rate", SPEEDS_FOLLOW),
@@ -1415,7 +1418,9 @@ fn smooth_of(rules: &Rules, on: bool, asked: &BTreeMap<String, String>) -> Optio
         },
         |(_, _, fault)| fault.to_string(),
     );
-    Some(Smooth { now, rates, screen: None, about })
+    // Another pack's default can be a rate its makers chose over the game's.
+    let own = FAULTS.iter().any(|(path, ..)| rules.path == *path).then_some(made.round() as u32);
+    Some(Smooth { now, own, rates, screen: None, about })
 }
 
 /// The one pack with such a choice, as it is now. `None` with several.
@@ -1979,6 +1984,9 @@ condition = ((($aspectRatioWidth - 21) == 0) + (($aspectRatioHeight - 9) == 0)) 
             assert_eq!(rates(pack), Some(vec![120, 144, 165, 244]));
         }
         assert_eq!(rates(SIZES), None, "a pack without a frame rate");
+        let own = |pack: &str| smooth_of(&parse_rules(pack).unwrap(), true, &none).unwrap().own;
+        assert_eq!([SPYRO, GIANTS, FPS, TRAP_TEAM, SUPERCHARGERS, IMAGINATORS].map(own), [60, 60, 30, 30, 30, 30].map(Some));
+        assert_eq!(own(&TRAP_TEAM.replace("Skylanders Trap Team/", "Another game/")), None, "a pack whose default may not be the game's");
         let only = |rate: &str| {
             let rest = "[Definition]\ntitleIds = 1\nname = FPS\npath = a/Mods\nversion = 6\n[Default]\n$targetFPS = 30\n";
             rates(&format!("{rest}[Preset]\nname = 30 FPS\ndefault = 1\n[Preset]\nname = More\n$targetFPS = {rate}\n"))

@@ -81,6 +81,9 @@ export function pictureNow(picture: Picture, chosen: ChosenSettings): string {
   return picture.key === null ? picture.now : chosen[picture.key] ?? picture.standard;
 }
 
+/// What the game's own rate is called among the others.
+export const ownRate = ({ own }: Smooth): string => (own === null ? PICTURE_NAMES.original : t("Original ({rate})", { rate: own }));
+
 /// What both stand on in as few words as there are, "4K, 60".
 export function pictureAndRate({ picture, smooth, chosen }: GameSettings): string {
   if (!picture && !smooth) return t("Nothing to choose");
@@ -419,7 +422,7 @@ export async function openGameSettings(
       const rates = smooth.rates.map((rate): [string, string] => [String(rate), String(rate)]);
       // On one line, as the picture's is.
       frames.row.classList.add("picture");
-      frames.right.replaceWith(segmented(FRAMES, [["", PICTURE_NAMES.original], ...rates], String(smooth.now ?? ""), (rate) => pick(rate === "" ? null : Number(rate))));
+      frames.right.replaceWith(segmented(FRAMES, [["", ownRate(smooth)], ...rates], String(smooth.now ?? ""), (rate) => pick(rate === "" ? null : Number(rate))));
     }
     frames.say(rateWords(smooth, smooth.now));
     frames.row.classList.add("frames");

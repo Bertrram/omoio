@@ -544,6 +544,8 @@ export interface GameSettings {
 export interface Smooth {
   /// Null at the game's own rate.
   now: number | null;
+  /// That rate. Null where it isn't known for certain.
+  own: number | null;
   /// Those to choose from above that, lowest first.
   rates: number[];
   /// The most this screen shows. Null when Windows doesn't say.
