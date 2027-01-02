@@ -46,6 +46,11 @@ pub const SLOTS: usize = 16;
 const WINDOW: &str = "Emulated USB Devices";
 const OPEN_FIGURE: &str = "Open Skylander dump";
 
+/// The menu item that opens the window in a Cemu made from its main branch,
+/// which gave each toy an item of its own (`MainWindow.cpp`, `RecreateMenu`,
+/// v2.6-7). The window itself is still titled `WINDOW`.
+const WINDOW_ITEM_SINCE_MAIN: &str = "Skylanders Portal";
+
 /// Cemu's input settings window and its menu item, both titled this
 /// (`InputSettings2.cpp`, `MainWindow.cpp`, v2.6).
 const INPUT_SETTINGS: &str = "Input settings";
@@ -342,8 +347,13 @@ fn gave_up(answered: Option<(u32, bool)>, asked: Option<(u32, Instant)>, pid: u3
 
 /// The server, when it answered and the figures it reports can be named.
 /// Otherwise the window does the errand.
+///
+/// One of Omoio's own builds always has the server, so one that took longer
+/// than `SERVER_WAIT` to start it is asked again.
 fn server(pid: u32) -> Option<Server> {
-    answered(pid).filter(|_| !NAMES.lock().unwrap_or_else(PoisonError::into_inner).is_empty())
+    let own = OWN_LIST.load(Ordering::Relaxed);
+    let server = if own { answered_late(pid) } else { answered(pid) };
+    server.filter(|_| !NAMES.lock().unwrap_or_else(PoisonError::into_inner).is_empty())
 }
 
 /// Which way the portal of `pid` was filled, for the log kept of the game,
@@ -357,6 +367,29 @@ pub fn way_used(pid: u32) -> Option<&'static str> {
     }
 }
 
+/// The figures Omoio's own builds of Cemu know, as the figure maker lists
+/// them (`s_listSkylanders`, Skylander.cpp, v2.6-3 to v2.6-7).
+fn own_list() -> Vec<Character> {
+    serde_json::from_str(include_str!("figures.json")).unwrap_or_default()
+}
+
+/// Whether the Cemu last started is a build whose list is `own_list`.
+static OWN_LIST: AtomicBool = AtomicBool::new(false);
+
+/// Learns the names of the figures before Cemu starts. Omoio has its own
+/// builds' list with it, so a menu opened for the first time has nothing to
+/// wait for: read from Cemu's window it took seconds, and from v2.6-7's it
+/// couldn't be read at all, since that one keeps the numbers out of the list
+/// box (`CreateSkylanderDialog`). Any other Cemu's is the one `kept` in `file`.
+pub fn know_names_of(own: bool, file: &Path) {
+    OWN_LIST.store(own, Ordering::Relaxed);
+    if own {
+        know_names(own_list());
+    } else {
+        know_kept_names(file);
+    }
+}
+
 fn know_names(characters: Vec<Character>) {
     if !characters.is_empty() {
         *NAMES.lock().unwrap_or_else(PoisonError::into_inner) = characters;
@@ -367,7 +400,7 @@ fn know_names(characters: Vec<Character>) {
 /// (`portal_menu::characters`, `{ "version", "characters" }`). A list kept
 /// from another Cemu names the figures all the same, and the menu reads the
 /// list again from a newer one the first time it opens.
-pub fn know_kept_names(file: &Path) {
+fn know_kept_names(file: &Path) {
     #[derive(serde::Deserialize)]
     struct Kept {
         characters: Vec<Character>,
@@ -856,7 +889,11 @@ pub fn tidy(pid: u32) {
     }
     let found: Vec<(&'static str, u32)> = [WINDOW, INPUT_SETTINGS]
         .into_iter()
-        .filter_map(|label| menu_command(menu, label).map(|command| (label, command)))
+        .filter_map(|label| {
+            menu_command(menu, label)
+                .or_else(|| (label == WINDOW).then(|| menu_command(menu, WINDOW_ITEM_SINCE_MAIN)).flatten())
+                .map(|command| (label, command))
+        })
         .collect();
     if found.is_empty() {
         return;
@@ -1397,7 +1434,12 @@ fn cancel_creator(creator: HWND) {
 /// is read from the window with or without it, and names the figures the
 /// server reports from then on. A maker that shows only after this stopped
 /// waiting for it is read then, for the next ask (`read_when_shown`).
+///
+/// A build of Omoio's own needs none of that (`know_names_of`).
 pub fn characters(pid: u32) -> Result<Vec<Character>, String> {
+    if OWN_LIST.load(Ordering::Relaxed) {
+        return Ok(own_list());
+    }
     if let Some(found) = LATE.lock().unwrap_or_else(PoisonError::into_inner).take() {
         know_names(found.clone());
         return Ok(found);
@@ -1589,6 +1631,18 @@ mod tests {
         assert_eq!(name_of(&list, 680, 21000), "Magic Lantern Crystal");
         assert_eq!(name_of(&list, 999, 0), "Unknown (999 0)");
         assert_eq!(named(&[None, Some((16, 0x1801))], &list), ["", "Series 2 Spyro"]);
+    }
+
+    /// What a player met who had never opened the menu before v2.6-7: no kept
+    /// list, and a Cemu whose window doesn't give one.
+    #[test]
+    fn omoios_own_cemu_needs_no_list_read_from_its_window() {
+        let list = own_list();
+        assert_eq!(list.len(), 488);
+        assert_eq!(name_of(&list, 16, 0), "Spyro");
+        assert_eq!(name_of(&list, 300, 0), "Dragon’s Peak");
+        let numbers: std::collections::HashSet<_> = list.iter().map(|c| (c.id, c.variant)).collect();
+        assert_eq!(numbers.len(), list.len());
     }
 
     #[test]
