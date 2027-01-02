@@ -152,7 +152,10 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
 }
 
 pub fn detect_version(app: &AppHandle) -> Option<String> {
-    let dir = install_dir(app).ok()?;
+    version_in(&install_dir(app).ok()?)
+}
+
+fn version_in(dir: &Path) -> Option<String> {
     if !dir.join("Cemu.exe").is_file() {
         return None;
     }
