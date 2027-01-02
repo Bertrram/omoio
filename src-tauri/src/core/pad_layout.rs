@@ -311,7 +311,7 @@ pub fn seat_from(players: &mut [Player], connected: &[Pad], seatable: &[Pad]) ->
 }
 
 /// `seat_from` when some of the pads plugged in are ones Omoio can't read
-/// (`unread`, pads.rs `switch_2s`). A player on one of those is waiting: a
+/// (`unread`, pads.rs `unusable`). A player on one of those is waiting: a
 /// free pad that works takes its place, and with none free, the pad of a
 /// player further down does, who gets the one that can't be read. Omoio
 /// 0.5.0 gave such a pad to player 1 and the Xbox pads to those after, and

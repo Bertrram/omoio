@@ -10,7 +10,7 @@
 //! the lists it was drawn from (core/draws.rs, core/roster.rs).
 
 use crate::core::draws::{self, DailyRule, Drawn, Part, Stream};
-use crate::core::figures::{class, element, reads, Character, Class, Element, Game};
+use crate::core::figures::{class, element, half, reads, Character, Class, Element, Game, Half};
 use crate::core::roster::{self, family};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -20,7 +20,7 @@ use std::collections::HashMap;
 pub enum Mode {
     /// Start with three, and pick one more from a pack after each chapter.
     Unboxing,
-    /// A drawn team, and who falls is out.
+    /// A team drawn or picked by the player, and who falls is out.
     LastStanding,
     /// Nobody knows who is next, and nobody is lost.
     Surprise,
@@ -197,6 +197,10 @@ pub struct Run {
     pub saved: Vec<u16>,
     #[serde(default)]
     pub guests: bool,
+    /// The player picked its team, so nobody in it is drawn and it has no
+    /// code. `false` in every run from before 0.6.4.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_team: bool,
     /// The game it is on in, by title id. `None` while paused.
     #[serde(default)]
     pub on_in: Option<String>,
@@ -360,6 +364,21 @@ pub struct MemberView {
     /// The state in words, where it isn't simply ready.
     pub words: Option<String>,
     pub on: bool,
+}
+
+impl MemberView {
+    fn new(member: Member, state: State, words: Option<String>, on: bool) -> Self {
+        Self {
+            member,
+            name: member.name(),
+            versions: roster::versions(member.id),
+            element: element(member.id),
+            class: class(member.id),
+            state,
+            words,
+            on,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -728,6 +747,50 @@ pub fn drawable(saved: &[u16], game: Game, group: Option<Group>) -> usize {
     whole.len() + tops.len().min(bottoms.len())
 }
 
+/// One the player can pick for a team of their own, and whether they have it
+/// saved.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Pickable {
+    #[serde(flatten)]
+    pub one: MemberView,
+    pub saved: bool,
+}
+
+/// Everyone who can be picked in `game`. A swapper is picked whole, its own
+/// two halves, so it is saved only when both are.
+pub fn pickable(game: Game, saved: &[u16]) -> Vec<Pickable> {
+    let has = |id: u16| saved.iter().any(|&one| family(one) == family(id));
+    draws::pool(game, None)
+        .into_iter()
+        .map(|id| {
+            let bottom = (half(id) == Some(Half::Top)).then(|| id - 1000);
+            let member = Member { id, bottom, seat: None };
+            Pickable { one: MemberView::new(member, State::Ready, None, false), saved: member.figures().into_iter().all(has) }
+        })
+        .collect()
+}
+
+/// The team the player picked for `run`, or why it can't be. With a team
+/// each, the first half of it is player 1's.
+fn picked_team(run: &Run, team: &[Member]) -> Result<Vec<Member>, &'static str> {
+    let can = pickable(run.setup.game, &run.saved);
+    let fits = |one: &Member| can.iter().any(|can| (can.one.member.id, can.one.member.bottom) == (one.id, one.bottom) && (can.saved || !run.own));
+    let twice = team.iter().enumerate().any(|(at, one)| team[..at].iter().any(|before| before.id == one.id));
+    if run.setup.mode != Mode::LastStanding || needs_saved(&run.setup) != Some(team.len()) || twice || !team.iter().all(fits) {
+        return Err("That team can't play this. Pick it again.");
+    }
+    let seat = |at: usize| (run.setup.players == Players::TeamEach).then_some((at / usize::from(run.setup.team)) as u8);
+    Ok(team.iter().enumerate().map(|(at, &one)| Member { seat: seat(at), ..one }).collect())
+}
+
+/// Starts a run in `game` with the `team` the player picked for it.
+pub fn start_with(mut run: Run, team: &[Member], game: PlayedIn, at: u64) -> Result<Run, &'static str> {
+    run.setup = Setup { group: None, ..run.setup.tidy() };
+    let members = picked_team(&run, team)?;
+    run.own_team = true;
+    Ok(begin(run, members, game, at))
+}
+
 /// Starts a run in `game`: draws its first Skylanders.
 pub fn start(mut run: Run, game: PlayedIn, at: u64) -> Result<Run, &'static str> {
     run.setup = run.setup.tidy();
@@ -760,10 +823,14 @@ pub fn start(mut run: Run, game: PlayedIn, at: u64) -> Result<Run, &'static str>
             members
         }
     };
+    Ok(begin(run, members, game, at))
+}
+
+fn begin(mut run: Run, members: Vec<Member>, game: PlayedIn, at: u64) -> Run {
     run.on_in = Some(game.title_id.clone());
     run.games = vec![game];
     push(&mut run, Did::Drew(members), at);
-    Ok(run)
+    run
 }
 
 fn push(run: &mut Run, did: Did, at: u64) {
@@ -901,6 +968,9 @@ pub fn act(run: &mut Run, action: Action, at: u64) -> Result<(), &'static str> {
     match action {
         Action::Again { id } => {
             let old = now.slots.iter().find(|slot| slot.member.id == id).ok_or("That Skylander isn't in this game mode.")?;
+            if run.own_team {
+                return Err("You picked this team yourself, so nobody in it is drawn again.");
+            }
             if mode != Mode::LastStanding || now.redrawn || now.chapters > 0 || now.falls > 0 {
                 return Err("One Skylander can be drawn again, once, before the first chapter is done.");
             }
@@ -1060,16 +1130,7 @@ pub fn view(run: &Run) -> RunView {
             }
             State::Ready | State::Hidden => None,
         };
-        MemberView {
-            member,
-            name: member.name(),
-            versions: roster::versions(member.id),
-            element: element(member.id),
-            class: class(member.id),
-            state,
-            words,
-            on,
-        }
+        MemberView::new(member, state, words, on)
     };
     let mut members: Vec<MemberView> = Vec::new();
     for slot in &now.slots {
@@ -1099,7 +1160,7 @@ pub fn view(run: &Run) -> RunView {
         id: run.id.clone(),
         title: run.setup.title(),
         count,
-        code: if run.own && needs_saved(&run.setup).is_some() { None } else { draws::code(&setup) },
+        code: if run.own_team || (run.own && needs_saved(&run.setup).is_some()) { None } else { draws::code(&setup) },
         setup,
         day: run.day,
         rule: rule(run),
@@ -1117,7 +1178,7 @@ pub fn view(run: &Run) -> RunView {
         last: now.last,
         undo: undoable(run).map(|(_, what)| what),
         can_fall: !over && (run.setup.mode == Mode::Surprise || run.setup.falls != Falls::Nothing),
-        can_redraw: !over && run.setup.mode == Mode::LastStanding && !now.redrawn && now.chapters == 0 && now.falls == 0,
+        can_redraw: !over && !run.own_team && run.setup.mode == Mode::LastStanding && !now.redrawn && now.chapters == 0 && now.falls == 0,
         ended: now.ended,
         practice: false,
     }
@@ -1144,6 +1205,7 @@ mod tests {
             own: false,
             saved: Vec::new(),
             guests: true,
+            own_team: false,
             on_in: None,
             games: Vec::new(),
             seconds: 0,
@@ -1331,6 +1393,84 @@ mod tests {
         let elements: std::collections::HashSet<String> = after.iter().map(|&id| format!("{:?}", element(id))).collect();
         assert_eq!(elements.len(), 6, "still six elements");
         assert!(act(&mut run, Action::Again { id: after[2] }, 0).is_err());
+    }
+
+    fn picks(ids: &[u16]) -> Vec<Member> {
+        ids.iter().map(|&id| Member { id, bottom: (2000..2016).contains(&id).then(|| id - 1000), seat: None }).collect()
+    }
+
+    #[test]
+    fn a_team_the_player_picked_plays_by_the_same_rules() {
+        let team = [16, 2015, 112, 9, 4, 26];
+        let group = Some(Group::Giants);
+        let run = blank(Setup { group, ..setup(Mode::LastStanding, Game::SwapForce) });
+        let mut run = start_with(run, &picks(&team), played(Game::SwapForce), 0).unwrap();
+        assert_eq!(ids(&run), team, "in the order picked");
+        let shown = all(&run);
+        assert_eq!((shown.count.as_str(), shown.members[1].name.as_str()), ("6 of 6 left", "Wash Buckler"));
+        assert_eq!((shown.code, shown.can_redraw, shown.setup.group), (None, false, None), "nothing in it was drawn");
+        assert!(act(&mut run, Action::Again { id: 16 }, 0).is_err());
+        put_on(&mut run, 2015);
+        does(&mut run, Action::Fell { id: 2015 });
+        assert!(act(&mut run, Action::On { id: 2015, seat: 0 }, 0).is_err(), "who is out stays out");
+        assert_eq!(all(&run).count, "5 of 6 left");
+        does(&mut run, Action::ForTwo);
+        does(&mut run, Action::Pause);
+        let kept: Run = serde_json::from_str(&serde_json::to_string(&run).unwrap()).unwrap();
+        assert_eq!(view(&kept), view(&run), "read back from its file");
+        does(&mut run, Action::Undo);
+        assert_eq!(all(&run).count, "6 of 6 left");
+    }
+
+    #[test]
+    fn a_picked_team_is_whole_and_of_the_games_own() {
+        let try_with = |setup: Setup, team: &[Member]| start_with(blank(setup), team, played(Game::Giants), 0);
+        let three = Setup { team: 3, ..setup(Mode::LastStanding, Game::Giants) };
+        assert!(try_with(three.clone(), &picks(&[16, 112, 9])).is_ok());
+        for (wrong, why) in [
+            (picks(&[16, 112]), "one too few"),
+            (picks(&[16, 112, 9, 4]), "one too many"),
+            (picks(&[16, 112, 16]), "one twice"),
+            (picks(&[16, 112, 2015]), "a swapper in Giants"),
+            (picks(&[16, 112, 416]), "a version, which is picked as the Skylander it is"),
+            (Vec::new(), "nobody"),
+        ] {
+            assert!(try_with(three.clone(), &wrong).is_err(), "{why}");
+        }
+        let swap = Setup { game: Game::SwapForce, team: 1, ..three.clone() };
+        for bottom in [None, Some(1004)] {
+            assert!(try_with(swap.clone(), &[Member { id: 2015, bottom, seat: None }]).is_err(), "{bottom:?} is not its own bottom");
+        }
+        for mode in [Mode::Unboxing, Mode::Surprise, Mode::OneElement, Mode::Daily] {
+            assert!(try_with(Setup { mode, ..three.clone() }, &picks(&[16, 112, 9])).is_err(), "{mode:?} draws its own");
+        }
+        let each = Setup { players: Players::TeamEach, ..three };
+        assert!(try_with(each.clone(), &picks(&[16, 112, 9])).is_err(), "three for two teams");
+        let run = try_with(each, &picks(&[16, 112, 9, 4, 26, 100])).unwrap();
+        let seats: Vec<Option<u8>> = all(&run).members.iter().map(|one| one.member.seat).collect();
+        assert_eq!(seats, [Some(0), Some(0), Some(0), Some(1), Some(1), Some(1)]);
+    }
+
+    #[test]
+    fn a_team_of_saved_ones_has_only_those() {
+        // Legendary Bash counts as Bash, and half a swapper as nobody.
+        let saved = vec![404, 9, 2004, 2015, 1015];
+        let can: Vec<u16> = pickable(Game::SwapForce, &saved).iter().filter(|one| one.saved).map(|one| one.one.member.id).collect();
+        assert_eq!(can, [4, 9, 2015]);
+        let run = Run { own: true, saved, ..blank(Setup { team: 3, ..setup(Mode::LastStanding, Game::SwapForce) }) };
+        assert!(start_with(run.clone(), &picks(&[4, 9, 2015]), played(Game::SwapForce), 0).is_ok());
+        for other in [2004, 16] {
+            assert!(start_with(run.clone(), &picks(&[4, 9, other]), played(Game::SwapForce), 0).is_err(), "{other} isn't saved");
+        }
+    }
+
+    #[test]
+    fn a_drawn_run_is_kept_as_before_teams_could_be_picked() {
+        let run = started(setup(Mode::LastStanding, Game::Giants));
+        let kept = serde_json::to_value(&run).unwrap();
+        assert!(kept.get("own_team").is_none());
+        assert_eq!(serde_json::from_value::<Run>(kept).unwrap(), run);
+        assert!(all(&run).can_redraw && all(&run).code.is_some());
     }
 
     #[test]

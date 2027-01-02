@@ -294,6 +294,14 @@ pub const CHECKS_PADS: u32 = 3;
 /// December 2026).
 const FILLS_TOYS: u32 = 3;
 
+/// The first of Omoio's builds that shows other pictures of a game's buttons
+/// when told to (button_signs.rs).
+const SHOWS_BUTTONS: u32 = 8;
+
+pub fn shows_buttons(installed: Option<&str>) -> bool {
+    installed.and_then(omoios_build).is_some_and(|build| build >= SHOWS_BUTTONS)
+}
+
 /// Whether the Cemu installed is known to have no way to fill the Toy Pad or
 /// the Infinity Base for Omoio: any but Omoio's own build from `FILLS_TOYS`
 /// on. One whose version isn't known is given the chance to answer.

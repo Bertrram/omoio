@@ -772,7 +772,7 @@ function renderPlaceHead(): HTMLElement {
     nav.appendChild(cancel);
   } else if (name) {
     const move = node("button", "toy-off");
-    move.append(node("kbd", "", named("North")), t("Move"));
+    move.append(node("kbd", "", named("North")), t("Move ## a figure to another place"));
     move.onclick = lift;
     const off = node("button", "toy-off");
     off.append(node("span", "toy-off-name", name), node("kbd", "", named("West")), t("Take off"));
@@ -848,7 +848,7 @@ function renderFoot(): HTMLElement {
   const entry = selected();
   if (onPicturesLine()) hints.push(["South", t("Get pictures")]);
   else if (entry) hints.push(["South", t("Put on")]);
-  if (places[place] && !onPicturesLine()) hints.push(["North", t("Move")], ["West", t("Take off")]);
+  if (places[place] && !onPicturesLine()) hints.push(["North", t("Move ## a figure to another place")], ["West", t("Take off")]);
   if (deletable(entry)) hints.push(["Start", t("Rename")], [HOLD, t("Hold to delete")]);
   hints.push(...inviteHint(), [VIEW, VIEW_WORDS, () => press(VIEW)]);
   hints.push(["East", t("Close")]);

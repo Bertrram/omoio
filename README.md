@@ -70,13 +70,15 @@ Downloaded more than 20,000 times by 27 December 2026, updates included.
 - Game modes for Skylanders games: Unboxing, Last one standing, Surprise, One
   element and Daily three. Omoio draws the Skylanders and you play the game with
   them. Since 0.6.2 you can have only Giants, swappers, Trap Masters,
-  SuperChargers or Senseis drawn in the first three.
+  SuperChargers or Senseis drawn in the first three. Since 0.6.4 you can pick the
+  team yourself in Last one standing. We haven't tried that in a real game yet.
 - A Skylanders page with every Skylander you've used: its level, gold, time
   played and upgrades, read from the file your game wrote.
 - Since 0.6.2, a saved Skylander's level, gold and upgrades can be changed there.
-  Omoio keeps a copy from before that you can go back to. Traps, vehicles,
-  Creation Crystals, Senseis and the new characters from SuperChargers can't be
-  changed.
+  Omoio keeps a copy from before that you can go back to. Since 0.6.4 that goes
+  for the new characters from SuperChargers and the Senseis too. A Sensei's
+  upgrades set in Omoio haven't been tried in the game yet, and its Soul Gem
+  can't be changed. Nor can traps, vehicles and Creation Crystals.
 - Every hat with its picture on the same page: which you've collected, what each
   one adds and who wears it. Omoio takes the pictures from your copy of
   Imaginators, SuperChargers, SWAP Force or Trap Team on Wii U, SWAP Force, Trap Team
@@ -326,7 +328,8 @@ back the Skylander that was on the portal before this one.
 
 Since 0.6.2 you can change a saved Skylander's level, gold, path and upgrades: open
 it on the Skylanders page, or in Big Picture, and press Change level and
-upgrades. Close the game first. Omoio keeps the figure as it was under Earlier copies.
+upgrades. A Sensei's Soul Gem stays as it is, and its upgrades set in Omoio
+haven't been tried in the game yet. Close the game first. Omoio keeps the figure as it was under Earlier copies.
 
 In Spyro's Adventure on Wii, the menu works Dolphin's own Skylanders Manager out
 of sight: it puts figures on, takes them off and makes new ones. A figure made

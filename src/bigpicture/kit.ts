@@ -74,6 +74,8 @@ export interface Kit {
   /// The next button pressed, by place: on `device` if given, else on any
   /// pad. Null if none came.
   record(title: string, text: string, device?: string): Promise<string | null>;
+  /// The next of these `keys` or mouse buttons pressed. Null if none came.
+  recordKey(title: string, text: string, keys: string[], refused: [string, string][]): Promise<string | null>;
   say(text: string): void;
   /// Draws all of Big Picture at another text size.
   resize(size: BigPictureText): void;

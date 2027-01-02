@@ -1,5 +1,5 @@
 import type { UsedSkylander } from "../api";
-import { findUpgrades, upgradeLanded, upgradesPage, type Found } from "../components/upgrades";
+import { findUpgrades, onlyNumbered, upgradeLanded, upgradesPage, type Found } from "../components/upgrades";
 import { h, type Kit, type Screen } from "./kit";
 import { t } from "../language";
 
@@ -15,7 +15,7 @@ export function upgradesScreen(kit: Kit, figure: UsedSkylander): Screen {
   const screen: Screen = {
     section: "home",
     // While they are only numbered, getting their names comes first.
-    first: () => (found?.known.read_from ? "upgrade:get" : "upgrade:basic::1"),
+    first: () => (found?.known.read_from && onlyNumbered(found.known) ? "upgrade:get" : "upgrade:basic::1"),
     draw() {
       const page = h("div", "bp-screen bp-scroll bp-listpage");
       if (found) page.append(upgradesPage(found, find, true));

@@ -247,6 +247,19 @@ pub fn menu_note(features: Features, console: Console, title_id: &str, title: &s
     Some(not_here(toy, console, title_id, title))
 }
 
+/// What is said in a game whose figures Omoio can't put on for the player on
+/// Linux yet: only Omoio's Cemu takes them there without its windows being
+/// worked (linux/qt.rs), and of its games only Skylanders' has a menu. Before
+/// any other line about the menu, as none of those is right there.
+pub fn not_on_linux(console: Console, title_id: &str, title: &str) -> Option<&'static str> {
+    let without = match toy_of(console, title_id, title)? {
+        Toy::Skylanders => matches!(console, Console::Ps3 | Console::Wii),
+        Toy::Infinity | Toy::ToyPad => true,
+    };
+    (cfg!(not(windows)) && without)
+        .then_some("Figures don't work in this game on Linux yet. They do in the Skylanders games for the Wii U.")
+}
+
 /// The line the page of a game played with a toy other than Skylanders
 /// shows when the toy's menu doesn't work in it, which says where it does:
 /// "The base menu doesn't work in this version yet. It works in the PS3
@@ -293,6 +306,16 @@ pub fn menu_elsewhere(toy: Toy, console: Console, title_id: &str, title: &str) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linux_says_where_figures_dont_work_yet() {
+        let said = |console, title| not_on_linux(console, "", title).is_some();
+        for console in [Console::Ps3, Console::Wii] {
+            assert_eq!(said(console, "Skylanders Giants"), cfg!(not(windows)), "{console:?}");
+        }
+        assert_eq!(said(Console::Ps3, "LEGO Dimensions"), cfg!(not(windows)));
+        assert!(!said(Console::WiiU, "Skylanders Trap Team") && !said(Console::Ps3, "LittleBigPlanet 3"));
+    }
 
     /// Every title figures.rs's own tests use, Skylanders or not, and the
     /// Disney Infinity and LEGO Dimensions names.

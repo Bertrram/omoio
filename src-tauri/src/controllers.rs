@@ -190,7 +190,7 @@ pub fn forget(app: &AppHandle, title_id: &str) -> Result<(), String> {
 /// moved.
 fn seat(players: &mut [Player], connected: &[Pad]) -> bool {
     let connected = &crate::pads::awake(connected);
-    pad_layout::seat_past(players, &crate::pads::switch_2s(connected), connected, &crate::pads::seatable(connected))
+    pad_layout::seat_past(players, &crate::pads::unusable(connected), connected, &crate::pads::seatable(connected))
 }
 
 /// The players once seated, with the only pad plugged in on player 1 when it
@@ -324,6 +324,12 @@ fn types(players: &[Player], way: Option<Way>) -> bool {
 /// (`dsu::seats`), and for what is asked and read for playing with a friend.
 /// Nothing is kept.
 pub fn about_to_play(app: &AppHandle, title_id: &str) -> Vec<Player> {
+    crate::game_buttons::on_top(app, title_id, without_picked(app, title_id))
+}
+
+/// `about_to_play` on their layout alone, without the buttons they picked for
+/// this game.
+pub fn without_picked(app: &AppHandle, title_id: &str) -> Vec<Player> {
     pressed_first(by_the_layout(app, title_id), hosts_pad(app, title_id, &crate::pads::connected()))
 }
 
@@ -526,7 +532,7 @@ pub fn before_launch(app: &AppHandle, backend: &dyn EmulatorBackend, title_id: &
     if let (None, Some(pad)) = (&pressed, crate::coop::hosts_pad(app, title_id)) {
         crate::omoio_log::line(&format!("With a friend, {} isn't here as the game starts, and the emulator wouldn't hear it later", pad.device));
     }
-    let players = pressed_first(players, pressed);
+    let players = crate::game_buttons::on_top(app, title_id, pressed_first(players, pressed));
     let mut seated = SEATED.lock().unwrap_or_else(PoisonError::into_inner);
     // The pads being served by now are this game's, so what is left from the
     // last one no longer stops them.

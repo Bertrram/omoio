@@ -46,6 +46,7 @@ mod own_portal;
 mod prepared_graphics;
 pub mod import;
 mod import_room;
+mod game_buttons;
 mod game_extras;
 mod net;
 #[cfg_attr(not(windows), path = "linux/pad_battery.rs")]
@@ -57,6 +58,7 @@ mod pads;
 mod page_watch;
 mod figure_pictures;
 mod fps_counter;
+mod place_line;
 mod portal_lock;
 mod portal_menu;
 #[cfg_attr(not(windows), path = "linux/process_watch.rs")]
@@ -264,8 +266,12 @@ fn omoio() -> tauri::Builder<tauri::Wry> {
             omoio_log::window_made();
             // First, so Big Picture fills the screen Omoio was on.
             window_place::restore(app.handle());
+            // Not on Linux: no release has a file for it yet, and a build for
+            // testers must never turn into one of those by itself.
             #[cfg(desktop)]
-            app.handle().plugin(tauri_plugin_updater::Builder::new().installer_arg(start_game::UPDATED).build())?;
+            if cfg!(windows) {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().installer_arg(start_game::UPDATED).build())?;
+            }
             // In the log, the last of these says how far a start came that
             // ended without a word.
             omoio_log::line("Starting: the window is placed");
@@ -515,6 +521,7 @@ fn omoio() -> tauri::Builder<tauri::Wry> {
             commands::close_portal_menu,
             commands::open_portal_menu,
             commands::portal_menu_family,
+            place_line::place_line,
             commands::portal_menu_note,
             commands::portal_game,
             commands::portal_made_figures,
@@ -564,6 +571,7 @@ fn omoio() -> tauri::Builder<tauri::Wry> {
             commands::resume_game,
             commands::set_start_in_big_picture,
             commands::set_big_picture_text,
+            commands::set_place_line,
             commands::set_hide_menu_from_capture,
             commands::set_own_figures_only,
             commands::set_hide_special_editions,
@@ -572,6 +580,12 @@ fn omoio() -> tauri::Builder<tauri::Wry> {
             commands::set_auto_update,
             commands::set_auto_update_emulators,
             commands::set_buttons_shown_as,
+            game_buttons::game_buttons,
+            game_buttons::set_game_button,
+            game_buttons::reset_game_buttons,
+            game_buttons::reset_game_button,
+            game_buttons::undo_game_buttons,
+            game_buttons::show_game_buttons,
             commands::set_show_skylanders,
             commands::shows_skylanders,
             commands::pads_connected,

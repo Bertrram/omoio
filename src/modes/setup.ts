@@ -1,4 +1,4 @@
-import { modesSetup, runStart, type Falls, type FigureElement, type Group, type Mode, type ModesSetup, type Picks, type Players, type Setup } from "../api";
+import { modesSetup, runStart, type Falls, type FigureElement, type Group, type Member, type Mode, type ModesSetup, type Pickable, type Picks, type Players, type Setup } from "../api";
 import { node } from "../menu/dom";
 import { MOVES } from "../menu/input";
 import { notify, problem } from "../menu/notices";
@@ -8,12 +8,15 @@ import { startDraw } from "./draw";
 import { elementName, frame, here, host, take, turnTo, type Page } from "./host";
 import { GAME_NAMES, MODES, ONLY, RULES } from "./names";
 import { getAhead, playNow, playsAlone, starters } from "./run";
+import { pickTeam } from "./team";
 import { locale, parts, plural, t } from "../language";
 
 /// Setting a run up: one sentence that says what will happen, whose words
 /// can be changed.
 
 interface Draft {
+  /// The player picks the team rather than having it drawn.
+  byHand: boolean;
   team: number;
   falls: Falls;
   minutes: number | null;
@@ -32,7 +35,7 @@ interface Choice {
   options: { words: string; pick: (draft: Draft) => void }[];
 }
 
-const DEFAULTS: Draft = { team: 6, falls: "out", minutes: null, players: "one", element: null, group: null, picks: "you", own: false, guests: true };
+const DEFAULTS: Draft = { byHand: false, team: 6, falls: "out", minutes: null, players: "one", element: null, group: null, picks: "you", own: false, guests: true };
 
 const SEEDS = 2 ** 19;
 
@@ -45,8 +48,9 @@ function needsSaved(mode: Mode, draft: Draft): number | null {
 
 const groupOf = (draft: Draft, facts: ModesSetup) => facts.groups.find((each) => each.group === draft.group);
 
-/// How many of those who can be drawn are saved.
-const savedOf = (draft: Draft, facts: ModesSetup) => (groupOf(draft, facts) ?? facts).saved;
+/// How many of those who can be drawn or picked are saved.
+const savedOf = (draft: Draft, facts: ModesSetup) =>
+  draft.byHand ? facts.pickable.filter((one) => one.saved).length : (groupOf(draft, facts) ?? facts).saved;
 
 /// The groups with enough in them for the draft.
 const groupsFor = (mode: Mode, draft: Draft, facts: ModesSetup) => facts.groups.filter((each) => each.all >= (needsSaved(mode, draft) ?? 0));
@@ -63,7 +67,7 @@ function choice<K extends keyof Draft>(draft: Draft, key: K, options: [Draft[K],
 /// last, by the line under it that says what a small group does.
 function sentence(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice)[] {
   const said = clauses(mode, draft, facts);
-  if (mode === "one_element" || mode === "daily" || facts.groups.length === 0) return said;
+  if (mode === "one_element" || mode === "daily" || draft.byHand || facts.groups.length === 0) return said;
   const groups = groupsFor(mode, draft, facts).map(({ group }): [Group, string] => [group, ONLY[group]]);
   return [...said, " ", choice(draft, "group", [[null, t("Anyone can be drawn")], ...groups]), "."];
 }
@@ -79,7 +83,11 @@ function clauses(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice)
     case "last_standing": {
       const team = choice(draft, "team", [[6, t("six Skylanders")], [3, t("three Skylanders")], [1, t("one Skylander")]]);
       const players = pick([["one_team", t("Two players, one team")], ["team_each", t("Two players, a team each")]]);
-      return parts("Draw {team}. Whoever falls is out. {players}. They are {own}. {guests}.", { team, players, own, guests });
+      const byHand = choice(draft, "byHand", [
+        [false, t("Omoio draws ## before how many Skylanders, begins a sentence")],
+        [true, t("You pick ## before how many Skylanders, begins a sentence")],
+      ]);
+      return parts("{byHand} {team}. Whoever falls is out. {players}. They are {own}. {guests}.", { byHand, team, players, own, guests });
     }
     case "unboxing": {
       const picks = choice(draft, "picks", [["you", t("you pick")], ["friend", t("a friend picks")], ["luck", t("luck picks")]]);
@@ -110,6 +118,7 @@ function clauses(mode: Mode, draft: Draft, facts: ModesSetup): (string | Choice)
 
 /// What a group chosen does to the run: how soon everyone in it has been.
 function groupNotes(mode: Mode, draft: Draft, facts: ModesSetup): string[] {
+  if (draft.byHand) return [];
   const group = groupOf(draft, facts);
   if (!group) {
     const giants = facts.groups.find((each) => each.group === "giants");
@@ -146,6 +155,8 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
   /// What the player chose of these, which comes back when another word has
   /// left no room for it for a while.
   const wanted = { group: draft.group, own: draft.own };
+  /// The team picked by hand so far.
+  const places: (Pickable | null)[] = [];
   /// The word picked, by what it settles: changing one can take another out
   /// of the sentence, which would move the rest along.
   let picked: Choice["key"] | null = null;
@@ -168,12 +179,22 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
     // there are.
     if (each.key === "group") wanted.group = draft.group;
     if (each.key === "own") wanted.own = draft.own;
-    draft.group = groupsFor(mode, draft, facts).some((one) => one.group === wanted.group) ? wanted.group : null;
+    draft.group = !draft.byHand && groupsFor(mode, draft, facts).some((one) => one.group === wanted.group) ? wanted.group : null;
     draft.own = wanted.own && (needsSaved(mode, draft) ?? 0) <= savedOf(draft, facts);
     page.refresh();
   };
 
-  async function begin() {
+  /// What the button does: starts, or has the team picked first.
+  function go() {
+    if (!draft.byHand) return void act(() => begin());
+    const everyone = draft.own ? facts.pickable.filter((one) => one.saved) : facts.pickable;
+    const players = draft.players === "team_each" ? 2 : 1;
+    notify(null);
+    pickTeam(everyone, { size: draft.team, players, own: draft.own, places }, page, (team) => void act(() => begin(team)));
+  }
+
+  /// With nobody in `team` it is drawn.
+  async function begin(team: Member[] = []) {
     const setup: Setup = {
       ...draft,
       mode,
@@ -193,7 +214,7 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
       // Before the run starts, so nobody left on is taken for one of its own.
       // New figures play with new traps and the like too.
       if (!(await host.clearPortal(!draft.own))) return;
-      take(await runStart(setup, draft.picks, draft.own, draft.guests));
+      take(await runStart(setup, team, draft.picks, draft.own, draft.guests));
     } catch (err) {
       return notify(problem(err, t("Couldn't start that. Try again.")));
     }
@@ -201,8 +222,8 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
     host.show();
     const run = here.run!;
     if (two && !code && draft.players === "one") playsAlone(run);
-    // Someone who picked their element has nothing to be drawn.
-    if (mode === "one_element" && (draft.element || code)) return turnTo(null);
+    // Someone who picked their element or their team has nothing to be drawn.
+    if (team.length > 0 || (mode === "one_element" && (draft.element || code))) return turnTo(null);
     const alone = mode === "one_element";
     startDraw(run, alone ? [] : run.members, !alone, (play) =>
       void act(async () => {
@@ -263,8 +284,9 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
         node("p", "", t("Its Skylanders play until you leave it, which you can do in this menu whenever you like.")),
         node("p", "", t("Begin a new save in the game to play it from the start.")),
       );
-      const button = node("button", "modes-go", mode === "one_element" && draft.element ? t("Start ## begin a game mode") : t("Draw ## draw lots, begins a game mode"));
-      button.onclick = () => void act(begin);
+      const starts = mode === "one_element" && draft.element ? t("Start ## begin a game mode") : t("Draw ## draw lots, begins a game mode");
+      const button = node("button", "modes-go", draft.byHand ? t("Pick your team") : starts);
+      button.onclick = go;
       panel.middle.replaceChildren(text, button, notes);
       const hints: [string, string][] = [["South", button.textContent!]];
       if (choices().length > 0) hints.push(["Dpad", t("Change the words")]);
@@ -278,7 +300,7 @@ export function setUp(mode: Mode, facts: ModesSetup, code: Setup | null = null) 
       else if (move === "right") picked = words[Math.min(words.length - 1, at(words) + 1)]?.key ?? null;
       else if (move === "up") return step(1);
       else if (move === "down") return step(-1);
-      else if (input === "South") return void act(begin);
+      else if (input === "South") return go();
       else if (input === "North" && mode !== "daily" && !code) return enterCode(facts, page);
       else if (input === "East") return turnTo(null);
       page.refresh();

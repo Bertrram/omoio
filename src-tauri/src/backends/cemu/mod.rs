@@ -4,12 +4,14 @@
 //! on its release. What was found, and how, is in docs/what-we-verified.md.
 
 pub mod added_packs;
+pub mod button_signs;
 pub mod compat;
 pub mod controllers;
 #[cfg_attr(not(windows), path = "../../linux/convert.rs")]
 pub mod convert;
 pub mod extras;
 pub mod game_profile;
+pub mod gx2;
 pub mod infinity;
 pub mod keys;
 pub(crate) mod old;
@@ -21,6 +23,7 @@ pub mod sdl;
 #[cfg_attr(not(windows), path = "../../linux/start_errors.rs")]
 pub mod start_errors;
 pub mod toypad;
+mod waiting;
 pub mod wua;
 
 use super::{not_unpacked, not_written, Seat, Temporary};
@@ -28,6 +31,7 @@ use crate::core::console::{Console, Features};
 use crate::core::coop::turns::Way;
 use crate::core::files::{change_list, read_list};
 use crate::core::ending::OtherCemu;
+use crate::core::game_buttons::ButtonPictures;
 use crate::core::import_warning::Imported;
 use crate::core::library::Game;
 use crate::core::picture::{Picture, Screen};
@@ -133,17 +137,37 @@ fn start(app: &AppHandle, game: &Game) -> Result<crate::process_watch::Launched,
     let launched = crate::process_watch::Launched::from_child(&child);
     let pid = launched.pid;
     crate::dsu::follow(pid);
+    let process = crate::process_watch::Watched::from_child(&child);
     start_errors::watch(child, game.path.to_string_lossy().into_owned());
+    let keeps_own = keeps_own_buttons(app, game);
+    if let (Some(why), Some(_)) = (keeps_own, button_signs::actions(&game.title, title_id_for(app, game).as_deref())) {
+        crate::omoio_log::line(&format!("{} shows its own buttons: {why:?}", game.title));
+    }
     // Any toy's figures go through the server, and so does keeping the game
     // deaf behind a menu (portal.rs, `hush`).
     if plugged_in(app, game).is_some() {
         portal::prepare(pid, release::lacks_toys(detect_version(app).as_deref()));
+        if let Some(process) = process.filter(|_| keeps_own.is_none()) {
+            button_signs::show(
+                app,
+                button_signs::Started {
+                    title: game.title.clone(),
+                    library_id: game.title_id.clone(),
+                    title_id: title_id_for(app, game),
+                    process,
+                    stick_dpad: pro && gamepad != Some(0),
+                },
+            );
+        }
     }
     Ok(launched)
 }
 
 pub fn detect_version(app: &AppHandle) -> Option<String> {
-    let dir = install_dir(app).ok()?;
+    version_in(&install_dir(app).ok()?)
+}
+
+fn version_in(dir: &Path) -> Option<String> {
     if !dir.join(PROGRAM).is_file() {
         return None;
     }
@@ -1109,6 +1133,18 @@ fn toy(game: &Game) -> Option<Toy> {
 /// has on their own portal, which Cemu finds by itself (own_portal.rs).
 fn plugged_in(app: &AppHandle, game: &Game) -> Option<Toy> {
     toy(game).filter(|_| !crate::own_portal::picked(app, &game.title_id))
+}
+
+/// Why Omoio's buttons can't be shown in this game however it goes: player 1
+/// plays on a profile of Cemu's own, so they aren't the ones that work, or
+/// Cemu runs no server to ask. It starts one only for a toy it emulates
+/// (`SkylanderPortalIPC::Start`, SkylanderPortalIPC.cpp, v2.6-7).
+fn keeps_own_buttons(app: &AppHandle, game: &Game) -> Option<ButtonPictures> {
+    let in_cemu = || Some(controllers::names_a_controller(&install_dir(app).ok()?, &title_id_for(app, game)?, 0));
+    if in_cemu() == Some(true) {
+        return Some(ButtonPictures::SetInEmulator);
+    }
+    plugged_in(app, game).is_none().then_some(ButtonPictures::OwnPortal)
 }
 
 /// Where the inside of the element nested as `parents` sits in settings.xml,
@@ -2165,6 +2201,19 @@ impl super::EmulatorBackend for Cemu {
 
     fn button_names(&self) -> &'static [(&'static str, &'static str)] {
         &controllers::WII_U
+    }
+
+    fn game_actions(&self, app: &AppHandle, game: &Game) -> Option<&'static crate::core::game_buttons::Actions> {
+        button_signs::actions(&game.title, title_id_for(app, game).as_deref())
+    }
+
+    fn button_pictures(&self, app: &AppHandle, game: &Game) -> Option<ButtonPictures> {
+        let next = button_signs::next_time(app, &game.title, &game.title_id, title_id_for(app, game).as_deref())?;
+        Some(keeps_own_buttons(app, game).unwrap_or(next))
+    }
+
+    fn asks_for_figure(&self, pid: u32, title: &str) -> Option<super::Asking> {
+        waiting::asking(pid, title)
     }
 
     fn missing_first_player(

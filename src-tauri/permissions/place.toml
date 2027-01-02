@@ -1,0 +1,9 @@
+# What the line over a game that asks for a figure calls: the button to draw.
+
+[[permission]]
+identifier = "place-window"
+description = "What the line over a game can ask for"
+commands.allow = [
+    "language",
+    "place_line",
+]

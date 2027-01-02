@@ -4,7 +4,7 @@ name: Linux
 # ready on its own branch. No signing key comes near this.
 on:
   push:
-    branches: [070-linux]
+    branches: [070-linux, 070-linux-test]
 
 permissions: {}
 
@@ -73,7 +73,8 @@ jobs:
       # Opens it on a screen nobody sees, and keeps a picture of that.
       - run: |
           mkdir made
-          cp src-tauri/target/release/bundle/appimage/*.AppImage made/
+          cp src-tauri/target/release/bundle/appimage/*.AppImage made/Omoio-linux-test-1.AppImage
+          (cd made && sha256sum *.AppImage | tee SHA256SUMS && stat -c "%s bytes" *.AppImage)
           dbus-run-session -- xvfb-run -s "-screen 0 1400x900x24" bash -c '
             APPIMAGE_EXTRACT_AND_RUN=1 made/*.AppImage & omoio=$!
             sleep 30
@@ -101,6 +102,41 @@ jobs:
         if: always()
         with:
           name: omoio-linux
+          path: made
+          retention-days: 14
+
+  # The same file on the systems the testers have. There is no runner for most
+  # of them, so each is a container: its own libraries, but this PC's kernel and
+  # no graphics card.
+  starts:
+    needs: appimage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["ubuntu:22.04", "ubuntu:26.04", "fedora:latest", "archlinux:latest", "manjarolinux/base:latest"]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: omoio-linux
+          path: made
+      - run: |
+          chmod +x made/*.AppImage
+          system="${{ matrix.system }}"
+          docker run --rm -v "$PWD/made:/made" -v "$PWD/.github/linux/start:/start:ro" "$system" bash /start/open.sh "${system/manjarolinux\/base/manjaro}" /made || tried=$?
+          rm -f made/*.AppImage
+          echo "name=$(echo "$system" | tr ':/' '--')" >> "$GITHUB_ENV"
+          exit ${tried:-0}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: starts-${{ env.name }}
           path: made
           retention-days: 14
 

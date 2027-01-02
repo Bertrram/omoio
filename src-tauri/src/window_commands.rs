@@ -111,7 +111,7 @@ fn omoios_own_window_reaches_every_command() {
 #[test]
 fn every_window_can_ask_for_omoios_language() {
     let mut omoio = Windows::new();
-    for window in ["main", "portal", "strip", "visit"] {
+    for window in ["main", "place", "portal", "strip", "visit"] {
         assert!(omoio.reaches(window, "language"), "{window}");
         assert_eq!(omoio.reaches(window, "set_language"), window == "main", "{window}");
     }
@@ -126,6 +126,17 @@ fn the_strip_over_a_game_only_reads() {
         assert_eq!(omoio.reaches("strip", command), reads.contains(&command), "{command}");
     }
     assert!(omoio.reaches("strip", "plugin:event|listen"), "it hears what changes");
+}
+
+/// So does the line over a game that asks for a figure.
+#[test]
+fn the_line_over_a_game_only_reads() {
+    let mut omoio = Windows::new();
+    let reads = ["language", "place_line"];
+    for command in every_command() {
+        assert_eq!(omoio.reaches("place", command), reads.contains(&command), "{command}");
+    }
+    assert!(omoio.reaches("place", "plugin:event|listen"), "it hears what changes");
 }
 
 #[test]

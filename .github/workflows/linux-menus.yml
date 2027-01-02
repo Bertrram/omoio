@@ -6,7 +6,7 @@ name: Linux menus
 # made up in the test, in Dolphin.
 on:
   push:
-    branches: [070-linux]
+    branches: [070-linux, 070-linux-test]
     paths:
       - .github/workflows/linux-menus.yml
       - .github/linux/**

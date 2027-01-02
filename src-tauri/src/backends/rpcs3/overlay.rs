@@ -368,6 +368,22 @@ pub fn front_belongs_to(processes: &[u32]) -> bool {
     processes.contains(&owner)
 }
 
+/// What a window shows its picture in, without its frame and menu: left, top,
+/// width and height on the screen. `None` while it is minimised.
+pub fn inside(window: isize) -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, IsIconic};
+    let window = HWND(window as *mut _);
+    let (mut size, mut corner) = (RECT::default(), POINT::default());
+    unsafe {
+        if IsIconic(window).as_bool() || GetClientRect(window, &mut size).is_err() || !ClientToScreen(window, &mut corner).as_bool() {
+            return None;
+        }
+    }
+    (size.right > 0 && size.bottom > 0).then_some((corner.x, corner.y, size.right, size.bottom))
+}
+
 pub fn place(game: isize, x: i32, y: i32, width: i32, height: i32) {
     if width <= 0 || height <= 0 {
         return;

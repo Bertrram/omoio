@@ -6,6 +6,7 @@ import { upgradePath } from "../components/upgradePath";
 import { image } from "../menu/dom";
 import { momentText, playTimeText } from "../playTime";
 import {
+  CLASS_NAMES,
   NO_SKYLANDERS,
   SKYLANDER_GAMES,
   SKYLANDER_SORTS,
@@ -237,7 +238,9 @@ function skylanderScreen(kit: Kit, first: UsedSkylander, again: () => Promise<Us
       const path = upgradePath(figure);
       const page = h("div", `bp-screen bp-scroll bp-figure tint-${figure.element ?? "none"}`);
       const side = h("div", "bp-figure-side");
-      side.append(h("div", "bp-listpage-over", "Skylanders"), h("h1", "bp-page-title", figure.name), skylanderElement(figure), stats(figure));
+      const about = skylanderElement(figure);
+      if (figure.class) about.append(h("span", "bp-figure-class", CLASS_NAMES[figure.class]));
+      side.append(h("div", "bp-listpage-over", "Skylanders"), h("h1", "bp-page-title", figure.name), about, stats(figure));
       const note = told?.text ?? change?.blocked ?? skylanderNote(figure);
       if (note) {
         const line = h("p", "bp-list-note", note);

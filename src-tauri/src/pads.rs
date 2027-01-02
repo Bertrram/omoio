@@ -10,7 +10,8 @@
 //! gilrs, which names buttons by place the way layouts do. A Pro Controller
 //! that Steam or an emulator switched to its full reports is read from those
 //! instead, which gilrs can't (switch_pro.rs), and so is a DualSense or a
-//! DualShock 4 while gilrs can't hear it (sony_pad.rs, `sony_held`). gilrs
+//! DualShock 4 while gilrs can't hear it (sony_pad.rs, `sony_held`). A left and
+//! a right Joy-Con are one pad, which gilrs is never asked about. gilrs
 //! keeps its picture of each pad current as events arrive, so one thread owns
 //! it for as long as Omoio runs and publishes what it sees, starting it again
 //! whenever a pad leaves and before a game starts (`watch`, `rescan`).
@@ -18,6 +19,7 @@
 use crate::core::pad_layout::{Pad, Player, INPUTS};
 use crate::core::pad_state::{PadState, Pushed};
 use crate::keyboard_pad::{self, Output};
+use crate::switch_pro::{JOY_CON_LEFT, JOY_CON_PAIR, JOY_CON_PAIR_NAME, JOY_CON_RIGHT};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -387,9 +389,9 @@ struct Seen {
     pad: Pad,
     vendor: Option<u16>,
     product: Option<u16>,
-    /// Whether Windows takes it for an Xbox-style pad, which XInput reads
-    /// too.
-    xbox_like: bool,
+    /// Whether Windows takes it for a gamepad, and so lays out its buttons
+    /// (`answers_through_xinput`).
+    gamepad: bool,
     /// A pad Omoio reads over HID itself that gilrs doesn't list
     /// (`with_unlisted`).
     hid_only: bool,
@@ -402,9 +404,28 @@ struct Seen {
 }
 
 impl Seen {
+    fn answers_through_xinput(&self) -> bool {
+        answers_through_xinput(self.vendor, self.product, self.gamepad)
+    }
+
     fn is_switch_2(&self) -> bool {
         self.vendor.zip(self.product).is_some_and(|(vendor, product)| crate::switch_pro::is_switch_2(vendor, product))
     }
+
+    /// A Joy-Con without its other half, which has too few buttons and one
+    /// stick.
+    fn is_half(&self) -> bool {
+        is_joy_con(self.vendor, self.product)
+    }
+
+    /// Shown, but of no use to a player.
+    fn is_unusable(&self) -> bool {
+        self.is_switch_2() || self.is_half()
+    }
+}
+
+fn is_joy_con(vendor: Option<u16>, product: Option<u16>) -> bool {
+    vendor == Some(NINTENDO) && matches!(product, Some(JOY_CON_LEFT | JOY_CON_RIGHT))
 }
 
 /// The name gilrs gives each pad sony_pad.rs and switch_pro.rs read, which a
@@ -414,9 +435,13 @@ impl Seen {
 /// `c405`, `cc09` and `a00b` for "PS4 Controller",
 /// `030000007e0500000920000000000000` for Nintendo's), found by the GUID
 /// gilrs-core 0.6.8 makes from a pad's USB ids (`Gamepad::new`,
-/// `windows_wgi/gamepad.rs`) and read through `map_name`.
+/// `windows_wgi/gamepad.rs`) and read through `map_name`. Joy-Cons, which
+/// gilrs isn't asked about, have SDL's own names.
 fn sdl_name(ids: (u16, u16)) -> &'static str {
     match ids {
+        (NINTENDO, JOY_CON_PAIR) => JOY_CON_PAIR_NAME,
+        (NINTENDO, JOY_CON_LEFT) => "Nintendo Switch Joy-Con (L)",
+        (NINTENDO, JOY_CON_RIGHT) => "Nintendo Switch Joy-Con (R)",
         (NINTENDO, _) => "Nintendo Switch Pro Controller",
         (_, 0x0CE6 | 0x0DF2) => "PS5 Controller",
         _ => "PS4 Controller",
@@ -467,7 +492,7 @@ fn with_unlisted(seen: &mut Vec<Seen>, found: &[(u16, u16)], held: impl Fn((u16,
             },
             vendor: Some(vendor),
             product: Some(product),
-            xbox_like: false,
+            gamepad: false,
             hid_only: true,
             guessed: false,
             held: held((vendor, product), nth),
@@ -476,17 +501,23 @@ fn with_unlisted(seen: &mut Vec<Seen>, found: &[(u16, u16)], held: impl Fn((u16,
     }
 }
 
-/// Every pad Omoio reads over HID itself, for `with_unlisted`.
-fn read_over_hid(sonys: &[crate::sony_pad::Found], pros: usize) -> Vec<(u16, u16)> {
-    let pros = std::iter::repeat_n((NINTENDO, PRO_CONTROLLER), pros);
-    sonys.iter().map(|pad| (SONY, pad.product)).chain(pros).collect()
+/// Every pad Omoio reads over HID itself, for `with_unlisted`: of the Joy-Cons,
+/// `left` and `right` of them, each pair and then those left over.
+fn read_over_hid(sonys: &[crate::sony_pad::Found], pros: usize, (left, right): (usize, usize)) -> Vec<(u16, u16)> {
+    let pairs = left.min(right);
+    let nintendos = [(PRO_CONTROLLER, pros), (JOY_CON_PAIR, pairs), (JOY_CON_LEFT, left - pairs), (JOY_CON_RIGHT, right - pairs)];
+    let nintendos = nintendos.into_iter().flat_map(|(product, count)| std::iter::repeat_n((NINTENDO, product), count));
+    sonys.iter().map(|pad| (SONY, pad.product)).chain(nintendos).collect()
 }
 
 /// What a pad gilrs doesn't list holds: its last report, which from a Sony
 /// pad has to have come recently enough to count (`FRESH`).
 fn reported((vendor, product): (u16, u16), nth: usize) -> Vec<&'static str> {
-    if vendor == NINTENDO {
-        return crate::switch_pro::reported(nth);
+    match (vendor, product) {
+        (NINTENDO, JOY_CON_PAIR) => return crate::switch_pro::pair(nth).unwrap_or_default().0,
+        (NINTENDO, PRO_CONTROLLER) => return crate::switch_pro::reported(nth),
+        (NINTENDO, _) => return Vec::new(),
+        _ => {}
     }
     crate::sony_pad::heard(product, nth)
         .filter(|heard| Instant::now().saturating_duration_since(heard.at) < FRESH)
@@ -495,13 +526,25 @@ fn reported((vendor, product): (u16, u16), nth: usize) -> Vec<&'static str> {
 }
 
 /// Whether a pad gilrs reads is one XInput also answers for. Microsoft's own
-/// are, and so is any pad Windows.Gaming.Input takes for a gamepad, such as a
+/// are, and so is a pad Windows.Gaming.Input takes for a gamepad, such as a
 /// PowerA or PDP Xbox pad: gilrs gives exactly those no uuid
 /// (`Gamepad::new`, `Uuid::nil()` when `WgiGamepad::FromGameController`
 /// succeeds, gilrs-core 0.6.8's `windows_wgi/gamepad.rs`, read 8 October
 /// 2026). Listed twice, the second one took a player of its own.
-fn answers_through_xinput(vendor: Option<u16>, xbox_like: bool) -> bool {
-    vendor == Some(MICROSOFT) || xbox_like
+///
+/// The DualSense and the DualShock 4 are never one. Windows 11 takes them for
+/// gamepads all the same where its own list of pads has them, which goes by
+/// USB ids alone (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\GameInput\Devices`,
+/// build 26300, read 2 January 2027). Omoio showed their buttons as an Xbox
+/// pad's, and hid them beside one.
+fn answers_through_xinput(vendor: Option<u16>, product: Option<u16>, gamepad: bool) -> bool {
+    vendor == Some(MICROSOFT) || (gamepad && crate::sony_pad::reads(vendor, product).is_none())
+}
+
+/// How the buttons of a pad gilrs lists are marked. One XInput answers for is
+/// laid out like an Xbox pad, whoever made it.
+fn listed_family(vendor: Option<u16>, product: Option<u16>, gamepad: bool) -> &'static str {
+    if answers_through_xinput(vendor, product, gamepad) { "xbox" } else { family_of(vendor) }
 }
 
 /// vJoy's USB vendor id, and its product ids: 0xBEAD in Shaul Eizikovich's
@@ -529,13 +572,13 @@ fn is_virtual_joystick(vendor: Option<u16>, product: Option<u16>) -> bool {
 ///
 /// Nor is a controller made for the Switch 2, which Omoio can't read
 /// (`switch_pro::is_switch_2`). One was "connected but wasnt working at all"
-/// (Discord, ticket 47, 13 November 2026).
+/// (Discord, ticket 47, 13 November 2026). Nor is one Joy-Con by itself.
 ///
-/// Nor is a pad only HID shows (`with_unlisted`) while an XInput
-/// pad is plugged in: DS4Windows and the like read such a pad and stand an
-/// Xbox pad in for it, and gilrs, which may have missed the pad itself,
-/// had it given to nobody before. It can be picked, and plays as player 1
-/// when nothing else is plugged in.
+/// Nor is a pad only HID shows (`with_unlisted`), or a Sony pad Windows takes
+/// for a gamepad, while an XInput pad is plugged in: DS4Windows and the like
+/// read such a pad and stand an Xbox pad in for it, and Omoio, which missed
+/// the first and hid the second, gave it to nobody before. It can be picked,
+/// and plays as player 1 when nothing else is plugged in.
 pub fn seatable(connected: &[Pad]) -> Vec<Pad> {
     // Only looks at what has been seen, so asking never starts anything.
     let seen = seen().lock().unwrap();
@@ -586,10 +629,11 @@ fn adapter_has_pad(nth: usize) -> bool {
 }
 
 /// The pads among `connected` made for the Switch 2, whose player is waiting
-/// for one that works, as Omoio 0.5.0 gave them out.
-pub fn switch_2s(connected: &[Pad]) -> Vec<Pad> {
+/// for one that works, as Omoio 0.5.0 gave them out, and the Joy-Cons without
+/// their other half.
+pub fn unusable(connected: &[Pad]) -> Vec<Pad> {
     let seen = seen().lock().unwrap();
-    let is_one = |pad: &&Pad| seen.iter().flatten().any(|s| s.pad.device == pad.device && s.is_switch_2());
+    let is_one = |pad: &&Pad| seen.iter().flatten().any(|s| s.pad.device == pad.device && s.is_unusable());
     connected.iter().filter(is_one).cloned().collect()
 }
 
@@ -619,7 +663,7 @@ pub fn in_doubt() -> Vec<Doubt> {
 fn doubts(seen: &[Seen]) -> Vec<Doubt> {
     seen.iter()
         .filter(|s| !(s.hid_only || s.is_switch_2() || is_virtual_joystick(s.vendor, s.product)))
-        .filter(|s| !answers_through_xinput(s.vendor, s.xbox_like))
+        .filter(|s| !s.answers_through_xinput())
         .map(|s| (s, s.vendor == Some(EIGHT_BIT_DO)))
         .filter(|(s, eight_bit_do)| s.guessed || *eight_bit_do)
         .map(|(s, eight_bit_do)| Doubt { name: s.pad.name.clone(), eight_bit_do })
@@ -627,7 +671,7 @@ fn doubts(seen: &[Seen]) -> Vec<Doubt> {
 }
 
 fn may_seat(pad: &Seen, xinput: bool) -> bool {
-    has_a_press(pad) && !(xinput && pad.hid_only)
+    has_a_press(pad) && !(xinput && (pad.hid_only || pad.gamepad))
 }
 
 /// The pads plugged in that the player can be asked to press a button on: all
@@ -641,7 +685,22 @@ pub fn to_press() -> Vec<Pad> {
 }
 
 fn has_a_press(pad: &Seen) -> bool {
-    !(pad.is_switch_2() || is_virtual_joystick(pad.vendor, pad.product))
+    !(pad.is_unusable() || is_virtual_joystick(pad.vendor, pad.product))
+}
+
+/// Which Joy-Con, "left" or "right", is the only one here, so the Controller
+/// screen can say it takes both.
+pub fn lone_joy_con() -> Option<&'static str> {
+    watch();
+    lone_half(crate::switch_pro::joy_cons())
+}
+
+fn lone_half(joy_cons: (usize, usize)) -> Option<&'static str> {
+    match joy_cons {
+        (1.., 0) => Some("left"),
+        (0, 1..) => Some("right"),
+        _ => None,
+    }
 }
 
 /// Whether a controller made for the Switch 2 is plugged in, so the
@@ -920,7 +979,10 @@ fn watch() {
                 // And the ones hid_pad.rs reads.
                 let mut others: HashMap<(u16, u16), usize> = HashMap::new();
                 let gamepads: Vec<gilrs::Gamepad> = match gilrs.as_ref() {
-                    Ok(gilrs) => gilrs.gamepads().map(|(_, pad)| pad).collect(),
+                    Ok(gilrs) => {
+                        let pads = gilrs.gamepads().map(|(_, pad)| pad);
+                        pads.filter(|pad| !is_joy_con(pad.vendor_id(), pad.product_id())).collect()
+                    }
                     Err(_) => Vec::new(),
                 };
                 #[cfg(not(windows))]
@@ -934,11 +996,11 @@ fn watch() {
                         *at += 1;
                         #[cfg(not(windows))]
                         crate::linux::evdev::learn(&device, &name, &pad, || linux_places(&pad));
-                        let xbox_like = pad.uuid() == [0; 16];
+                        let gamepad = pad.uuid() == [0; 16];
                         let ids = (pad.vendor_id(), pad.product_id());
-                        // XInput's pads come laid out by Windows, and
-                        // Omoio knows Sony's and the Pro Controller.
-                        let certain = xbox_like
+                        // A gamepad comes laid out by Windows, and Omoio
+                        // knows Sony's and the Pro Controller.
+                        let certain = gamepad
                             || ids == (Some(NINTENDO), Some(PRO_CONTROLLER))
                             || crate::sony_pad::reads(ids.0, ids.1).is_some();
                         let rests = if certain {
@@ -977,11 +1039,11 @@ fn watch() {
                                 device,
                                 name,
                                 handler: "SDL".to_string(),
-                                family: if xbox_like { "xbox" } else { family_of(pad.vendor_id()) }.to_string(),
+                                family: listed_family(ids.0, ids.1, gamepad).to_string(),
                             },
                             vendor: pad.vendor_id(),
                             product: pad.product_id(),
-                            xbox_like,
+                            gamepad,
                             hid_only: false,
                             guessed,
                             held,
@@ -990,7 +1052,7 @@ fn watch() {
                     })
                     .collect::<Vec<Seen>>();
                 let found = crate::sony_pad::found();
-                with_unlisted(&mut now, &read_over_hid(&found, crate::switch_pro::found()), reported);
+                with_unlisted(&mut now, &read_over_hid(&found, crate::switch_pro::found(), crate::switch_pro::joy_cons()), reported);
                 hearings.retain(|device, _| now.iter().any(|s| s.pad.device == *device));
                 // As a pad comes or goes, and otherwise every two seconds or
                 // so: asking XInput about an empty slot takes a while, and
@@ -1176,7 +1238,7 @@ fn shown(slots: &[usize], seen: &[Seen], apart: Option<usize>) -> Vec<Pad> {
     let mut found: Vec<Pad> = slots.iter().filter(|&&slot| Some(slot) != apart).map(|&slot| xinput_slot(slot)).collect();
     found.extend(
         seen.iter()
-            .filter(|s| slots.is_empty() || !answers_through_xinput(s.vendor, s.xbox_like))
+            .filter(|s| slots.is_empty() || !s.answers_through_xinput())
             .map(|s| s.pad.clone()),
     );
     found
@@ -1260,7 +1322,7 @@ pub fn held(device: &str) -> Option<Vec<&'static str>> {
 /// can't be told from the host's own there. Those are read through XInput,
 /// so nothing is lost by passing over them.
 fn maybe_the_friends(pad: &Seen, apart: Option<usize>) -> bool {
-    apart.is_some() && answers_through_xinput(pad.vendor, pad.xbox_like)
+    apart.is_some() && pad.answers_through_xinput()
 }
 
 /// `player`'s pad as a game should see it, through their own layout and with
@@ -1283,7 +1345,7 @@ fn older_state(player: &Player) -> Option<PadState> {
     Some(through(player, &held, &pushed))
 }
 
-/// `state` for an Xbox pad, one of Sony's and a Pro Controller.
+/// `state` for an Xbox pad, one of Sony's, a Pro Controller and two Joy-Cons.
 fn known_state(player: &Player) -> Option<PadState> {
     let device = &player.pad.device;
     let (held, pushed) = match player.pad.handler.as_str() {
@@ -1293,6 +1355,7 @@ fn known_state(player: &Player) -> Option<PadState> {
         }
         "SDL" => match usb_ids(device)? {
             (NINTENDO, PRO_CONTROLLER, nth) => crate::switch_pro::state(nth)?,
+            (NINTENDO, JOY_CON_PAIR, nth) => crate::switch_pro::pair(nth)?,
             (vendor, product, nth) => {
                 let product = crate::sony_pad::reads(Some(vendor), Some(product))?;
                 let heard = crate::sony_pad::heard(product, nth).filter(|heard| heard.at.elapsed() < FRESH)?;
@@ -1372,21 +1435,20 @@ fn has_xbox(connected: &[Pad]) -> bool {
 /// Whether this player can pass their pad to a friend and back: Omoio hears
 /// it while a game is in front. Not one only gilrs reads, which needs a
 /// window of Omoio's in front (`rescan`), unless Omoio plays it into games
-/// itself (`plays_older`). A Pro Controller is heard once
-/// something has switched it to its full reports, as Steam and the emulators
-/// do (switch_pro.rs). A player with no controller, or on an Xbox pad that
-/// isn't plugged in yet, has nothing that stands in the way.
+/// itself (`plays_older`). A Pro Controller is heard once something has
+/// switched it to its full reports, as Steam and the emulators do
+/// (switch_pro.rs), and two Joy-Cons always. A player with no controller, or
+/// on an Xbox pad that isn't plugged in yet, has nothing that stands in the
+/// way.
 pub fn can_pass(player: &Player) -> bool {
     match player.pad.handler.as_str() {
         "SDL" if cfg!(not(windows)) => held(&player.pad.device).is_some(),
         "SDL" => {
-            let heard = |(vendor, product, nth)| {
-                if (vendor, product) == (NINTENDO, PRO_CONTROLLER) {
-                    crate::switch_pro::state(nth).is_some()
-                } else {
-                    crate::sony_pad::reads(Some(vendor), Some(product))
-                        .is_some_and(|product| crate::sony_pad::heard(product, nth).is_some())
-                }
+            let heard = |(vendor, product, nth)| match (vendor, product) {
+                (NINTENDO, PRO_CONTROLLER) => crate::switch_pro::state(nth).is_some(),
+                (NINTENDO, JOY_CON_PAIR) => crate::switch_pro::pair(nth).is_some(),
+                _ => crate::sony_pad::reads(Some(vendor), Some(product))
+                    .is_some_and(|product| crate::sony_pad::heard(product, nth).is_some()),
             };
             plays_older(&player.pad, &connected()) || usb_ids(&player.pad.device).is_some_and(heard)
         }
@@ -1597,7 +1659,7 @@ mod tests {
             gilrs_listed("PowerA Nintendo Switch Controller", 0, 0x20D6, 0xA713),
             gilrs_listed("PS5 Controller", 0, SONY, 0x0CE6),
             // In its XInput mode, and in its Switch mode.
-            Seen { xbox_like: true, ..guessed(0x2DC8, 0x310A) },
+            Seen { gamepad: true, ..guessed(0x2DC8, 0x310A) },
             gilrs_listed("Nintendo Switch Pro Controller", 0, NINTENDO, PRO_CONTROLLER),
             guessed(VJOY, VJOY_PRODUCTS[0]),
             guessed(NINTENDO, 0x2069),
@@ -1648,10 +1710,38 @@ mod tests {
 
     #[test]
     fn a_pad_xinput_answers_for_is_known_whoever_made_it() {
-        assert!(answers_through_xinput(Some(MICROSOFT), false));
-        assert!(answers_through_xinput(Some(0x20D6), true), "a PowerA pad Windows takes for a gamepad");
-        assert!(!answers_through_xinput(Some(SONY), false));
-        assert!(!answers_through_xinput(None, false));
+        assert!(answers_through_xinput(Some(MICROSOFT), Some(0x0B13), false));
+        assert!(answers_through_xinput(Some(0x20D6), Some(0x2001), true), "a PowerA pad Windows takes for a gamepad");
+        assert!(!answers_through_xinput(Some(0x20D6), Some(0xA713), false));
+        assert!(!answers_through_xinput(None, None, false));
+    }
+
+    #[test]
+    fn a_sony_pad_has_its_own_signs_also_where_windows_takes_it_for_a_gamepad() {
+        for product in [0x05C4, 0x09CC, 0x0BA0, 0x0CE6, 0x0DF2] {
+            for gamepad in [false, true] {
+                assert!(!answers_through_xinput(Some(SONY), Some(product), gamepad), "{product:04x}");
+                assert_eq!(listed_family(Some(SONY), Some(product), gamepad), "playstation", "{product:04x}");
+            }
+        }
+        // Xbox 360 and Series, PowerA's for the Xbox, Steam's stand-in and
+        // 8BitDo's in its XInput mode.
+        for (vendor, product) in [(MICROSOFT, XBOX_360), (MICROSOFT, 0x0B13), (0x20D6, 0x2001), (0x28DE, 0x11FF), (EIGHT_BIT_DO, 0x310A)] {
+            assert_eq!(listed_family(Some(vendor), Some(product), true), "xbox", "{vendor:04x}:{product:04x}");
+        }
+        assert_eq!(listed_family(Some(NINTENDO), Some(PRO_CONTROLLER), false), "nintendo");
+        assert_eq!(listed_family(Some(EIGHT_BIT_DO), Some(0x6002), false), "generic");
+    }
+
+    /// Two people with one each are two players. Someone with DS4Windows has
+    /// the same two pads, so nobody is given the second by itself.
+    #[test]
+    fn a_dualshock_4_windows_takes_for_a_gamepad_is_shown_beside_an_xbox_pad() {
+        let sony = Seen { gamepad: true, ..gilrs_listed("Sony DualShock4 Gamepad", 0, SONY, 0x05C4) };
+        let seen = [xbox_seen(Vec::new()), sony];
+        assert_eq!(devices(&shown(&[0], &seen, None)), ["XInput Pad #1", "Sony DualShock4 Gamepad 0"]);
+        assert!(has_a_press(&seen[1]) && !may_seat(&seen[1], true) && may_seat(&seen[1], false));
+        assert!(!maybe_the_friends(&seen[1], Some(1)), "a friend's is an Xbox pad");
     }
 
     #[test]
@@ -1839,7 +1929,7 @@ mod tests {
             },
             vendor: Some(vendor),
             product: Some(product),
-            xbox_like: false,
+            gamepad: false,
             hid_only: false,
             guessed: false,
             held: Vec::new(),
@@ -1897,7 +1987,7 @@ mod tests {
     #[test]
     fn a_pro_controller_gilrs_misses_is_listed_as_gilrs_names_it() {
         let mut seen = Vec::new();
-        let found = read_over_hid(&[crate::sony_pad::Found { product: 0x0CE6, bluetooth: false }], 1);
+        let found = read_over_hid(&[crate::sony_pad::Found { product: 0x0CE6, bluetooth: false }], 1, (0, 0));
         with_unlisted(&mut seen, &found, |ids, nth| if (ids, nth) == (PRO, 0) { vec!["South"] } else { Vec::new() });
         assert_eq!(devices(&shown(&[], &seen, None)), ["PS5 Controller 0", "Nintendo Switch Pro Controller 0"]);
         assert_eq!((seen[1].pad.family.as_str(), seen[1].held.as_slice()), ("nintendo", &["South"][..]));
@@ -1906,6 +1996,24 @@ mod tests {
         let mut seen = vec![gilrs_listed("Nintendo Switch Pro Controller", 0, NINTENDO, PRO_CONTROLLER)];
         with_unlisted(&mut seen, &[PRO], |_, _| Vec::new());
         assert_eq!(seen.len(), 1, "listed once");
+    }
+
+    #[test]
+    fn two_joy_cons_are_one_pad_and_one_alone_is_none() {
+        let listed = |joy_cons| {
+            let mut seen = Vec::new();
+            with_unlisted(&mut seen, &read_over_hid(&[], 0, joy_cons), |_, _| Vec::new());
+            let named = devices(&shown(&[], &seen, None)).join(", ");
+            (named, seen.iter().map(has_a_press).collect::<Vec<_>>())
+        };
+        assert_eq!(listed((0, 0)), (String::new(), vec![]));
+        assert_eq!(listed((1, 1)), ("Nintendo Switch Joy-Con (L/R) 0".to_string(), vec![true]));
+        assert_eq!(listed((1, 0)), ("Nintendo Switch Joy-Con (L) 0".to_string(), vec![false]));
+        assert_eq!([(0, 0), (1, 0), (0, 1), (1, 2)].map(lone_half), [None, Some("left"), Some("right"), None]);
+        assert_eq!(
+            listed((1, 2)),
+            ("Nintendo Switch Joy-Con (L/R) 0, Nintendo Switch Joy-Con (R) 0".to_string(), vec![true, false])
+        );
     }
 
     #[test]
@@ -1966,7 +2074,7 @@ mod tests {
 
     /// A pad gilrs lists that XInput answers for too.
     fn xbox_seen(held: Vec<&'static str>) -> Seen {
-        Seen { xbox_like: true, held, ..gilrs_listed("Xbox 360 Controller", 0, MICROSOFT, XBOX_360) }
+        Seen { gamepad: true, held, ..gilrs_listed("Xbox 360 Controller", 0, MICROSOFT, XBOX_360) }
     }
 
     #[test]

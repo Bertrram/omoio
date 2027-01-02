@@ -30,7 +30,7 @@ import {
   showButtonsAs,
   type KeyLayout,
 } from "../components/padNames";
-import { STEAM, SWITCH_2, TWO_PLAYERS, onlySwitch2, openPadStep } from "../components/padStep";
+import { STEAM, TWO_PLAYERS, cantPlayAlone, openPadStep } from "../components/padStep";
 import {
   DIRECTION,
   FACE,
@@ -45,6 +45,9 @@ import {
   padStage,
   type Callout,
 } from "../components/padStage";
+import { LISTEN_MS, waitForKey } from "../components/waitForPress";
+import { GAME_BUTTONS, shownInGames } from "../components/gameButtons";
+import { openGameButtons } from "../components/gameButtonsSheet";
 import { asksAboutPortal, onPortalChange, portalNow, realPortalRows } from "../components/realPortal";
 import { section } from "../components/settingRow";
 import { store } from "../state";
@@ -57,9 +60,6 @@ let shownPlayer = 0;
 let directionsOpen = false;
 /// What had the keyboard's focus before a change drew the screen again.
 let refocus: string | null = null;
-
-/// How long a label waits for a press before giving up.
-const LISTEN_MS = 6000;
 
 /// No controller, chosen for a player so no pad is given to them by itself.
 /// Kept in the layout as Omoio keeps it (core/pad_layout.rs, `Pad::none`):
@@ -88,15 +88,6 @@ const MOUSE_MOVE: Record<string, string> = {
   "RS X-": "MouseMoveLeft",
   "RS X+": "MouseMoveRight",
 };
-
-/// The mouse's buttons by `MouseEvent.button`, named as core/keys.rs names
-/// them.
-const MOUSE_BUTTON = ["MouseLeft", "MouseMiddle", "MouseRight", "MouseBack", "MouseForward"];
-
-/// A second press soon after the click that started a wait is that click
-/// made double, not an answer. Windows' own double-click time is 500 ms by
-/// default.
-const DOUBLE_CLICK_MS = 500;
 
 /// A place as the first console with it calls it, for a line about it:
 /// "Cross on PS3". The directions and the sticks' presses by their own
@@ -141,31 +132,6 @@ function giveKey(buttons: Record<string, string>, place: string, input: string):
   }
   buttons[place] = input;
   return emptied;
-}
-
-/// Keeps the rest of a mouse press that answered a wait from doing anything
-/// else: its release, the click after it, and the menu a right click opens,
-/// which Windows sends a moment after the release.
-function swallowRestOfPress(): void {
-  const kinds = ["mouseup", "click", "auxclick", "contextmenu"];
-  const done = () => {
-    for (const kind of kinds) window.removeEventListener(kind, eat, true);
-  };
-  function eat(event: Event): void {
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.type === "mouseup") window.setTimeout(done, 250);
-  }
-  for (const kind of kinds) window.addEventListener(kind, eat, true);
-  window.setTimeout(done, LISTEN_MS);
-}
-
-/// A wheel turned one notch sends several events. Once the first has
-/// answered a wait, the rest don't scroll the screen.
-function swallowRestOfWheel(): void {
-  const eat = (event: Event) => event.preventDefault();
-  window.addEventListener("wheel", eat, { capture: true, passive: false });
-  window.setTimeout(() => window.removeEventListener("wheel", eat, true), 300);
 }
 
 function subtitleOf(view: ControllerView): string {
@@ -336,7 +302,7 @@ function restoreFocus(content: HTMLElement): void {
 
 /// A keyboard-and-mouse player: every place in a list with the keys and
 /// mouse inputs on it, each changed by picking it and then pressing a key
-/// or a mouse button, and how fast the mouse turns a stick. `said` is a line
+/// or a mouse button, and how fast the mouse turns a stick. `told` is a line
 /// left from before the screen was drawn again.
 function keyboardBoard(
   view: ControllerView,
@@ -345,7 +311,7 @@ function keyboardBoard(
   layout: KeyLayout,
   head: HTMLElement,
   content: HTMLElement,
-  said: string | null
+  told: string | null
 ): { parts: HTMLElement[]; how: HTMLElement } {
   const number = shownPlayer + 1;
   const buttons: Record<string, string> = { ...player.buttons };
@@ -355,7 +321,7 @@ function keyboardBoard(
   const live = document.createElement("div");
   live.className = "note plain key-live";
   live.setAttribute("aria-live", "polite");
-  live.textContent = said ?? "";
+  live.textContent = told ?? "";
 
   const save = async (next: Record<string, string>, mouse = player.mouse) => {
     try {
@@ -403,7 +369,7 @@ function keyboardBoard(
   speed.append(t("Mouse speed"), range, percent);
 
   const rows = new Map<string, { el: HTMLButtonElement; inputs: HTMLElement }>();
-  let listening: { place: string; since: number; timer: number } | null = null;
+  let listening: { place: string; stop: () => void } | null = null;
 
   const paint = () => {
     for (const [place, row] of rows) {
@@ -439,27 +405,13 @@ function keyboardBoard(
     }
   };
 
-  // While a place waits, the next key pressed anywhere, or the next mouse
-  // button or wheel turn on this screen, is its answer. The press or click
-  // that picked the place is over by then, as a button is picked once it is
-  // let go, and a key held down repeating is not a new press.
   const stop = () => {
-    if (!listening) return;
-    window.clearTimeout(listening.timer);
+    listening?.stop();
     listening = null;
-    window.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("mousedown", onMouse, true);
-    window.removeEventListener("wheel", onWheel, true);
     paint();
   };
-  const giveUpLater = () =>
-    window.setTimeout(() => {
-      stop();
-      live.textContent = "";
-    }, LISTEN_MS);
 
-  const take = (input: string) => {
-    const place = listening!.place;
+  const take = (place: string, input: string) => {
     stop();
     live.textContent = "";
     if (buttons[place] === input) return;
@@ -470,62 +422,22 @@ function keyboardBoard(
     void save(next);
   };
 
-  function onKey(event: KeyboardEvent): void {
-    if (!listening) return;
-    if (!content.isConnected) return stop();
-    // Tab, Space and Backspace would otherwise move the focus, press the
-    // button or scroll while the key is meant for the game.
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.repeat) return;
-    if (event.code === "Escape") {
-      stop();
-      live.textContent = "";
-      return;
-    }
-    const refused = view.keyboard.refused.find(([code]) => code === event.code);
-    if (refused || !view.keyboard.keys.includes(event.code)) {
-      live.textContent = refused ? refused[1] : t("That key belongs to Windows or the emulators, so it can't be a button.");
-      window.clearTimeout(listening.timer);
-      listening.timer = giveUpLater();
-      return;
-    }
-    take(event.code);
-  }
-
-  function onMouse(event: MouseEvent): void {
-    if (!listening) return;
-    if (!content.isConnected) return stop();
-    // A click elsewhere, such as on the rail, does what it was meant to
-    // and stops the wait.
-    if (!(event.target instanceof Node) || !content.contains(event.target)) {
-      stop();
-      live.textContent = "";
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    swallowRestOfPress();
-    if (event.detail > 1 && Date.now() - listening.since < DOUBLE_CLICK_MS) return;
-    const input = MOUSE_BUTTON[event.button];
-    if (input) take(input);
-  }
-
-  function onWheel(event: WheelEvent): void {
-    if (!listening) return;
-    if (!content.isConnected) return stop();
-    if (!(event.target instanceof Node) || !content.contains(event.target) || event.deltaY === 0) return;
-    event.preventDefault();
-    swallowRestOfWheel();
-    take(event.deltaY < 0 ? "WheelUp" : "WheelDown");
-  }
-
   const listen = (place: string) => {
     stop();
-    listening = { place, since: Date.now(), timer: giveUpLater() };
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("mousedown", onMouse, true);
-    window.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    listening = {
+      place,
+      stop: waitForKey({
+        area: content,
+        keys: view.keyboard.keys,
+        refused: view.keyboard.refused,
+        took: (input) => take(place, input),
+        refuses: (why) => (live.textContent = why ? said(why) : t("That key belongs to Windows or the emulators, so it can't be a button.")),
+        over() {
+          stop();
+          live.textContent = "";
+        },
+      }),
+    };
     live.textContent = t("Press a key or click. Escape stops.");
     paint();
   };
@@ -739,6 +651,14 @@ export async function renderController(): Promise<View> {
       }, scopeNames(view.own_layouts));
     actions.append(press);
   }
+  if (game?.set_up && game.features.actions) {
+    const own = document.createElement("button");
+    own.className = "small-btn";
+    own.dataset.key = "game-buttons";
+    own.textContent = GAME_BUTTONS;
+    own.onclick = () => void openGameButtons(game);
+    actions.append(own);
+  }
   const checked = document.createElement("div");
   checked.className = "pad-status";
   checked.setAttribute("role", "status");
@@ -752,11 +672,15 @@ export async function renderController(): Promise<View> {
     back.onclick = () => store.setView("library");
     content.append(back);
   }
-  content.append(head, status, checked, note);
-  if (onlySwitch2(view)) {
+  const inGames = document.createElement("div");
+  inGames.className = "note plain";
+  void shownInGames(scope).then((words) => (inGames.textContent = words));
+  content.append(head, status, checked, note, inGames);
+  const unfit = cantPlayAlone(view);
+  if (unfit) {
     const unsupported = document.createElement("div");
     unsupported.className = "note plain";
-    unsupported.textContent = SWITCH_2;
+    unsupported.textContent = unfit;
     content.append(unsupported);
   }
   for (const text of new Set(view.in_doubt.map(doubtText))) {

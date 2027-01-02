@@ -32,6 +32,7 @@ import {
   setGameSettings,
   setCommunityPack,
   setHideMenuFromCapture,
+  setPlaceLine,
   setHideSpecialEditions,
   setOwnFiguresOnly,
   setPicture,
@@ -63,7 +64,8 @@ import {
   type Trophies,
 } from "../api";
 import { icon } from "../components/icons";
-import { changedCount, putAllBack, GRAPHICS_COME_BACK, GROUP_TITLES, nothingFaster, nothingLarger, OMOIOS_CHOICE, PICTURE_AND_RATE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY, FRAMES, onlySixty, pastScreen, rateWords } from "../components/gameSettingsSheet";
+import { shownInGames } from "../components/gameButtons";
+import { changedCount, putAllBack, GRAPHICS_COME_BACK, GROUP_TITLES, nothingFaster, nothingLarger, OMOIOS_CHOICE, PICTURE_AND_RATE, PICTURE_NAMES, pictureNow, pictureWords, SIXTY, FRAMES, onlySixty, ownRate, pastScreen, rateWords } from "../components/gameSettingsSheet";
 import {
   ASK_HINT,
   ASK_LABEL,
@@ -102,6 +104,7 @@ import { h, heading, listPage, navButton, row, switchRow, type Choice, type Kit,
 import { padScreen } from "./pad";
 import { TEXT_SIZES } from "../menu/text";
 import { LANGUAGES, language, number, plural, said, t } from "../language";
+import { ON_LINUX } from "../linux";
 
 /// Settings in Big Picture: the ones a controller can change. Anything that
 /// needs typing, a folder or a file stays on the desktop, and says so rather
@@ -200,6 +203,8 @@ interface Controllers {
   portal: string;
   /// A value of BUTTONS_AS.
   shownAs: string;
+  /// Which games show the buttons chosen here, or nothing.
+  inGames: string;
 }
 
 interface System {
@@ -370,6 +375,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
       );
     }
     rows.push(
+      placeLine(settings),
       switchRow(
         "gen:capture",
         t("Hide the figure menus from streams"),
@@ -431,8 +437,8 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
   function drawControllers(): HTMLElement[] {
     if (!controllers) {
       return load("controllers", async () => {
-        const [view, portal, settings] = await Promise.all([controllerView(""), portalButton(), getSettings()]);
-        controllers = { view, portal, shownAs: settings.buttons_shown_as ?? "" };
+        const [view, portal, settings, inGames] = await Promise.all([controllerView(""), portalButton(), getSettings(), shownInGames()]);
+        controllers = { view, portal, shownAs: settings.buttons_shown_as ?? "", inGames };
       });
     }
     const { view } = controllers;
@@ -488,6 +494,7 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
         BUTTONS_AS_HELP
       )
     );
+    if (buttons.inGames) rows.push(row("pad:in-games", t("Buttons for one game"), t("On the game's page"), undefined, buttons.inGames));
     const chord = h("span", "bp-row-value bp-caps");
     chord.innerHTML = `${cap("Back")}<span>+</span>${cap("Start")}`;
     rows.push(row("pad:chord", t("Back to Big Picture from a game"), chord, undefined, t("Press both together while playing.")));
@@ -604,6 +611,23 @@ function portalRow(kit: Kit, screen: Screen): HTMLElement {
 }
 
 /// Each line is a row, so the highlight brings the whole list into view.
+/// The line that names the menu's button in Trap Team, which isn't shown on Linux.
+function placeLine(settings: Settings): HTMLElement {
+  const label = t("Name the menu button in Trap Team");
+  const hint = t("When Trap Team on the Wii U asks for a Skylander, a line on the screen says which button opens the menu.");
+  if (ON_LINUX) return row("gen:place-line", label, t("Not on Linux yet"), undefined, hint);
+  return switchRow(
+    "gen:place-line",
+    label,
+    settings.place_line,
+    async (next) => {
+      await setPlaceLine(next);
+      settings.place_line = next;
+    },
+    hint
+  );
+}
+
 function newsScreen(): Screen {
   return {
     section: "settings",
@@ -726,7 +750,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section, only?:
           const on = smooth.now !== null;
           list.append(row("opt:smooth", SIXTY, on ? t("On") : t("Off"), () => (on ? runAt(smooth, null) : askSixty(smooth)), words));
         } else {
-          list.append(row("opt:smooth", FRAMES, smooth.now === null ? PICTURE_NAMES.original : String(smooth.now), () => pickRate(smooth), words));
+          list.append(row("opt:smooth", FRAMES, smooth.now === null ? ownRate(smooth) : String(smooth.now), () => pickRate(smooth), words));
         }
       } else if (only) {
         list.append(row("opt:smooth", FRAMES, "", undefined, nothingFaster(game.features.packs)));
@@ -838,7 +862,7 @@ export function gameOptionsScreen(kit: Kit, game: Game, section: Section, only?:
   async function pickRate(smooth: Smooth): Promise<void> {
     const rates = smooth.rates.map((rate) => ({ value: String(rate), label: String(rate), about: pastScreen(smooth, rate) ? t("Won't look smoother on this screen.") : undefined }));
     const now = String(smooth.now ?? "");
-    const picked = await kit.pick(FRAMES, [{ value: "", label: PICTURE_NAMES.original }, ...rates], now);
+    const picked = await kit.pick(FRAMES, [{ value: "", label: ownRate(smooth) }, ...rates], now);
     if (picked === null || picked === now) return;
     await runAt(smooth, picked === "" ? null : Number(picked));
   }

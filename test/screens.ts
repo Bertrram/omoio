@@ -5,15 +5,19 @@ import "../src/styles/tokens.css";
 import "../src/styles/elements.css";
 import "../src/styles/app.css";
 import "../src/styles/bigpicture.css";
+import { controllerView } from "../src/api";
 import type { Console, CollectedFigure, CollectedHats, Figure, Game, GameSettings, Listing, Mode, ModesSetup, Offer, OfferedFigure, OwnFigure, Run, RunMember, SkylanderHats, UsedSkylander } from "../src/api";
 import { askOverBigPicture, playAsked, renderBigPicture, sayOverBigPicture } from "../src/bigpicture/bigPicture";
 import "../src/styles/modes.css";
 import type { Kit, Screen } from "../src/bigpicture/kit";
 import { padScreen } from "../src/bigpicture/pad";
+import { gameButtonsScreen } from "../src/bigpicture/gameButtons";
 import { friendScreen } from "../src/bigpicture/friend";
+import { skylandersScreen } from "../src/bigpicture/skylanders";
 import { gameOptionsScreen, packsScreen, savesScreen, settingsScreen } from "../src/bigpicture/settings";
 import { renderDetail, renderGamePage } from "../src/components/detail";
 import { watchForDroppedGames } from "../src/components/dropZone";
+import { openGameButtons } from "../src/components/gameButtonsSheet";
 import { firmwareActions } from "../src/components/firmware";
 import { openGameSettings, pictureAndRate } from "../src/components/gameSettingsSheet";
 import { watchForHeldUp } from "../src/components/heldUpSheet";
@@ -26,13 +30,14 @@ import { getPicturesByThemselves } from "../src/components/picturesByItself";
 import { openSetupIfNeeded } from "../src/components/setupSheet";
 import { openPacks } from "../src/components/packsSheet";
 import { renderPlayingBar } from "../src/components/playingBar";
-import { openPadStep } from "../src/components/padStep";
+import { cantPlayAlone, openPadStep, padStep } from "../src/components/padStep";
 import { renderTitlebar } from "../src/components/titlebar";
 import { row } from "../src/components/settingRow";
 import { openUpdates } from "../src/components/updatesSheet";
 import * as friend from "../src/coop/session";
 import { watchForOffline } from "../src/offline";
 import { whileStarting } from "../src/starts";
+import { findUpgrades, upgradesPage } from "../src/components/upgrades";
 import { toyLine } from "../src/coop/toy";
 import { figureMenu, hostPuts, joinWords, Offers, type Figures } from "../src/coop/toyFigures";
 import { after, over, start, turnNote } from "../src/coop/visitWords";
@@ -112,6 +117,7 @@ function controllers(more: object = {}): object {
     keyboard: { pad: { device: "Keyboard", name: "Keyboard and mouse", handler: "Keyboard", family: "keyboard" }, keys: [], refused: [], defaults: {}, mouse_range: [10, 300] },
     unread: 0,
     switch_2: false,
+    lone_joy_con: null,
     in_doubt: [],
     own_remotes: null,
     bluetooth: true,
@@ -197,7 +203,7 @@ test("Putting every setting back takes the frame rate and the picture with it", 
   const picture = { key: null, standard: "720", now: "1440", now_size: "2560 x 1440", choices: [{ id: "original", value: "720", size: "1280 x 720", hint: "", what: "" }, { id: "best", value: "1440", size: "2560 x 1440", hint: "", what: "" }] };
   const facts = () => ({
     emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: { ...picture },
-    smooth: { now: 244, rates: [60, 120, 244], screen: 240, about: "" },
+    smooth: { now: 244, own: null, rates: [60, 120, 244], screen: 240, about: "" },
   });
   const set: unknown[] = [];
   answer("game_settings", facts);
@@ -381,6 +387,7 @@ function bigPictureKit(): { kit: Kit; said: string[]; show(screen: Screen): HTML
     ask: () => {},
     pick: async () => null,
     record: async () => null,
+    recordKey: async () => null,
     say: (text) => void said.push(text),
     resize: () => {},
   };
@@ -400,7 +407,7 @@ const FILTERING = { group: "Video", key: "Video\nAnisotropic Filter Override", n
 test("The row for 60 frames says what it stops, and a value no longer on offer is still shown", async () => {
   answer("game_settings", () => ({
     emulator: "Cemu", options: [FILTERING], chosen: { [FILTERING.key]: "3" }, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null,
-    smooth: { now: null, rates: [60], screen: 60, about: STOPS },
+    smooth: { now: null, own: 30, rates: [60], screen: 60, about: STOPS },
   }));
   await openGameSettings("00050000101F4D00", "A game", () => {});
   const sheet = document.querySelector(".scrim")!;
@@ -417,7 +424,7 @@ test("The row for 60 frames says what it stops, and a value no longer on offer i
 });
 
 test("The rates a pack has are one choice, and one above the screen's says it won't look smoother", async () => {
-  const smooth = { now: 75, rates: [60, 75, 120, 144], screen: 100, about: "Jumps are lower." };
+  const smooth = { now: 75, own: 30, rates: [60, 75, 120, 144], screen: 100, about: "Jumps are lower." };
   answer("game_settings", () => ({
     emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null, smooth: { ...smooth },
   }));
@@ -427,12 +434,12 @@ test("The rates a pack has are one choice, and one above the screen's says it wo
   await openGameSettings("00050000101F4D00", "A game", () => {});
   const sheet = document.querySelector(".scrim")!;
   const choice = sheet.querySelector('[role=group][aria-label="Frames a second"]')!;
-  check(choice.textContent === "Original6075120144", `the choices: ${choice.textContent}`);
+  check(choice.textContent === "Original (30)6075120144", `the choices: ${choice.textContent}`);
   check(choice.querySelector('[aria-pressed="true"]')!.textContent === "75", "the one picked in Community packs");
   check(sheet.textContent!.includes("This screen shows at most 100. Higher rates"), "what the screen shows");
   buttonSaying("144", choice).click();
   check(sheet.textContent!.includes("so 144 won't look smoother"), "above the screen's");
-  buttonSaying("Original", choice).click();
+  buttonSaying("Original (30)", choice).click();
   check(sheet.textContent!.includes("This screen shows at most 100. Higher rates"), "and back");
   buttonSaying("Save", sheet).click();
   await until(() => set.length === 1, "saving it");
@@ -451,8 +458,30 @@ test("The rates a pack has are one choice, and one above the screen's says it wo
   [...page.querySelectorAll<HTMLElement>("button, [tabindex]")].find((each) => each.textContent!.includes("Frames a second"))!.click();
   await until(() => set.length === 2, "picking it there");
   check(set[1] === 120, `the rate picked: ${set}`);
-  check(offered.join() === "Original,60,75,120: Won't look smoother on this screen.,144: Won't look smoother on this screen.", offered.join());
+  check(offered.join() === "Original (30),60,75,120: Won't look smoother on this screen.,144: Won't look smoother on this screen.", offered.join());
   await until(() => page.textContent!.includes("so 120 won't look smoother"), "the row after");
+});
+
+test("Original says the game's own rate where it is known, on one line with the rest", async () => {
+  const { kit, show } = bigPictureKit();
+  answer("get_settings", () => ({ game_language: "" }));
+  answer("list_languages", () => []);
+  for (const [own, says] of [[30, "Original (30)"], [null, "Original"]] as const) {
+    answer("game_settings", () => ({
+      emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null,
+      smooth: { now: null, own, rates: [60, 120, 144, 165, 244], screen: 60, about: "Jumps are lower." },
+    }));
+    document.querySelectorAll(".scrim").forEach((each) => each.remove());
+    await openGameSettings("00050000101F4D00", "A game", () => {});
+    const rates = [...document.querySelectorAll<HTMLElement>('.scrim [aria-label="Frames a second"] button')];
+    check(rates[0].textContent === says && rates[0].getAttribute("aria-pressed") === "true", rates[0].textContent!);
+    check(new Set(rates.map((each) => each.offsetTop)).size === 1, "the rates are on more than one line");
+    const page = show(gameOptionsScreen(kit, OWNED, "home"));
+    const row = () => [...page.querySelectorAll<HTMLElement>("button, [tabindex]")].find((each) => each.textContent!.includes("Frames a second"));
+    await until(row, "the row in Big Picture");
+    check(row()!.textContent!.includes("Original (30)") === (own === 30), row()!.textContent!);
+  }
+  document.querySelectorAll(".scrim").forEach((each) => each.remove());
 });
 
 test("The picture and the frame rate have a row of their own, and say when there is nothing higher", async () => {
@@ -462,7 +491,7 @@ test("The picture and the frame rate have a row of their own, and say when there
     choices: [size("original", "100", "1280 x 720"), size("fits", "200", "2560 x 1440"), size("best", "300", "3840 x 2160")],
   };
   const plain = { emulator: "Cemu", options: [FILTERING], chosen: {}, reasons: {}, omoio_defaults: [], common_groups: ["Video"], picture: null, smooth: null };
-  const smooth = { now: 60, rates: [60, 120], screen: 60, about: "" };
+  const smooth = { now: 60, own: null, rates: [60, 120], screen: 60, about: "" };
   const words = (more: object) => pictureAndRate({ ...plain, picture, smooth, ...more } as unknown as GameSettings);
   check(words({ chosen: { Resolution: "300" } }) === "4K, 60", words({ chosen: { Resolution: "300" } }));
   check(words({ chosen: { Resolution: "200" }, smooth: null }) === "1440p", "the size of a screen");
@@ -1124,6 +1153,156 @@ const UNREAD = "Omoio couldn't read the copies.";
 const CUT = "This game's file is cut short.";
 const CUT_WARNING = { title: "one", console: "wii", console_name: "Wii", portal: "", rating: "", problem: "", figures: "", better: "", files: CUT };
 
+const KEYS = { device: "Keyboard", name: "Keyboard and mouse", handler: "Keyboard", family: "keyboard" };
+
+/// A game with three actions, answered as src-tauri/src/game_buttons.rs does:
+/// a button in use swaps, and what is the same as the settings is not kept.
+function actionsOf(pad: typeof KEYS, settings: Record<string, string>, why: string | null = null): { asked: string[]; picked: Record<string, string> } {
+  const names: Record<string, string> = { West: "Attack 1", East: "Attack 2 and confirm", RT: "Interact" };
+  const choices = Object.values(settings).concat(pad.family === "keyboard" ? ["KeyT", "MouseLeft"] : ["LS"]);
+  const sign = (input: string) => ({ name: input, svg: "<svg xmlns='http://www.w3.org/2000/svg'/>" });
+  const kept = { asked: [] as string[], picked: {} as Record<string, string> };
+  const view = () => ({
+    player: 1, players: [1], pad, devices: [pad], plays_with: pad, running: false,
+    actions: Object.entries(names).map(([place, name]) => {
+      const input = kept.picked[place] ?? settings[place];
+      return { id: place, name, fixed: false, sign: sign(input), at: [{ place, inputs: [input], signs: [sign(input)], changed: place in kept.picked }] };
+    }),
+    changed: Object.keys(kept.picked).length > 0,
+    choices: choices.map((input) => ({ input, sign: sign(input) })),
+    refused: pad.family === "keyboard" ? [["Tab", "Tab opens the portal menu, so it can't be a button in the game."]] : [],
+    pictures: { on: why === null, yours: why === null, why },
+  });
+  const change = (next: Record<string, string>, moved: string[] = []) => {
+    const undo = { player: 1, picked: kept.picked };
+    kept.picked = Object.fromEntries(Object.entries(next).filter(([place, input]) => settings[place] !== input));
+    return { buttons: view(), moved: moved.map((place) => ({ action: place, button: place, inputs: [next[place]] })), undo };
+  };
+  answer("game_buttons", view);
+  answer("set_game_button", ({ place, input }) => {
+    kept.asked.push(`${place} ${input}`);
+    const now: Record<string, string> = { ...settings, ...kept.picked };
+    const other = Object.keys(now).find((each) => each !== place && now[each] === input);
+    return change({ ...now, ...(other ? { [other]: now[place] } : {}), [place]: input }, other ? [other] : []);
+  });
+  answer("reset_game_button", ({ place }) => change(Object.fromEntries(Object.entries(kept.picked).filter(([each]) => each !== place))));
+  answer("reset_game_buttons", () => change({}));
+  answer("undo_game_buttons", ({ undo }) => ((kept.picked = undo.picked), view()));
+  answer("show_game_buttons", ({ on }) => ((why = on ? null : "off"), view()));
+  return kept;
+}
+
+const LETTERS = { West: "KeyJ", East: "KeyE", RT: "KeyG" };
+const press = (code: string) => window.dispatchEvent(new KeyboardEvent("keydown", { code, key: code, bubbles: true, cancelable: true }));
+
+test("A game's buttons say when the game can't show them, and when they don't count", async () => {
+  const says = async (why: string) => {
+    actionsOf(KEYS, LETTERS, why);
+    await openGameButtons({ title_id: "TRAP", title: "Trap Team" });
+    await until(() => document.querySelector(".scrim.on .sheet"), "the sheet");
+    const sheet = document.querySelector<HTMLElement>(".scrim.on .sheet")!;
+    const words = sheet.textContent!;
+    buttonSaying("Close", sheet).click();
+    await until(() => !document.querySelector(".scrim.on"), "the sheet closing");
+    return words;
+  };
+  check((await says("portal")).includes("This game is set to your own portal"), "the own portal");
+  const there = await says("set_there");
+  check(there.includes("that one counts") && !there.includes("Yours still work"), there);
+});
+
+test("A game's buttons are picked with the keyboard alone: one in use swaps, says so and can be undone", async () => {
+  const kept = actionsOf(KEYS, LETTERS);
+  await openGameButtons({ title_id: "TRAP", title: "Trap Team" });
+  const sheet = document.querySelector<HTMLElement>(".sheet")!;
+  const row = (id: string) => sheet.querySelector<HTMLElement>(`[data-key="act:${id}"]`)!;
+  const shows = (id: string) => row(id).querySelector("img")?.alt;
+  check(row("RT").textContent!.includes("From your controller settings"), row("RT").textContent!);
+
+  row("RT").focus();
+  row("RT").click();
+  check(row("RT").textContent!.includes("Press a key or click"), "the row waits");
+  press("Tab");
+  check(sheet.textContent!.includes("Tab opens the portal menu"), "why Tab can't be one");
+  press("KeyE");
+  await until(() => shows("RT") === "E", "E on it");
+  check(shows("East") === "G", `the one it took from: ${shows("East")}`);
+  check(row("East").textContent!.includes("Swapped with Interact."), row("East").textContent!);
+  check(row("RT").textContent!.includes("Only in this game"), "where it comes from");
+  await until(() => document.activeElement === row("RT"), "the keyboard stays on the row");
+
+  buttonSaying("Undo", sheet).click();
+  await until(() => shows("RT") === "G" && shows("East") === "E", "both as they were");
+  await until(() => document.activeElement === row("East"), "the keyboard is on the action, not at the top");
+
+  // Escape ends the wait and nothing else.
+  row("RT").click();
+  press("Escape");
+  await until(() => !row("RT").textContent!.includes("Press a key"), "the wait ends");
+  check(document.contains(sheet) && !sheet.closest<HTMLElement>(".scrim")!.inert, "Escape closed the sheet too");
+
+  row("RT").click();
+  press("KeyT");
+  await until(() => shows("RT") === "T", "a free key");
+  buttonSaying("Use controller settings", sheet).click();
+  await until(() => shows("RT") === "G", "one back on the settings");
+  check(Object.keys(kept.picked).length === 0, "nothing is left for the game");
+  check(!sheet.contains(row("RT").parentElement!.querySelector(`[data-key="back:RT"]`)), "nothing to go back from");
+
+  row("West").click();
+  press("KeyT");
+  await until(() => shows("West") === "T", "another");
+  buttonSaying("Reset buttons", sheet).click();
+  await until(() => sheet.textContent!.includes("Every button follows your controller settings."), "all back");
+  check(kept.asked.join() === "RT KeyE,RT KeyT,West KeyT", kept.asked.join());
+
+  sheet.querySelector<HTMLElement>("[role=switch]")!.click();
+  await until(() => sheet.textContent!.includes("The game shows its own buttons. Yours still work."), "what the game shows now");
+});
+
+test("Two actions on one button are said, as when the settings changed after the game's choice", async () => {
+  actionsOf(KEYS, { ...LETTERS, West: "KeyG" });
+  await openGameButtons({ title_id: "TRAP", title: "Trap Team" });
+  const row = document.querySelector<HTMLElement>('.sheet [data-key="act:RT"]')!;
+  check(row.textContent!.includes("From your controller settings. Attack 1 has the same button."), row.textContent!);
+});
+
+test("A game's buttons are picked with a pad alone in Big Picture, and from a list when it is away", async () => {
+  const kept = actionsOf(PAD, { West: "West", East: "East", RT: "RT" });
+  const { kit, show } = bigPictureKit();
+  let recorded = 0;
+  kit.record = async (_title, _text, device) => (recorded++, device === PAD.device ? "East" : null);
+  answer("pad_input", () => []);
+  const page = show(gameButtonsScreen(kit, { ...OWNED, title_id: "TRAP" }, "home"));
+  const row = (id: string) => page.querySelector<HTMLElement>(`[data-key="act:${id}"]`)!;
+  await until(() => row("RT"), "the actions");
+  row("RT").click();
+  await until(() => row("East").textContent!.includes("Swapped with Interact."), "the swap");
+  check(recorded === 1 && row("RT").querySelector("img")!.alt === "B", "B on it");
+  page.querySelector<HTMLElement>('[data-key="undo:East"]')!.click();
+  await until(() => !page.querySelector('[data-key^="undo:"]') && row("RT").querySelector("img")!.alt === "RT", "undone");
+
+  answer("pad_input", () => null);
+  kit.pick = async (_title, choices) => choices.find(({ value }) => value === "LS")!.value;
+  row("RT").click();
+  await until(() => kept.picked.RT === "LS", "one from the list");
+  check(recorded === 1, "it waited for a pad that isn't there");
+});
+
+test("The controller settings say which games show the buttons chosen there", async () => {
+  const game = { ...OWNED, title_id: "TRAP", title: "Trap Team", set_up: true, features: { ...OWNED.features, actions: true } };
+  store.setGames([game, { ...OWNED, set_up: true }]);
+  actionsOf(PAD, { West: "West", East: "East", RT: "RT" });
+  const said = "The buttons you choose here are also the ones you see inside Trap Team.";
+  const page = await controllersPage();
+  await until(() => page.textContent!.includes(said), "the line");
+  answer("game_buttons", () => null);
+  const other = await controllersPage();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  check(!other.textContent!.includes("The buttons you choose here"), "said of a game that doesn't");
+  store.setGames([]);
+});
+
 test("A copy that is cut short is told of before it goes in, and can go in all the same", async () => {
   answer("dropped_kind", () => "other");
   answer("begin_import", () => null);
@@ -1281,7 +1460,7 @@ test("An archive says what the folder is for before Windows asks for one", async
 });
 
 test("The controller step has one place when only 3DS games are played", async () => {
-  answer("controller_view", () => ({ connected: [], unread: 0, switch_2: false }));
+  answer("controller_view", () => ({ connected: [], unread: 0, switch_2: false, lone_joy_con: null }));
   answer("pads_to_press", () => []);
   answer("steam_running", () => false);
   const names = (...consoles: Console[]) => {
@@ -1298,6 +1477,23 @@ test("The controller step has one place when only 3DS games are played", async (
   check(one.said === "Player 1" && !one.line.includes("player 2"), `${one.said}: ${one.line}`);
   const two = names("n3ds", "wii");
   check(two.said === "Player 1, Player 2" && two.line.includes("player 2"), `${two.said}: ${two.line}`);
+});
+
+test("The controller step says at once which Joy-Con is missing, unless an Xbox pad stands in", async () => {
+  let connected: unknown[] = [];
+  answer("controller_view", () => ({ connected, unread: 0, switch_2: false, lone_joy_con: "left" }));
+  answer("pads_to_press", () => []);
+  answer("steam_running", () => false);
+  store.setEmulators([]);
+  const step = padStep(new Set(), () => {});
+  document.body.append(step);
+  const help = step.querySelector(".pad-help")!;
+  await until(() => help.textContent!.includes("Only your left Joy-Con is connected."), "what is missing");
+  step.remove();
+
+  connected = [{ device: "XInput Pad #1", name: "Controller 1", handler: "XInput", family: "xbox" }];
+  const beside = await controllerView("");
+  check(cantPlayAlone(beside) === "", cantPlayAlone(beside));
 });
 
 test("The faster Cemu is offered only where there is one, with a way back", async () => {
@@ -1781,10 +1977,36 @@ test("Trap Team on the Wii U says how player 2 joins, with the second Skylander 
       await until(() => on.includes(name) && notice().includes(`${name} is on the portal`), `${name} on the portal`);
       await until(() => !notice().includes("Putting"), "the end of it");
       await new Promise((done) => setTimeout(done, 50));
-      const told = notice().includes("when the game shows Join.");
+      const told = notice().includes("when the game shows Join,");
       check(told === (console === "wiiu" && name === "Wildfire"), `${console}, ${name}: ${notice()}`);
     }
   }
+});
+
+test("The word about player 2 joining names the button they have", async () => {
+  const pair = [saved("Snap Shot", 455), saved("Wildfire", 460)];
+  const at = (inputs: string[]) => ({ actions: [{ at: [{ place: "East", inputs }] }] });
+  const keyboard = { ...PAD, family: "keyboard", handler: "Keyboard" };
+  const cases: [string, unknown, unknown, string][] = [
+    ["changed for this game", { pad: PAD, ...at(["West"]) }, controllers(), "press X when"],
+    ["on the keyboard", { pad: keyboard, ...at(["KeyG", "MouseMiddle"]) }, controllers(), "press G when"],
+    ["changed in the settings", null, controllers({ players: [{ pad: PAD, connected: true, buttons: PLAIN, mouse: 100 }, { pad: PAD, connected: true, buttons: { ...PLAIN, East: "North" }, mouse: 100 }] }), "press Y when"],
+    ["without a controller", null, controllers({ players: [] }), "press B when"],
+  ];
+  for (const [what, own, settings, words] of cases) {
+    answer("game_buttons", ({ number }: any) => (number === 2 ? own : null));
+    answer("controller_view", () => settings);
+    const menu = await portalMenu("trapteam", "wiiu", "none", pair, MADE);
+    workingPortal(["", "", "", ""]);
+    for (const { name } of pair as { name: string }[]) {
+      await pressSaved(menu, name);
+      await until(() => notice().includes(`${name} is on the portal`), name);
+    }
+    await until(() => notice().includes("shows Join,"), `${what}: the word about player 2`);
+    check(notice().includes(words), `${what}: ${notice()}`);
+  }
+  answer("game_buttons", () => null);
+  answer("controller_view", () => controllers());
 });
 
 const water = (name: string, more: Partial<Figure> = {}): Partial<Figure> => ({ ...saved(name, 211), variant: 0x3006, kind: "trap", element: "water", holds: null, empty: true, ...more });
@@ -2009,9 +2231,9 @@ test("SWAP Force on the Wii U says how player 2 joins once both have a whole Sky
   await pressSaved(menu, "Wash Buckler (Top)");
   await until(() => on.includes("Wash Buckler (Top)") && notice().includes("is on the portal"), "the first half on");
   await new Promise((done) => setTimeout(done, 50));
-  check(!notice().includes("shows Join."), `half a swapper: ${notice()}`);
+  check(!notice().includes("shows Join,"), `half a swapper: ${notice()}`);
   await pressSaved(menu, "Wash Buckler (Bottom)");
-  await until(() => on.includes("Wash Buckler (Bottom)") && notice().includes("shows Join."), "the word about player 2");
+  await until(() => on.includes("Wash Buckler (Bottom)") && notice().includes("shows Join,"), "the word about player 2");
 });
 
 test("An item put on beside two Skylanders says nothing about player 2", async () => {
@@ -2022,7 +2244,7 @@ test("An item put on beside two Skylanders says nothing about player 2", async (
     await pressSaved(menu, name);
     await until(() => notice().includes(`${name} is on the portal`), name);
   }
-  await until(() => notice().includes("shows Join."), "the word about player 2");
+  await until(() => notice().includes("shows Join,"), "the word about player 2");
   // An empty portal has it said again, and then both are back.
   await portalMenu("trapteam", "wiiu", "none", figures, MADE);
   await new Promise((done) => setTimeout(done, 50));
@@ -2033,7 +2255,7 @@ test("An item put on beside two Skylanders says nothing about player 2", async (
   await pressSaved(menu, "Anvil Rain");
   await until(() => notice().includes("Anvil Rain is on the portal"), "the item on the portal");
   await new Promise((done) => setTimeout(done, 50));
-  check(!notice().includes("shows Join."), notice());
+  check(!notice().includes("shows Join,"), notice());
 });
 
 test("A game mode for two on the Wii U says how player 2 joins too", async () => {
@@ -2056,7 +2278,7 @@ test("A game mode for two on the Wii U says how player 2 joins too", async () =>
   await pressSaved(menu, "Snap Shot");
   await until(() => slots.length === 1, "the first one on");
   await pressSaved(menu, "Wildfire");
-  await until(() => slots.length === 2 && notice().includes("shows Join."), "the word about player 2");
+  await until(() => slots.length === 2 && notice().includes("shows Join,"), "the word about player 2");
   answer("run_here", () => ({ run: null, slots: [], others: [], unread: 0 }));
   send("portal-menu", { open: false, family: "keyboard" });
   send("portal-menu", { open: true, family: "keyboard" });
@@ -3067,6 +3289,158 @@ test("Who can be drawn is chosen where the game has the groups, and a small one 
   turnTo(null);
 });
 
+const PICKABLE = [
+  [2015, "Wash Buckler", "water", 1015], [14, "Gill Grunt", "water"], [16, "Spyro", "magic"], [18, "Double Trouble", "magic"],
+  [9, "Eruptor", "fire"], [112, "Tree Rex", "life"], [26, "Stealth Elf", "life"], [4, "Bash", "earth"],
+].map(([id, name, element, bottom = null], index) => ({
+  id, name, element, bottom, seat: null, versions: [id], class: id === 112 ? "giant" : null, state: "ready", words: null, on: false, saved: index < 4,
+}));
+
+/// The set-up of Last one standing, and how to press a word of it.
+function setsUpATeam(facts: Partial<ModesSetup> = {}) {
+  portal([]);
+  Object.assign(host, { classCorner: () => null, className: () => "Giant" });
+  answer("run_pictures", ({ members }) => members.map(() => []));
+  setUp("last_standing", { ...setupFacts(false), groups: [{ group: "giants", all: 8, saved: 0 }], pickable: PICKABLE, ...facts } as unknown as ModesSetup);
+  const says = () => modePage!.element.textContent!;
+  const press = (word: string) =>
+    [...modePage!.element.querySelectorAll<HTMLElement>(".modes-word")].find((each) => each.textContent!.startsWith(word))!.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
+  const tiles = () => [...modePage!.element.querySelectorAll<HTMLElement>(".modes-pick-wall .portal-name")].map((each) => each.textContent).join();
+  const team = () => [...modePage!.element.querySelectorAll<HTMLElement>(".modes-pick-team .modes-row")].map((each) => each.querySelector("b")?.textContent ?? "").join();
+  return { says, press, tiles, team };
+}
+
+/// What the start was asked for. Nothing starts.
+function starts(): { asked: any } {
+  const start = { asked: null as any };
+  answer("run_start", (args) => {
+    start.asked = args;
+    throw "Stop here";
+  });
+  return start;
+}
+
+test("A team is picked by hand with the pad, a swapper whole, and plays in the order picked", async () => {
+  const { says, press, tiles, team } = setsUpATeam();
+  const start = starts();
+  press("six Skylanders");
+  check(says().includes("Omoio draws three Skylanders. Whoever falls is out.") && says().includes("Anyone can be drawn"), says());
+  press("Omoio draws");
+  check(says().includes("You pick three Skylanders. Whoever falls is out.") && !says().includes("can be drawn"), says());
+  modePage!.press("South");
+  check(tiles() === "Bash,Eruptor,Gill Grunt,Wash Buckler,Stealth Elf,Tree Rex,Double Trouble,Spyro", tiles());
+  check(says().includes("They start new at level 1") && says().includes("0 of 3 picked"), says());
+
+  modePage!.press("South");
+  modePage!.press("Down");
+  modePage!.press("RB");
+  modePage!.press("Right");
+  modePage!.press("South");
+  check(team() === "Bash,Wash Buckler,", team());
+  modePage!.press("Start");
+  check(!start.asked, "two of three started");
+  modePage!.press("LB");
+  modePage!.press("LB");
+  modePage!.press("LB");
+  modePage!.press("South");
+  check(team() === ",Wash Buckler,", `one picked again comes out: ${team()}`);
+  modePage!.press("Down");
+  modePage!.press("South");
+  modePage!.press("RB");
+  modePage!.press("South");
+  check(team() === "Eruptor,Wash Buckler,Gill Grunt" && says().includes("3 of 3 picked"), team());
+  modePage!.press("RB");
+  modePage!.press("South");
+  check(team() === "Eruptor,Wash Buckler,Gill Grunt" && said().includes("The team is full"), "a fourth one");
+
+  // Back to the sentence and here again with the same ones.
+  modePage!.press("East");
+  check(says().includes("You pick three Skylanders"), says());
+  modePage!.press("South");
+  check(team() === "Eruptor,Wash Buckler,Gill Grunt", team());
+  modePage!.press("Start");
+  await until(() => start.asked, "the start");
+  const { setup, own, team: asked } = start.asked;
+  check(asked.map((one: any) => `${one.id}/${one.bottom}`).join() === "9/null,2015/1015,14/null", JSON.stringify(asked));
+  check(setup.mode === "last_standing" && setup.team === 3 && setup.group === null && !own, JSON.stringify(start.asked));
+  await until(() => said().includes("Stop here"), "why it didn't start");
+  check(team() === "Eruptor,Wash Buckler,Gill Grunt", "a start that fails keeps the team");
+  notify(null);
+  turnTo(null);
+});
+
+test("A figure for the team is found by typing, and by its element or kind", async () => {
+  const { says, press, tiles, team } = setsUpATeam();
+  press("Omoio draws");
+  modePage!.press("South");
+  const field = modePage!.element.querySelector<HTMLInputElement>(".portal-search-field")!;
+  const type = (text: string) => {
+    field.value = text;
+    field.dispatchEvent(new Event("input"));
+  };
+  type("water");
+  check(tiles() === "Gill Grunt,Wash Buckler", tiles());
+  type("giant");
+  check(tiles() === "Tree Rex", tiles());
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  check(team().startsWith("Tree Rex"), team());
+  type("nobody");
+  check(says().includes("No figure found"), says());
+  modePage!.press("East");
+  check(field.value === "" && tiles().split(",").length === 8, "back clears what was typed first");
+  modePage!.press("East");
+  check(says().includes("You pick six Skylanders"), says());
+  turnTo(null);
+});
+
+test("A picked team of saved ones offers only those, and only where there are enough", async () => {
+  const { says, press, tiles, team } = setsUpATeam();
+  press("Omoio draws");
+  press("new at level 1");
+  check(says().includes("new at level 1") && says().includes("You have 4 saved. Playing with your saved ones needs 6."), says());
+  press("six Skylanders");
+  press("new at level 1");
+  check(says().includes("your saved ones"), says());
+  modePage!.press("South");
+  check(tiles() === "Gill Grunt,Wash Buckler,Double Trouble,Spyro" && says().includes("These are your saved ones"), tiles());
+  modePage!.press("South");
+  check(team().startsWith("Gill Grunt"), team());
+  turnTo(null);
+});
+
+test("Two players with a team each pick one after the other, and nobody is in both", async () => {
+  const { press, team, says } = setsUpATeam();
+  const start = starts();
+  press("Omoio draws");
+  press("six Skylanders");
+  press("One player");
+  press("Two players, one team");
+  modePage!.press("South");
+  const tiles = [...modePage!.element.querySelectorAll<HTMLElement>(".modes-pick-wall .portal-item")];
+  for (const index of [0, 1, 2, 3, 4, 5]) tiles[index].click();
+  check(says().includes("Player 1") && says().includes("Player 2") && says().includes("6 of 6 picked"), says());
+  check(new Set(team().split(",")).size === 6, team());
+  modePage!.element.querySelector<HTMLElement>(".modes-go")!.click();
+  await until(() => start.asked, "the start");
+  check(start.asked.team.map((one: any) => one.seat).join() === "0,0,0,1,1,1", JSON.stringify(start.asked.team));
+  await until(() => said().includes("Stop here"), "why it didn't start");
+  notify(null);
+  turnTo(null);
+});
+
+test("Only Last one standing lets the player pick the team, and a code never does", async () => {
+  setsUpATeam();
+  const facts = { ...setupFacts(false), pickable: PICKABLE } as unknown as ModesSetup;
+  const sentence = () => modePage!.element.querySelector(".modes-sentence")!.textContent!;
+  for (const mode of ["unboxing", "surprise", "one_element", "daily"] as Mode[]) {
+    setUp(mode, facts);
+    check(!sentence().includes("Omoio draws"), `${mode}: ${sentence()}`);
+  }
+  setUp("last_standing", facts, { mode: "last_standing", game: "giants", element: null, group: null, team: 3, falls: "out", minutes: null, players: "one", seed: 1 });
+  check(sentence().includes("Omoio draws three") && ![...modePage!.element.querySelectorAll(".modes-word")].some((each) => each.textContent!.includes("draws")), "a code is a draw");
+  turnTo(null);
+});
+
 test("A friend with no figures of their own reads who puts one on", async () => {
   answer("visit_figures", () => []);
   const now: Figures = { t: "figures", on: [], mine: [], said: null };
@@ -3754,7 +4128,7 @@ const played = (more: Partial<UsedSkylander> = {}) =>
 function changeable(figure: UsedSkylander, more: object = {}): { figure: UsedSkylander; sent: any[] } {
   const sent: any[] = [];
   answer("skylander_upgrades", () => null);
-  answer("figure_change", () => ({ sum: "as read", most_level: 20, most_gold: 65000, can_change_path: true, now: { ...figure }, blocked: null, ...more }));
+  answer("figure_change", () => ({ sum: "as read", most_level: 20, most_gold: 65000, can_change_path: true, can_change_soul_gem: true, now: { ...figure }, blocked: null, ...more }));
   answer("change_figure", (args) => {
     sent.push(args);
     const { level, gold, path, upgrades } = args.wanted;
@@ -3780,6 +4154,23 @@ async function atFigure(used: UsedSkylander[]): Promise<HTMLElement> {
   await until(() => drawerOf(page).textContent!.includes(used[0].name), "the drawer");
   return page;
 }
+
+test("An upgrade without its picture has its number, and the game is offered to get it from", async () => {
+  const one = (order: number, icon: string | null) => ({ kind: "basic", path: null, order, name: `Name ${order}`, description: "What it does", price: 500, icon, bought: false });
+  const paths = [{ name: "One way", description: "a" }, { name: "Another", description: "b" }];
+  const from = { title_id: "ICONS1", title: "Skylanders Trap Team", again: true };
+  for (const nav of [false, true]) {
+    answer("skylander_upgrades", () => ({ paths, upgrades: [one(1, "/nowhere.png"), one(2, null)], read_from: from }));
+    const page = onScreen(upgradesPage((await findUpgrades(played()))!, () => {}, nav));
+    const without = keyed("upgrade:basic::2", page);
+    check(without.querySelector(".up-number")!.textContent === "2" && !without.querySelector("img") && without.textContent!.includes("Name 2"), without.textContent!);
+    const offer = page.querySelector(".up-offer")!.textContent!;
+    check(offer.includes("missing their picture") && offer.includes("Get pictures again"), offer);
+    answer("skylander_upgrades", () => ({ paths: [], upgrades: [], read_from: from }));
+    const numbered = upgradesPage((await findUpgrades(played()))!, () => {}, nav).querySelector(".up-offer")!.textContent!;
+    check(numbered.includes("to see what these upgrades are"), numbered);
+  }
+});
 
 const keyed = <T extends HTMLElement = HTMLButtonElement>(key: string, within: ParentNode = document) => within.querySelector<T>(`[data-key="${key}"]`)!;
 
@@ -3866,7 +4257,7 @@ test("Of two files with one name, the one shown is the one that is changed", asy
   const bin = wearing("Spyro", 16, { ...played(), name: "Spyro", id: 16, file: "C:/figures/Spyro.bin", level: 5, seconds: 900 });
   const sky = { ...bin, file: "C:/figures/Spyro.sky", level: 12, seconds: 60 };
   const { sent } = changeable(bin);
-  answer("figure_change", ({ path }) => ({ sum: path, most_level: 20, most_gold: 65000, can_change_path: true, now: { ...(path === bin.file ? bin : sky) }, blocked: null }));
+  answer("figure_change", ({ path }) => ({ sum: path, most_level: 20, most_gold: 65000, can_change_path: true, can_change_soul_gem: true, now: { ...(path === bin.file ? bin : sky) }, blocked: null }));
   const page = await atFigure([bin, sky]);
   const shows = () => `${drawerOf(page).querySelector(".fig-stats b")!.textContent} ${[...drawerOf(page).querySelectorAll(".fig-file")].map((row) => row.getAttribute("aria-pressed")).join()}`;
   check(shows() === "5 true,false", shows());
@@ -3906,6 +4297,30 @@ test("A path that has to stay says so, and nothing is chosen", async () => {
   const said = page.querySelector(".up-changes")!.textContent!;
   check(said.includes("can't change its path") && keyed("path:right").offsetParent !== null, said);
   keyed("change:cancel").click();
+});
+
+test("A Sensei has its level, path and upgrades changed, and never its Soul Gem", async () => {
+  const pen = wearing("King Pen", 601, { ...played(), name: "King Pen", id: 601, file: "C:/figures/King Pen.sky", class: "sensei" });
+  const { figure, sent } = changeable(pen, { can_change_soul_gem: false });
+  const page = await atFigure([figure]);
+  await atChange(page);
+  const line = () => page.querySelector(".up-changes")!.textContent!;
+  const stays = "Omoio can't change a Sensei's Soul Gem.";
+  check(line() === `Press an upgrade to add it or take it away. ${stays}`, line());
+  check(page.querySelector(".up-told")!.textContent!.includes("Imaginators goes to level 20."), page.querySelector(".up-told")!.textContent!);
+  const gem = keyed("upgrade:soul_gem::1");
+  check(!gem.hasAttribute("aria-pressed") && gem.dataset.hint === undefined, "it looks as if it could be added");
+  gem.click();
+  check(line() === stays && gem.textContent!.includes("Not bought"), line());
+  keyed("path:right").click();
+  keyed("change:max").click();
+  check(gem.textContent!.includes("Not bought"), "Max out took the Soul Gem");
+  check(line().startsWith("Level 8 to 20, gold 4,120 to 65,000"), line());
+  keyed("change:save").click();
+  await until(() => drawerOf(page).textContent!.includes("King Pen is changed."), "word of the change");
+  const asked = { level: 20, gold: 65000, path: "right", upgrades: { basic: [true, true, true, true], path: [true, true, true], soul_gem: false } };
+  check(JSON.stringify(sent[0].wanted) === JSON.stringify(asked), JSON.stringify(sent[0].wanted));
+  check(page.querySelector(".change-figure")!.textContent === "Change level and upgrades", page.querySelector(".change-figure")!.textContent!);
 });
 
 test("Leaving with something chosen asks first, and leaving with nothing doesn't", async () => {
@@ -4056,6 +4471,21 @@ test("Figure files dropped on the window go in with the figures, and a game besi
   } finally {
     over.remove();
   }
+});
+
+test("Big Picture says what a Skylander is besides its element", async () => {
+  const pen = wearing("King Pen", 601, { ...played(), name: "King Pen", id: 601, file: "C:/figures/King Pen.sky", class: "sensei" });
+  const { figure } = changeable(pen, { can_change_soul_gem: false });
+  answer("used_skylanders", () => [figure]);
+  answer("skylanders_collection", () => ({ games: ["imaginators"], used: [], figures: [], pictures: {} }));
+  const { kit, show } = bigPictureKit();
+  let opened: Screen | undefined;
+  const page = show(skylandersScreen({ ...kit, open: (screen) => void (opened = screen) }, (input) => input));
+  const tile = () => [...page.querySelectorAll<HTMLElement>(".nav")].find((each) => each.textContent!.includes("King Pen"));
+  await until(tile, "King Pen");
+  tile()!.click();
+  const his = show(opened!);
+  check(his.querySelector(".bp-figure .sky-element")?.textContent?.endsWith("Sensei") === true, his.querySelector(".sky-element")?.textContent ?? "no line");
 });
 
 test("Big Picture changes a Skylander, and asks before another place takes the page away", async () => {

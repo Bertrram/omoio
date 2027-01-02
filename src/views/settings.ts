@@ -21,6 +21,7 @@ import {
   setGameLanguage,
   setGamesFolder,
   setHideMenuFromCapture,
+  setPlaceLine,
   setHideSpecialEditions,
   setOwnFiguresOnly,
   setKeepSessions,
@@ -40,6 +41,7 @@ import { updateControls } from "../components/omoioUpdate";
 import { openReleases, openWhatsNew } from "../components/whatsNew";
 import { button, confirming, factRow, row, savesTo, section, select, toggle, value, type SettingRow } from "../components/settingRow";
 import { language, LANGUAGES, plural, said, searchWords, t } from "../language";
+import { ON_LINUX } from "../linux";
 import lucideLicence from "../icons/LUCIDE-LICENSE.txt?raw";
 import { store, type SettingsPage } from "../state";
 import { whereCredit } from "../where/credit";
@@ -301,12 +303,17 @@ async function toysPage(): Promise<HTMLElement[]> {
     t("The portal menu keeps to the figures made for the Skylanders game you play. Those from earlier games are in one tab of their own, and nothing is deleted.")
   );
   own.right.append(toggle(settings.own_figures_only, setOwnFiguresOnly));
+  const line = row(
+    t("Name the menu button in Trap Team"),
+    t("When Trap Team on the Wii U asks for a Skylander, a line on the screen says which button opens the menu.")
+  );
+  line.right.append(ON_LINUX ? value(t("Not on Linux yet")) : toggle(settings.place_line, setPlaceLine));
   const special = row(
     t("Hide special editions"),
     t("Leaves the Legendary, holiday and other special editions out of the portal menu. The ones you've saved stay under Saved, and nothing is deleted.")
   );
   special.right.append(toggle(settings.hide_special_editions, setHideSpecialEditions));
-  return [section(null, menu.row, toys.row, own.row, special.row, place.row, capture.row)];
+  return [section(null, menu.row, line.row, toys.row, own.row, special.row, place.row, capture.row)];
 }
 
 /// Why the logs didn't all go, for the row that takes the place of the one
@@ -345,10 +352,10 @@ export async function logSettings(): Promise<HTMLElement[]> {
 
 async function aboutPage(): Promise<HTMLElement[]> {
   const [settings, version] = await Promise.all([getSettings(), getVersion()]);
-  const omoio = row("Omoio", t("A newer version is downloaded here and installs when you restart."));
+  const omoio = row("Omoio", ON_LINUX ? "" : t("A newer version is downloaded here and installs when you restart."));
   omoio.right.append(...updateControls(), value(version));
   // The button last, as on every row.
-  omoio.right.append(omoio.right.querySelector(".small-btn")!);
+  omoio.right.append(...omoio.right.querySelectorAll(".small-btn"));
   const auto = row(t("Update Omoio automatically"), t("Looks when it starts and every few hours. When off, only when you check."));
   auto.right.append(toggle(settings.auto_update, setAutoUpdate));
 
@@ -369,7 +376,7 @@ async function aboutPage(): Promise<HTMLElement[]> {
   icons.row.append(licence);
   const places = row(t("Places in Skylanders"));
   places.row.querySelector(".setting-hint")!.append(whereCredit());
-  return [section(null, omoio.row, auto.row, news.row, icons.row, places.row)];
+  return [section(null, omoio.row, ...(ON_LINUX ? [] : [auto.row]), news.row, icons.row, places.row)];
 }
 
 async function filesPage(): Promise<HTMLElement[]> {

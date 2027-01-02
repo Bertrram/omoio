@@ -2,6 +2,7 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getSettings, noteUpdate, playingGame, restartBlocked, updateMissed, updateStarts } from "../api";
 import { said, saidIfKnown, t } from "../language";
+import { ON_LINUX } from "../linux";
 import { isStarting } from "../starts";
 import { store } from "../state";
 
@@ -210,6 +211,8 @@ function renderPrompt(): HTMLElement {
 /// library has loaded. A failed check is only logged: being offline is not
 /// something to tell anyone about.
 export function startUpdateChecks(): void {
+  // There is no updater there (lib.rs).
+  if (ON_LINUX) return;
   document.body.appendChild(renderPrompt());
   void askMissed();
   // Read each time, so switching it off counts from the next look. Settings
@@ -230,6 +233,10 @@ export function startUpdateChecks(): void {
 export function updateControls(): HTMLElement[] {
   const status = document.createElement("span");
   status.className = "update-said";
+  if (ON_LINUX) {
+    status.textContent = t("Omoio can't update itself on Linux yet.");
+    return [status];
+  }
   const button = document.createElement("button");
   button.className = "small-btn";
   /// What the last press came to. A failure stays until the next press; "Up
@@ -267,10 +274,7 @@ export function updateControls(): HTMLElement[] {
         if (!(await lookForUpdate())) answer = t("Up to date");
       } catch (err) {
         console.warn("Couldn't check for an Omoio update:", err);
-        // A release has no file for Linux to find yet.
-        answer = navigator.userAgent.includes("Linux")
-          ? t("Omoio can't update itself on Linux yet.")
-          : t("Couldn't reach GitHub. Check your internet connection and try again.");
+        answer = t("Couldn't reach GitHub. Check your internet connection and try again.");
         failed = true;
       }
     }

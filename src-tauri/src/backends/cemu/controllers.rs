@@ -593,7 +593,7 @@ fn xinput_slot(pad: &Pad) -> Option<u32> {
 /// one of the pad's, so the stick still steers as a stick; the pad's own
 /// d-pad then does nothing, which costs nothing in Trap Team, where it has no
 /// job of its own (darkspyro.net's controls for the Wii U).
-fn dpad_from_stick(place: &str) -> &str {
+pub fn dpad_from_stick(place: &str) -> &str {
     match place {
         "Up" => "LS Y+",
         "Down" => "LS Y-",
@@ -956,10 +956,14 @@ pub fn named_in_cemu(install: &Path, title_id: &str) -> String {
         .collect()
 }
 
-fn names_a_controller(install: &Path, title_id: &str, player: usize) -> bool {
+/// Whether it names one that is there for `player`, counted from 0. Cemu's
+/// main branch no longer takes over the old .txt profiles (commit 2c609209),
+/// so there such a name leaves Omoio's file in place.
+pub(super) fn names_a_controller(install: &Path, title_id: &str, player: usize) -> bool {
     let profiles = install.join("portable").join("controllerProfiles");
+    let kinds: &[&str] = if super::release::from_main(super::version_in(install).as_deref()) { &["xml"] } else { &["xml", "txt"] };
     super::game_profile::controller(install, title_id, player)
-        .is_some_and(|name| ["xml", "txt"].iter().any(|kind| profiles.join(format!("{name}.{kind}")).is_file()))
+        .is_some_and(|name| kinds.iter().any(|kind| profiles.join(format!("{name}.{kind}")).is_file()))
 }
 
 #[cfg(test)]
@@ -1962,6 +1966,28 @@ mod tests {
         // The game's own takes the shipped one's place whole.
         std::fs::write(own.join(format!("{id}.ini")), "[Controller]\ncontroller1 = mine\ncontroller2 =\n").unwrap();
         assert!(taken(0) && !taken(1));
+        let _ = std::fs::remove_dir_all(&install);
+    }
+
+    #[test]
+    fn an_old_txt_profile_counts_only_in_a_cemu_that_reads_it() {
+        let install = scratch("old-profile");
+        let (own, pads) = (install.join("portable").join("gameProfiles"), install.join("portable").join("controllerProfiles"));
+        for dir in [&own, &pads] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let id = "0005000010181f00";
+        std::fs::write(install.join("Cemu.exe"), "").unwrap();
+        std::fs::write(own.join(format!("{id}.ini")), "[Controller]\ncontroller1 = mine\n").unwrap();
+        std::fs::write(pads.join("mine.txt"), "").unwrap();
+        let taken_in = |tag: &str| {
+            std::fs::write(install.join(super::super::VERSION_FILE), tag).unwrap();
+            names_a_controller(&install, id, 0)
+        };
+        assert!(taken_in("v2.6") && taken_in("v2.6-4"));
+        assert!(!taken_in("v2.6-6") && !taken_in("v2.6-7"));
+        std::fs::write(pads.join("mine.xml"), "").unwrap();
+        assert!(taken_in("v2.6-4") && taken_in("v2.6-7"));
         let _ = std::fs::remove_dir_all(&install);
     }
 

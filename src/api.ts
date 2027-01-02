@@ -128,6 +128,9 @@ export interface Game {
     quiet_behind: boolean;
     /// Someone on the keyboard and mouse aims with the mouse in this game.
     mouse_aims: boolean;
+    /// What the player does in this game is known, so each thing can be given
+    /// a button of its own (`gameButtons`).
+    actions: boolean;
   };
   /// Whether the portal menu works in this game. Omoio's own rule, so the
   /// interface never guesses it from the title.
@@ -541,6 +544,8 @@ export interface GameSettings {
 export interface Smooth {
   /// Null at the game's own rate.
   now: number | null;
+  /// That rate. Null where it isn't known for certain.
+  own: number | null;
   /// Those to choose from above that, lowest first.
   rates: number[];
   /// The most this screen shows. Null when Windows doesn't say.
@@ -746,6 +751,8 @@ export interface Settings {
   auto_update_emulators: boolean;
   /// The player went back to an earlier RPCS3, which stays until they ask.
   hold_rpcs3: boolean;
+  /// Say which button opens the menu while a game asks for a figure.
+  place_line: boolean;
   /// Leave the toy menus out of streams, recordings and screenshots.
   hide_menu_from_capture: boolean;
   /// Keep the portal menu's tabs to the figures of the game being played.
@@ -834,6 +841,10 @@ export function setCopySavesAfterPlay(on: boolean): Promise<void> {
 
 export function setToyGuideSeen(toy: Toy): Promise<void> {
   return invoke("set_toy_guide_seen", { toy });
+}
+
+export function setPlaceLine(on: boolean): Promise<void> {
+  return invoke("set_place_line", { on });
 }
 
 export function setHideMenuFromCapture(on: boolean): Promise<void> {
@@ -1725,6 +1736,8 @@ export interface ControllerView {
   unread: number;
   /// A Switch 2 controller is plugged in, which Omoio can't read.
   switch_2: boolean;
+  /// The one Joy-Con that is connected, when its other half isn't.
+  lone_joy_con: "left" | "right" | null;
   /// The pads plugged in whose buttons Omoio may read as others.
   in_doubt: { name: string; eight_bit_do: boolean }[];
   /// A controller keeps leaving Windows and coming back.
@@ -1773,6 +1786,98 @@ export function undoControllers(players: PlayerSetup[]): Promise<void> {
 
 export function forgetController(titleId: string): Promise<void> {
   return invoke("forget_controller", { titleId });
+}
+
+/// The drawing of a button, the same as the game shows, as a whole SVG file
+/// 64 high.
+export interface ButtonSign {
+  name: string;
+  svg: string;
+}
+
+/// One thing a player does in a game, and what they press for it.
+export interface GameAction {
+  id: string;
+  /// English, for `said`.
+  name: string;
+  /// One for a button, or the four ways of a stick. `inputs` are what the
+  /// player presses, the first being the one the game shows, with a sign for
+  /// each. `changed` is whether this game has another button for it than the
+  /// controller settings.
+  at: { place: string; inputs: string[]; signs: ButtonSign[]; changed: boolean }[];
+  /// The one sign the game shows for it, null while nothing is on it.
+  sign: ButtonSign | null;
+  /// It can't be changed, as moving on a controller.
+  fixed: boolean;
+}
+
+/// Whether a game shows the player's buttons, and why not.
+export interface GamePictures {
+  on: boolean;
+  why: "first_start" | "off" | "emulator" | "edition" | "no_controller" | "portal" | "set_there" | null;
+}
+
+/// What a player presses in one game (src-tauri/src/game_buttons.rs).
+export interface GameButtons {
+  player: number;
+  /// Everyone who would play now, by number.
+  players: number[];
+  /// The controller these are for, one of `devices`, which has one of each
+  /// kind.
+  pad: Pad;
+  devices: Pad[];
+  /// The controller this player would start with.
+  plays_with: Pad;
+  actions: GameAction[];
+  /// Whether anything was picked for this game.
+  changed: boolean;
+  /// Everything a button can be changed to.
+  choices: { input: string; sign: ButtonSign }[];
+  /// Keys that can't be picked, each with why.
+  refused: [string, string][];
+  pictures: GamePictures;
+  running: boolean;
+}
+
+/// What takes a change back, given to `undoGameButtons` as it came.
+export type UndoButtons = { player: number };
+
+export interface ButtonsChanged {
+  buttons: GameButtons;
+  /// What gave up a button, and has these inputs now. `action` is null for a
+  /// button of the console's that is none of the game's actions.
+  moved: { action: string | null; button: string; inputs: string[] }[];
+  undo: UndoButtons;
+}
+
+/// `number` is the player, from 1, and `device` one of their `devices`, or
+/// null for the one they would start with. Null for a game whose actions
+/// Omoio doesn't know.
+export function gameButtons(titleId: string, number: number, device: string | null): Promise<GameButtons | null> {
+  return invoke("game_buttons", { titleId, number, device });
+}
+
+/// A button that is in use swaps.
+export function setGameButton(titleId: string, number: number, device: string | null, place: string, input: string): Promise<ButtonsChanged> {
+  return invoke("set_game_button", { titleId, number, device, place, input });
+}
+
+/// Puts the action at `place` back on the controller settings.
+export function resetGameButton(titleId: string, number: number, device: string | null, place: string): Promise<ButtonsChanged> {
+  return invoke("reset_game_button", { titleId, number, device, place });
+}
+
+export function resetGameButtons(titleId: string, number: number, device: string | null): Promise<ButtonsChanged> {
+  return invoke("reset_game_buttons", { titleId, number, device });
+}
+
+export function undoGameButtons(titleId: string, device: string | null, undo: UndoButtons): Promise<GameButtons> {
+  return invoke("undo_game_buttons", { titleId, device, undo });
+}
+
+/// Whether the game shows the player's buttons in place of its own.
+export function showGameButtons(titleId: string, number: number, device: string | null, on: boolean): Promise<GameButtons> {
+  return invoke("show_game_buttons", { titleId, number, device, on });
 }
 
 /// What is held on a pad right now, by SDL name, or null when it does not
@@ -1954,6 +2059,8 @@ export interface FigureChange {
   most_level: number | null;
   most_gold: number | null;
   can_change_path: boolean;
+  /// False for a Sensei.
+  can_change_soul_gem: boolean;
   /// What the figure has now.
   now: Pick<UsedSkylander, "level" | "experience" | "gold" | "path" | "upgrades">;
   /// Why it can't be changed at the moment, in words.
@@ -2128,6 +2235,16 @@ export function openPortalMenu(): Promise<void> {
 /// Tab or the Portal button did.
 export function portalMenuFamily(): Promise<string> {
   return invoke("portal_menu_family");
+}
+
+/// The signs of the buttons that open the menu, each a whole SVG file of
+/// Omoio's own, while the game asks for a figure. Empty while it doesn't.
+export function placeLine(): Promise<string[]> {
+  return invoke("place_line");
+}
+
+export function onPlaceLine(handler: (signs: string[]) => void): Promise<UnlistenFn> {
+  return listen<string[]>("place-line", (event) => handler(event.payload));
 }
 
 /// A character the running game's emulator can make a figure of.
@@ -2588,8 +2705,8 @@ export interface SkylanderUpgrades {
   paths: UpgradeWords[];
   /// Empty when none of the games Omoio has read knows them.
   upgrades: SkylanderUpgrade[];
-  /// While there are none: a game in the library to get them from. `again`
-  /// is one whose pictures were got before Omoio read the upgrades.
+  /// While there are none, or some lack an icon the game has: a game in the
+  /// library to get them from. `again` is one whose pictures were got before.
   read_from: { title_id: string; title: string; again: boolean } | null;
 }
 
@@ -2899,6 +3016,11 @@ export type RunAction =
   | { guest: { id: number } }
   | { end: "finished" | "stopped" };
 
+/// One to pick for a team, a swapper with its own bottom half.
+export interface Pickable extends RunMember {
+  saved: boolean;
+}
+
 /// What can be set up in the running game.
 export interface ModesSetup {
   game: SkylandersGame;
@@ -2911,6 +3033,8 @@ export interface ModesSetup {
   /// The groups the game has: how many are in each, and how many of those can
   /// be drawn from the saved figures.
   groups: { group: Group; all: number; saved: number }[];
+  /// Everyone who can be picked for a team of the player's own.
+  pickable: Pickable[];
   timed: boolean;
   /// `Here.two`.
   two: boolean;
@@ -2959,8 +3083,9 @@ export function runReadCode(text: string): Promise<Setup> {
   return invoke("run_read_code", { text });
 }
 
-export function runStart(setup: Setup, picks: Picks, own: boolean, guests: boolean): Promise<Here> {
-  return invoke("run_start", { setup, picks, own, guests });
+/// With nobody in `team` Omoio draws it.
+export function runStart(setup: Setup, team: Member[], picks: Picks, own: boolean, guests: boolean): Promise<Here> {
+  return invoke("run_start", { setup, team, picks, own, guests });
 }
 
 export function runDo(run: string, action: RunAction): Promise<Here> {

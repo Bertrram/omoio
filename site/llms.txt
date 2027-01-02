@@ -27,12 +27,12 @@
 - Trap Team's villains are also on the Skylanders page in Omoio: which trap each is in, whether its quest is done, where to find the quest and, for most, who gives it.
 - Since 0.6.1 the Skylanders page also shows every hat with its picture, what it adds, who wears it and whether it has been collected. The pictures are read from the player's own copy of Imaginators, SuperChargers, SWAP Force or Trap Team on Wii U, SWAP Force, Trap Team or Giants on PS3, or Spyro's Adventure on Wii, by itself, and Omoio asks first if that needs a large temporary copy. What is collected is read from the saves of Trap Team, of Spyro's Adventure on Wii and, since 0.6.2, of Giants on PS3.
 - Since 0.6.2 Omoio says where to find the hats, Trap Team's trinkets and the Legendary Treasures (from Giants on PS3, SWAP Force and Trap Team on PS3 or Wii U, and SuperChargers on Wii U): the level and the spot, or who sells them. In SuperChargers most come by luck. The places are based on darkSpyro, the Skylanders Wiki on Fandom and GamesRadar. Which trinkets and treasures the player has is read from the saves of Trap Team, and treasures from those of Giants on PS3 too.
-- Since 0.6.2 a saved Skylander's level, gold, path and upgrades can be changed on the Skylanders page or in Big Picture, with a copy kept from before that the player can go back to. Traps, vehicles, Creation Crystals, Senseis and the new characters from SuperChargers can't be changed. Omoio changes only its own figure files, never a real figure.
+- Since 0.6.2 a saved Skylander's level, gold, path and upgrades can be changed on the Skylanders page or in Big Picture, with a copy kept from before that the player can go back to. Since 0.6.4 that goes for the new characters from SuperChargers and the Senseis too. A Sensei's upgrades set in Omoio haven't been tried in the game yet, and its Soul Gem can't be changed. Nor can traps, vehicles and Creation Crystals. Omoio changes only its own figure files, never a real figure.
 - Figure files the player already has (.sky, .bin, .dump, .dmp) can be added. Omoio copies them. A file made from a real figure hasn't been tried yet.
 - Playing with a friend over the internet, in beta.
 - One controller layout for PS3, Wii U, Wii and 3DS games, for up to four players (one on 3DS), or keyboard and mouse. GameCube games use Dolphin's own layout.
 - A copy of a game's saves after it is played, on every console, with the newest ten kept, and the last one from each of the latest four days played.
-- Each Skylander's level, gold, time played and upgrades, and game modes for Skylanders games. Since 0.6.2 Unboxing, Last one standing and Surprise can draw only Giants, swappers, Trap Masters, SuperChargers or Senseis.
+- Each Skylander's level, gold, time played and upgrades, and game modes for Skylanders games. Since 0.6.2 Unboxing, Last one standing and Surprise can draw only Giants, swappers, Trap Masters, SuperChargers or Senseis. Since 0.6.4 the player can pick the team in Last one standing instead of having it drawn, which hasn't been tried in a real game yet.
 - Since 0.6.2: a volume for each game, a word when a copy of a game is cut short, and a check that reads all of a game's files once to find a damaged file or a failing drive.
 - Mods of your own for Wii U games, as Cemu graphic packs (.zip, .7z or a folder with a rules.txt): dropped onto Omoio or added under Community packs, and off until turned on. Textures of your own for Wii and GameCube games.
 - Up to 244 frames a second in Wii U games where a community pack has it, which all six Skylanders games do. On the maker's PC, SWAP Force, Trap Team, SuperChargers and Imaginators held 60 in 4K, and higher rates need a very fast PC and screen. In Imaginators three parts can't be finished above the original rate, and SWAP Force can have faults, most of all above 120.
@@ -44,7 +44,7 @@
 ## Coming: Omoio Optimized
 
 - A mark for games that have passed every test on https://omoio.app/optimized. No game has it yet, and there is no date for the first one.
-- A game also has to let you choose the button for each action and show those buttons in the game. No game meets this yet, and Omoio doesn't offer it today.
+- A game also has to let you choose the button for each action and show those buttons in the game. Since 0.6.4 Omoio lets you choose them for one game, and Trap Team on Wii U shows them. That alone doesn't give a game the mark.
 - Among the tests: 4K at 120 frames a second in the three heaviest places, the game played from start to end at 120 without a crash, 50 starts and 100 loads in a row, and at least as fast as in the plain emulator.
 - Each game that passes gets a public test record on omoio.app, with the results, versions, PC and proof.
 

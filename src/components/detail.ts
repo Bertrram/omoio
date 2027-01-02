@@ -54,6 +54,8 @@ import { menuButton, pickMenuButton } from "./menuButton";
 import { modeLine } from "./modeLine";
 import { pickMode } from "./modesSheet";
 import { openPacks, packCount } from "./packsSheet";
+import { GAME_BUTTONS } from "./gameButtons";
+import { openGameButtons } from "./gameButtonsSheet";
 import { openSaves } from "./savesSheet";
 import { openHelp, SLOW, SOUND } from "./slowSheet";
 import { PLAY, startsWith } from "./startGame";
@@ -314,6 +316,7 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
       <div class="playbar-end">
         <button class="btn" id="detail-settings-top">${icon("settings-2")}${t("Game settings")}</button>
         <button class="btn" id="detail-controls">${icon("gamepad-2")}${t("Controls")}</button>
+        <button class="btn gone" id="detail-buttons">${icon("keyboard")}${GAME_BUTTONS}</button>
       </div>
     </div>
     <div class="start-says">
@@ -433,6 +436,9 @@ function fill(body: HTMLElement, words: HTMLElement, game: Game): void {
   const controls = body.querySelector<HTMLButtonElement>("#detail-controls")!;
   settingsTop.classList.toggle("gone", !offers.settings || !game.set_up);
   controls.classList.toggle("gone", !game.set_up);
+  const actions = body.querySelector<HTMLButtonElement>("#detail-buttons")!;
+  actions.classList.toggle("gone", !offers.actions || !game.set_up);
+  actions.onclick = () => void openGameButtons(game);
   const friend = body.querySelector<HTMLButtonElement>("#detail-friend")!;
   friend.classList.toggle("gone", !game.friend || !game.set_up || !game.available);
   friend.onclick = () => openHost(game);

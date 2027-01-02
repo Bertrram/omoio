@@ -1667,6 +1667,8 @@ fn open_or_say(app: &AppHandle, wanted: Page, by: &str) {
 }
 
 fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
+    // It lies above everything, the menu too.
+    crate::place_line::hide(app);
     if let Some(window) = app.get_webview_window(LABEL) {
         // A second window can't be made under the same label while the
         // first is there (`Error::WindowLabelAlreadyExists`, tauri 2.11.5
@@ -1717,7 +1719,7 @@ fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
 /// then leaves the window out of what any program captures of the screen
 /// (WDA_EXCLUDEFROMCAPTURE, tao's `set_content_protection`), so a PC played
 /// over a stream of its own screen shows no menu either.
-fn hidden_from_capture(app: &AppHandle) -> bool {
+pub(crate) fn hidden_from_capture(app: &AppHandle) -> bool {
     data_dir(app).is_ok_and(|dir| Settings::load(&dir.join("settings.json")).hide_menu_from_capture)
 }
 
@@ -1782,6 +1784,9 @@ pub fn note(app: &AppHandle) -> Option<String> {
     if let Some(note) = crate::own_portal::note_in_this_game() {
         return Some(note.to_string());
     }
+    if let Some(note) = toys::not_on_linux(playing.console, &playing.title_id, &playing.title) {
+        return Some(note.to_string());
+    }
     toys::menu_note(backend.features(), playing.console, &playing.title_id, &playing.title)
 }
 
@@ -1792,6 +1797,9 @@ pub fn note(app: &AppHandle) -> Option<String> {
 pub fn open_by_button(app: &AppHandle) -> Result<(), String> {
     let playing = app.state::<Session>().playing().ok_or("Start a game first.")?;
     if let Some(note) = crate::own_portal::note_in_this_game() {
+        return Err(note.to_string());
+    }
+    if let Some(note) = toys::not_on_linux(playing.console, &playing.title_id, &playing.title) {
         return Err(note.to_string());
     }
     // "portal menu" for a Skylanders game, as it always said.

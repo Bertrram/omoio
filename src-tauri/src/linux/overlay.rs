@@ -151,4 +151,10 @@ pub fn front_belongs_to(processes: &[u32]) -> bool {
     front != 0 && processes.contains(&process_of(front))
 }
 
+/// Only asked for the line over a game, which isn't shown on Linux yet
+/// (place_line.rs).
+pub fn inside(_window: isize) -> Option<(i32, i32, i32, i32)> {
+    None
+}
+
 pub fn place(_game: isize, _x: i32, _y: i32, _width: i32, _height: i32) {}

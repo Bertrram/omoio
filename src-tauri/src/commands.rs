@@ -397,6 +397,12 @@ pub fn set_buttons_shown_as(app: AppHandle, kind: String) -> Result<(), String> 
 }
 
 #[tauri::command]
+pub fn set_place_line(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    Settings::edit(&file, |settings| settings.place_line = on)
+}
+
+#[tauri::command]
 pub fn set_hide_menu_from_capture(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
     Settings::edit(&file, |settings| settings.hide_menu_from_capture = on)
@@ -983,6 +989,7 @@ fn entry_with(app: &AppHandle, settings: &Settings, game: Game, played: crate::c
     let backend = crate::backends::for_console(game.console);
     let mut features = backend.map(|backend| backend.features()).unwrap_or_default();
     features.saves &= backend.is_some_and(|backend| backend.knows_saves_of(&game));
+    features.actions = game.is_set_up() && backend.is_some_and(|backend| backend.game_actions(app, &game).is_some());
     // Read now, each time the list is asked for, so the page follows an
     // update put in through the emulator's own window too.
     let running_version = match backend {
@@ -990,8 +997,10 @@ fn entry_with(app: &AppHandle, settings: &Settings, game: Game, played: crate::c
         None => game.running_version().map(str::to_string),
     };
     let own_portal = has_own_portal(settings, &game);
-    let portal_menu =
-        !own_portal && crate::core::figures::offers_portal_menu(features, game.console, &game.title);
+    let not_on_linux = crate::core::toys::not_on_linux(game.console, &game.title_id, &game.title);
+    let portal_menu = !own_portal
+        && not_on_linux.is_none()
+        && crate::core::figures::offers_portal_menu(features, game.console, &game.title);
     // Asked once: a drive that is slow to answer is slow every time.
     let there = game.is_set_up() && game.path.exists();
     let missing = game.is_set_up() && !there;
@@ -1010,13 +1019,20 @@ fn entry_with(app: &AppHandle, settings: &Settings, game: Game, played: crate::c
         portal_menu,
         portal_note: if own_portal {
             Some(crate::own_portal::page_note(game.console, &game.title))
+        } else if let Some(note) = not_on_linux.filter(|_| crate::core::figures::is_skylanders(&game.title)) {
+            Some(note.to_string())
         } else {
             crate::core::figures::portal_menu_note(game.console, &game.title)
         },
         figures_note: crate::core::figures::made_figures_note(game.console, &game.title),
         toy: crate::core::toys::toy_of(game.console, &game.title_id, &game.title),
-        toy_menu: !own_portal && crate::core::toys::offers_menu(features, game.console, &game.title_id, &game.title),
-        toy_note: crate::core::toys::page_note(game.console, &game.title_id, &game.title),
+        toy_menu: !own_portal
+            && not_on_linux.is_none()
+            && crate::core::toys::offers_menu(features, game.console, &game.title_id, &game.title),
+        toy_note: match not_on_linux.filter(|_| !crate::core::figures::is_skylanders(&game.title)) {
+            Some(note) => Some(note.to_string()),
+            None => crate::core::toys::page_note(game.console, &game.title_id, &game.title),
+        },
         figure_pictures: crate::figure_pictures::offered(features, game.console, &game.title_id, &game.title),
         tested: crate::core::tested::played(game.console, &game.title),
         advice: crate::core::which_version::of_owned(game.console, &game.title_id, &game.title, own_portal),
@@ -1032,6 +1048,7 @@ fn has_own_portal(settings: &Settings, game: &Game) -> bool {
 /// Whether Omoio's own portal menu works in this game.
 pub(crate) fn has_portal_menu(app: &AppHandle, backend: &dyn crate::backends::EmulatorBackend, game: &Game) -> bool {
     !crate::own_portal::in_use(app, backend.features(), game)
+        && crate::core::toys::not_on_linux(game.console, &game.title_id, &game.title).is_none()
         && crate::core::figures::offers_portal_menu(backend.features(), game.console, &game.title)
 }
 
@@ -1660,6 +1677,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
         });
     }
     crate::portal_menu::watch(app.clone(), pid);
+    crate::place_line::watch(app.clone(), pid);
     crate::runs::watch(app.clone(), pid);
     Ok(())
 }
@@ -3027,6 +3045,8 @@ pub struct ControllerView {
     pub unread: usize,
     /// Whether a Switch 2 controller is plugged in, which Omoio can't read.
     pub switch_2: bool,
+    /// Which Joy-Con is the only one here (`pads::lone_joy_con`).
+    pub lone_joy_con: Option<&'static str>,
     /// The pads plugged in whose buttons Omoio may read as others.
     pub in_doubt: Vec<crate::pads::Doubt>,
     /// Whether a controller keeps leaving Windows and coming back.
@@ -3100,6 +3120,7 @@ pub fn controller_view(app: AppHandle, title_id: String) -> ControllerView {
         connected,
         unread,
         switch_2: crate::pads::has_switch_2(),
+        lone_joy_con: crate::pads::lone_joy_con(),
         in_doubt: crate::pads::in_doubt(),
         dropping: crate::sony_pad::keeps_going(),
         own_remotes: crate::backends::for_console(Console::Wii).and_then(|backend| backend.own_remotes(&app)),
@@ -4127,7 +4148,7 @@ pub async fn used_skylanders(app: AppHandle) -> Result<Vec<crate::portal_menu::U
 /// not. By its file, as `used_skylanders` gives it. `None` for one with no upgrades to show.
 #[tauri::command]
 pub async fn skylander_upgrades(app: AppHandle, path: String) -> Result<Option<crate::upgrades::SkylanderUpgrades>, String> {
-    Ok(crate::upgrades::of(&omoio_data_dir(&app)?, Path::new(&path), crate::figure_pictures::READS_UPGRADES))
+    Ok(crate::upgrades::of(&omoio_data_dir(&app)?, Path::new(&path), crate::figure_pictures::READS_UPGRADES, crate::figure_pictures::READS_ALL_ICONS))
 }
 
 /// What every hat read from the user's games does, for the Skylanders page.

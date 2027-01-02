@@ -1,39 +1,30 @@
 {
-  "version": "0.6.3",
+  "version": "0.7.0-linux-test.1",
   "lines": [
-    "Mended: with the Cemu that came in 0.6.2, the Skylanders menu could say that Cemu's portal isn't ready yet and show no figures, mostly if you had never opened it before. If you went back to the earlier Cemu, you can take the newer one again under Settings, Emulators.",
-    "Find what you're missing: open a hat, a trinket or a Legendary Treasure on the Skylanders page, and Omoio says which level it is in and where, or who sells it. It's in Big Picture too. The places come from darkSpyro, the Skylanders Wiki and GamesRadar, so tell us if one is wrong. SuperChargers gives most of its hats and treasures by luck.",
-    "Change a saved Skylander's level, gold and upgrades: open it on the Skylanders page and press Change level and upgrades. Omoio keeps a copy from before, and you can go back to it. We changed ten and tried them in the games, all six between them. Traps, vehicles, Creation Crystals, Senseis and the new characters from SuperChargers can't be changed.",
-    "Trap Team's trinkets and the Legendary Treasures have lists of their own on the Skylanders page, with pictures from your own copy of Giants on PS3, SWAP Force or Trap Team on PS3 or Wii U, or SuperChargers on Wii U. Omoio reads from your saves which ones you have in Trap Team, and which treasures in Giants on PS3. It shows the treasures in SWAP Force and SuperChargers too, but can't see which you've found there.",
-    "Add figure files you have by dropping them onto the Skylanders page. Omoio copies them, and your own files stay as they are. If you have the figure already, it says so and replaces nothing. We haven't tried a file made from a real figure yet, so tell us how it goes.",
-    "SWAP Force's hats are in the hat list too, and the hats you've collected in Giants on PS3 are ticked off. A Trap Team save on PS3 from far into the story is no longer taken for an empty one.",
-    "The front of the Skylanders page shows how far you are: your hats, trinkets, treasures and villains in Trap Team, your hats and treasures in Giants on PS3, and your hats in Spyro's Adventure on Wii. Press a number to see what's missing.",
-    "The figures' pictures come by themselves while Omoio is open and no game is running. When that takes a large temporary copy, as with a Wii U disc image, Omoio asks first.",
-    "In Unboxing, Last one standing and Surprise, you can choose who is drawn: only Giants, swappers, Trap Masters, SuperChargers or Senseis, in the games that have them.",
-    "A game's page has a volume for that game alone, and a row for its picture and frame rate. Something wrong? puts a report about the game on the desktop, to share when you ask for help. Nothing is sent.",
-    "Omoio says when a copy of a game is cut short, as you import it and on the game's page. Check the game's files reads them all once, to find a damaged file or a failing drive.",
-    "When you play with a friend over a slow line, their picture should keep up better: Omoio sends half as many pictures a second rather than fall behind. We haven't tried it between two homes yet.",
-    "Wii U games now run in a newer Cemu, which Omoio gets by itself. Your saves, keys and settings stay. If a game or your controller works worse in it, switch to the earlier Cemu in Settings, under Emulators. We haven't tried it with a real PlayStation or Switch controller yet.",
-    "Spyro's Adventure on Wii U, sold in Japan only, stopped hearing the controller after the title screen. A player found the setting that helps, and Omoio now uses it by itself."
+    "This is a test version for Linux, for those who signed up to try it. It doesn't update itself: each new one is a new file.",
+    "Wii U games run in Omoio's own Cemu, with the Skylanders menu over the game. PS3 games run in RPCS3, GameCube and Wii games in Dolphin and 3DS games in Azahar.",
+    "Not on Linux yet: figures in PS3 and Wii games, a real portal, the figures' pictures, playing with a friend, duels and Joy-Cons.",
+    "You can now change the new characters from SuperChargers and the Senseis as well. Omoio keeps a copy from before. On Wii U we tried King Pen, Wolfgang and Spitfire, and they kept their new level and gold in the games. We haven't tried the others, or a Sensei with upgrades set in Omoio, so tell us how it goes. A Sensei's Soul Gem can't be changed, and neither can traps, vehicles and Creation Crystals.",
+    "Pick your own team in Last one standing: under Game modes, change Omoio draws to You pick and choose one, three or six Skylanders. We haven't tried it in a real game yet, so tell us how it goes.",
+    "In Skylanders games on Wii U, Frames a second now says what the game's own rate is, such as Original (30)."
   ],
   "earlier": {
-    "version": "0.6.1",
+    "version": "0.6.3",
     "lines": [
-      "See every hat with its picture under Hats on the Skylanders page: which ones you've collected, what each one adds and who wears it. Omoio takes the pictures from your own copy of Imaginators, SuperChargers or Trap Team on Wii U, Trap Team or Giants on PS3, or Spyro's Adventure on Wii. It does so by itself when you open the page. Some copies need a temporary copy first, and then it asks. Which hats you have is read from your saves in Trap Team, and in Spyro's Adventure on Wii.",
-      "A friend can now pick their own Skylanders on the PS3 and the Wii too, also new ones, and what they earn is saved on their PC. You both need 0.6.1.",
-      "Two swappers can be on the portal at once: both halves of a saved one now go on together.",
-      "Tilt the GamePad in Wii U games with a PlayStation or Switch Pro controller. In Giants the right stick does it too.",
-      "Play Wii games with your own Wii Remote. Switch it on in Settings, under Controllers. We haven't tried it with a real one yet.",
-      "Wii Sports, Wii Play, Kirby's Return to Dream Land, Kirby's Epic Yarn, Wario Land: Shake It and Super Paper Mario no longer start with a Nunchuk. Tell us how they play.",
-      "Older controllers, such as the Logitech Dual Action, should now work in Wii U and Wii games.",
-      "When you play with a friend, the controller you press under Try both controllers is the one you play on. If a press doesn't reach the game, Omoio says why.",
-      "Your friend is told which button gets them into the game, and can change between controller and keyboard while you play.",
-      "When a friend's picture stops in the middle of a game, Omoio now tries to start it again.",
-      "Giants on PS3 could get stuck when you changed figures. Omoio turns on a new patch of its own against one cause. In our test, without a wait between figures, it got stuck in 10 of 34 changes without the patch, and in 0 of 82 with it. It can still get stuck in other ways.",
-      "The American disc of Giants on PS3 gets the same patches as the European one. We haven't tested them on that disc.",
-      "\"No sound?\" on a game's page shows whether Windows has the sound turned down, and can turn the emulator up again.",
-      "Omoio keeps older copies of your saves: the last one from each of the latest four days you played, besides the newest ten.",
-      "Games on a drive that comes back no longer stay Offline."
+      "Mended: with the Cemu that came in 0.6.2, the Skylanders menu could say that Cemu's portal isn't ready yet and show no figures, mostly if you had never opened it before. If you went back to the earlier Cemu, you can take the newer one again under Settings, Emulators.",
+      "Find what you're missing: open a hat, a trinket or a Legendary Treasure on the Skylanders page, and Omoio says which level it is in and where, or who sells it. It's in Big Picture too. The places come from darkSpyro, the Skylanders Wiki and GamesRadar, so tell us if one is wrong. SuperChargers gives most of its hats and treasures by luck.",
+      "Change a saved Skylander's level, gold and upgrades: open it on the Skylanders page and press Change level and upgrades. Omoio keeps a copy from before, and you can go back to it. We changed ten and tried them in the games, all six between them. Traps, vehicles, Creation Crystals, Senseis and the new characters from SuperChargers can't be changed.",
+      "Trap Team's trinkets and the Legendary Treasures have lists of their own on the Skylanders page, with pictures from your own copy of Giants on PS3, SWAP Force or Trap Team on PS3 or Wii U, or SuperChargers on Wii U. Omoio reads from your saves which ones you have in Trap Team, and which treasures in Giants on PS3. It shows the treasures in SWAP Force and SuperChargers too, but can't see which you've found there.",
+      "Add figure files you have by dropping them onto the Skylanders page. Omoio copies them, and your own files stay as they are. If you have the figure already, it says so and replaces nothing. We haven't tried a file made from a real figure yet, so tell us how it goes.",
+      "SWAP Force's hats are in the hat list too, and the hats you've collected in Giants on PS3 are ticked off. A Trap Team save on PS3 from far into the story is no longer taken for an empty one.",
+      "The front of the Skylanders page shows how far you are: your hats, trinkets, treasures and villains in Trap Team, your hats and treasures in Giants on PS3, and your hats in Spyro's Adventure on Wii. Press a number to see what's missing.",
+      "The figures' pictures come by themselves while Omoio is open and no game is running. When that takes a large temporary copy, as with a Wii U disc image, Omoio asks first.",
+      "In Unboxing, Last one standing and Surprise, you can choose who is drawn: only Giants, swappers, Trap Masters, SuperChargers or Senseis, in the games that have them.",
+      "A game's page has a volume for that game alone, and a row for its picture and frame rate. Something wrong? puts a report about the game on the desktop, to share when you ask for help. Nothing is sent.",
+      "Omoio says when a copy of a game is cut short, as you import it and on the game's page. Check the game's files reads them all once, to find a damaged file or a failing drive.",
+      "When you play with a friend over a slow line, their picture should keep up better: Omoio sends half as many pictures a second rather than fall behind. We haven't tried it between two homes yet.",
+      "Wii U games now run in a newer Cemu, which Omoio gets by itself. Your saves, keys and settings stay. If a game or your controller works worse in it, switch to the earlier Cemu in Settings, under Emulators. We haven't tried it with a real PlayStation or Switch controller yet.",
+      "Spyro's Adventure on Wii U, sold in Japan only, stopped hearing the controller after the title screen. A player found the setting that helps, and Omoio now uses it by itself."
     ]
   }
 }

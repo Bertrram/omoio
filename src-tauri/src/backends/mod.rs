@@ -115,6 +115,16 @@ pub enum ExtraKind {
     AddOns,
 }
 
+/// Whom a running game asks for a figure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asking {
+    /// The emulator hasn't answered yet.
+    NotYet,
+    Nobody,
+    /// Counted from 1.
+    Player(usize),
+}
+
 pub trait EmulatorBackend: Sync {
     fn console(&self) -> Console;
 
@@ -477,6 +487,24 @@ pub trait EmulatorBackend: Sync {
     /// with another controller. An empty `title_id` is every game.
     fn game_button_names(&self, _app: &AppHandle, _title_id: &str) -> Vec<(&'static str, &'static str)> {
         self.button_names().to_vec()
+    }
+
+    /// What a player does in this game and on which button, for a page that
+    /// lets them pick their own. Nothing for a game Omoio doesn't know.
+    fn game_actions(&self, _app: &AppHandle, _game: &Game) -> Option<&'static crate::core::game_buttons::Actions> {
+        None
+    }
+
+    /// What the game's own pictures of those buttons show the next time it
+    /// starts. Nothing where they are always its own.
+    fn button_pictures(&self, _app: &AppHandle, _game: &Game) -> Option<crate::core::game_buttons::ButtonPictures> {
+        None
+    }
+
+    /// Whether the running game asks a player for a figure right now. `None`
+    /// for an emulator or a game that can't tell, which isn't asked again.
+    fn asks_for_figure(&self, _pid: u32, _title: &str) -> Option<Asking> {
+        None
     }
 
     /// Writes the players' layout into the emulator's own files. An empty
