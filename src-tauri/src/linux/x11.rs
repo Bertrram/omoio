@@ -392,9 +392,20 @@ pub fn bring_to_front(window: isize) -> bool {
     of(|x| x.ask(window as c_ulong, "_NET_ACTIVE_WINDOW", [2, xlib::CurrentTime as c_long, 0])).unwrap_or(false)
 }
 
+/// Minimises the window alone. A window manager takes what belongs to it along
+/// (Openbox, `client_iconify_recursive`), and Omoio's menu, still over the game
+/// as Big Picture comes, could then not be opened again. It is the game's once
+/// more when it next lies over it (`lay_over`).
 pub fn minimise(window: isize) {
-    // SAFETY: only asks the window manager ("WM_CHANGE_STATE", ICCCM, 4.1.4).
-    of(|x| unsafe { (x.x.XIconifyWindow)(x.display, window as c_ulong, (x.x.XDefaultScreen)(x.display)) });
+    of(|x| {
+        let (window, ours) = (window as c_ulong, std::process::id());
+        for menu in x.all().into_iter().filter(|&other| x.owner(other) == Some(window) && x.pid(other) == ours) {
+            // SAFETY: only takes numbers.
+            unsafe { (x.x.XDeleteProperty)(x.display, menu, x.atom("WM_TRANSIENT_FOR")) };
+        }
+        // SAFETY: only asks the window manager ("WM_CHANGE_STATE", ICCCM, 4.1.4).
+        unsafe { (x.x.XIconifyWindow)(x.display, window, (x.x.XDefaultScreen)(x.display)) }
+    });
 }
 
 pub fn fills_the_screen(window: isize) -> bool {

@@ -1977,7 +1977,9 @@ mod tests {
             std::fs::create_dir_all(dir).unwrap();
         }
         let id = "0005000010181f00";
-        std::fs::write(install.join("Cemu.exe"), "").unwrap();
+        let program = install.join(super::super::PROGRAM);
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(program, "").unwrap();
         std::fs::write(own.join(format!("{id}.ini")), "[Controller]\ncontroller1 = mine\n").unwrap();
         std::fs::write(pads.join("mine.txt"), "").unwrap();
         let taken_in = |tag: &str| {
