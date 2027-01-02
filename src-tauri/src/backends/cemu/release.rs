@@ -271,6 +271,13 @@ pub fn lacks_toys(installed: Option<&str>) -> bool {
 /// that list.
 const LISTS_FIGURES: u32 = 3;
 
+/// Whether the Cemu installed lists the figures Omoio has with it
+/// (`portal::know_names_of`). A build whose list changed would need a new
+/// `figures.json`, which scripts/check-cemu.mjs looks at.
+pub fn has_own_list(installed: Option<&str>) -> bool {
+    installed.and_then(omoios_build).is_some_and(|build| build >= LISTS_FIGURES)
+}
+
 pub fn figures_as_of(version: &str) -> String {
     match omoios_build(version) {
         Some(build) if build >= LISTS_FIGURES => format!("2.6-{LISTS_FIGURES}"),
