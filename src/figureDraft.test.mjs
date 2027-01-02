@@ -35,9 +35,11 @@ test("a path takes the basic upgrades with it, and keeps how many were on the ot
 });
 
 test("filling everything in leaves the paths while none is chosen", () => {
-  const most = { most_level: 20, most_gold: 65_000 };
+  const most = { most_level: 20, most_gold: 65_000, can_change_upgrades: true };
   assert.deepEqual(maxOut(bash(), most), { level: 20, gold: 65_000, path: "left", basic: [true, true, true, true], way: [true, true, true], gem: true });
   assert.deepEqual(maxOut({ ...bash(), path: null }, most).way, [false, false, false]);
-  const bottom = maxOut({ ...bash(), level: null, gold: null }, { most_level: null, most_gold: null });
+  const bottom = maxOut({ ...bash(), level: null, gold: null }, { most_level: null, most_gold: null, can_change_upgrades: true });
   assert.equal(wantedOf({ ...bash(), level: null, gold: null }, bottom).level, undefined);
+  const sensei = maxOut(bash(), { ...most, can_change_upgrades: false });
+  assert.deepEqual(wantedOf(bash(), sensei), { level: 20, gold: 65_000 }, "its upgrades can't be changed");
 });

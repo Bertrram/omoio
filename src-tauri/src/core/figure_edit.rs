@@ -13,17 +13,35 @@
 //! How that is done was held against 390 figure files the six games had
 //! written: made again from the save before it, each one's last save came out
 //! byte for byte (297 of 297 of the first part, 291 of 291 of the later, 31
-//! December 2026). No changed figure had been in a game by then.
+//! December 2026). Ten changed ones were then tried in the games, all six
+//! between them.
 //!
-//! Only what that covers can be changed. SuperChargers' own characters and
-//! the Senseis wait until a played one has been tried. Traps, vehicles and
-//! Creation Crystals keep their data another way and are never changed.
+//! SuperChargers' own characters and the Senseis came after that (2 January
+//! 2027), and no changed one has been in a game yet. What is known of them:
+//! - One character of SuperChargers' own has been seen, Spitfire, and one
+//!   Sensei, King Pen, in two variants. They have the same two parts and
+//!   checksums. The others, villain Senseis too, are taken to be alike.
+//! - Spitfire's first part was saved over and over, and each save comes out
+//!   byte for byte from the one before. His later part, where levels 11 to 20
+//!   go, was written at the start only, empty. King Pen was saved once in each
+//!   variant, so there is no save to hold his against.
+//! - Gold is seen rising on Spitfire. Experience and upgrades are zero on
+//!   both. Where they sit is from Runes' notes, and from these two games
+//!   keeping a Trap Team character's as they were.
+//! - Nobody has described how many upgrades a Sensei has in its file, and a
+//!   swapper shows that kinds differ. So a Sensei's level and gold can be
+//!   changed, and its path and upgrades can't.
+//!
+//! Traps, vehicles and Creation Crystals keep their data another way and are
+//! never changed. Nor is a real Sensei's signature, which is outside the
+//! blocks written here.
 
 use super::figure_data::{
     cipher, crc16, decrypted, head_ok, id, newest, newest_later, progress, rest_ok, sector_end, state, Path, Progress, State, AREA_STARTS,
     BLOCK, LATER, LEVELS, PARTS, SIZE,
 };
 use super::figures::{self, Half};
+use super::imaginators;
 use aes::cipher::BlockCipherEncrypt;
 use serde::{Deserialize, Serialize};
 
@@ -59,7 +77,9 @@ pub struct Limits {
     /// `None` for a swapper's bottom half, whose top keeps these.
     pub most_level: Option<u8>,
     pub most_gold: Option<u16>,
-    /// `false` for one with upgrades SuperChargers keeps for the path not
+    /// `false` for a Sensei, whose upgrades no played one has shown yet.
+    pub can_change_upgrades: bool,
+    /// `false` for a Sensei too, and for one with upgrades SuperChargers keeps for the path not
     /// taken, or a Wow Pow. How a change of path moves those isn't known.
     pub can_change_path: bool,
 }
@@ -91,7 +111,11 @@ struct Save {
 }
 
 fn is_changeable(id: u16) -> bool {
-    figures::kind(id) == figures::Kind::Character && figures::element(id).is_some() && matches!(id, 0..=599 | 1000..=3199)
+    figures::kind(id) == figures::Kind::Character && figures::element(id).is_some() && matches!(id, 0..=599 | 601..=631 | 1000..=3199 | 3400..=3499)
+}
+
+fn upgrades_are_known(id: u16) -> bool {
+    imaginators::sensei(id).is_none()
 }
 
 fn read(figure: &[u8; SIZE]) -> Result<Save, No> {
@@ -119,11 +143,13 @@ fn read(figure: &[u8; SIZE]) -> Result<Save, No> {
 /// How far the figure can be changed, or why it can't.
 pub fn limits(figure: &[u8; SIZE]) -> Result<Limits, No> {
     let save = read(figure)?;
-    let keeps_level = figures::half(id(figure)) != Some(Half::Bottom);
+    let id = id(figure);
+    let keeps_level = figures::half(id) != Some(Half::Bottom);
     Ok(Limits {
         most_level: keeps_level.then_some(MOST_LEVEL),
         most_gold: keeps_level.then_some(MOST_GOLD),
-        can_change_path: path_is_free(&save.progress),
+        can_change_upgrades: upgrades_are_known(id),
+        can_change_path: upgrades_are_known(id) && path_is_free(&save.progress),
     })
 }
 
@@ -154,7 +180,7 @@ pub fn changed(figure: &[u8; SIZE], wanted: &Wanted) -> Result<[u8; SIZE], No> {
         first[3..5].copy_from_slice(&gold.to_le_bytes());
         now.gold = Some(gold);
     }
-    set_upgrades(&mut first, wanted, &before, &mut now)?;
+    set_upgrades(&mut first, id, wanted, &before, &mut now)?;
     if now == before {
         return Ok(*figure);
     }
@@ -180,19 +206,26 @@ pub fn changed(figure: &[u8; SIZE], wanted: &Wanted) -> Result<[u8; SIZE], No> {
 
 /// An experience as the three pieces it is kept in, which fill in order. A
 /// full middle piece is 65,535 on the first two games' characters, as on the
-/// figures lent for duels.
+/// figures lent for duels, and 63,500 on those since (Runes' notes; SWAP Force
+/// wrote that on a plain Freeze Blade).
+///
+/// Trap Team's own, SuperChargers' own and the Senseis get 65,535 all the
+/// same. SuperChargers and Imaginators both kept it on Trap Team's, and no
+/// file has been seen with 63,500 from either. It gives the right level whether a game stops
+/// counting at 63,500 or adds up all of it, where 63,500 is a level short in a
+/// game that wants 65,535.
 fn pieces(id: u16, experience: u32) -> (u32, u16, u32) {
     let low = experience.min(PARTS[0]);
     let middle = (experience - low).min(PARTS[1]);
     let high = experience - low - middle;
-    let full = middle == PARTS[1] && id < 1000;
+    let full = middle == PARTS[1] && !matches!(id, 1000..=3199);
     (low, if full { u16::MAX } else { middle as u16 }, high)
 }
 
 /// Sets the bits of the path and the upgrades, and leaves those above them,
 /// which count something else. No figure a game wrote has a path without all
 /// its basic upgrades, or an upgrade of a path it isn't on.
-fn set_upgrades(first: &mut [u8; LATER.start], wanted: &Wanted, before: &Progress, now: &mut Progress) -> Result<(), No> {
+fn set_upgrades(first: &mut [u8; LATER.start], id: u16, wanted: &Wanted, before: &Progress, now: &mut Progress) -> Result<(), No> {
     let has = before.upgrades.as_ref().ok_or(No::Unreadable)?;
     let has = Bought { basic: has.basic.clone(), path: has.path.clone(), soul_gem: has.soul_gem };
     let bought = wanted.upgrades.clone().unwrap_or_else(|| has.clone());
@@ -202,7 +235,7 @@ fn set_upgrades(first: &mut [u8; LATER.start], wanted: &Wanted, before: &Progres
     }
     let fits = bought.basic.len() == has.basic.len() && bought.path.len() == has.path.len();
     let goes_together = if path.is_some() { !bought.basic.contains(&false) } else { !bought.path.contains(&true) };
-    if !fits || !goes_together || (path != before.path && !path_is_free(before)) {
+    if !upgrades_are_known(id) || !fits || !goes_together || (path != before.path && !path_is_free(before)) {
         return Err(No::Beyond);
     }
     let on_path = [path.is_some(), path == Some(Path::Right)];
@@ -350,7 +383,7 @@ mod tests {
 
     #[test]
     fn every_level_reads_back_as_itself_and_starts_there() {
-        for id in [16, 112, 450, 2004, 3004] {
+        for id in [16, 112, 450, 601, 631, 2004, 3004, 3400, 3428] {
             for level in 1..=20u8 {
                 let out = changed(&saved(id, save()), &Wanted { level: Some(level), ..Wanted::default() }).unwrap();
                 let read = progress(&out).unwrap();
@@ -360,7 +393,17 @@ mod tests {
         }
         assert_eq!(pieces(16, 42_700), (33_000, 9_700, 0));
         assert_eq!(pieces(16, 113_700), (33_000, 65_535, 17_200));
-        assert_eq!(pieces(3004, 113_700), (33_000, 63_500, 17_200));
+        for id in [450, 601, 631, 3400, 3412] {
+            assert_eq!(pieces(id, 113_700), (33_000, 65_535, 17_200), "{id}");
+        }
+        for id in [1004, 2014, 3004] {
+            assert_eq!(pieces(id, 113_700), (33_000, 63_500, 17_200), "{id}");
+        }
+        // The right level too in a game that adds up all 65,535.
+        for (level, starts) in (16..).zip(LEVELS[15..].windows(2)) {
+            let (low, middle, high) = pieces(601, starts[0]);
+            assert!((starts[0]..starts[1]).contains(&(low + u32::from(middle) + high)), "{level}");
+        }
         assert_eq!(pieces(16, 0), (0, 0, 0));
     }
 
@@ -448,13 +491,199 @@ mod tests {
         let (mut area, more) = save();
         area[0x10..0x12].copy_from_slice(&0b1000_0001_1100u16.to_le_bytes());
         let bottom = saved(1004, (area, more));
-        assert_eq!(limits(&bottom), Ok(Limits { most_level: None, most_gold: None, can_change_path: true }));
+        assert_eq!(limits(&bottom), Ok(Limits { most_level: None, most_gold: None, can_change_upgrades: true, can_change_path: true }));
         assert_eq!(changed(&bottom, &Wanted { level: Some(5), ..Wanted::default() }), Err(No::Beyond));
         assert_eq!(changed(&bottom, &Wanted { gold: Some(5), ..Wanted::default() }), Err(No::Beyond));
         let out = changed(&bottom, &Wanted { path: Some(Path::Right), upgrades: all(3, 2), ..Wanted::default() }).unwrap();
         assert_eq!(u16::from_le_bytes([decrypted(&out)[37 * BLOCK], decrypted(&out)[37 * BLOCK + 1]]), 0b1000_1111_1111);
         let top = saved(2004, (area, more));
-        assert_eq!(limits(&top), Ok(Limits { most_level: Some(20), most_gold: Some(65_000), can_change_path: true }));
+        assert_eq!(limits(&top), Ok(Limits { most_level: Some(20), most_gold: Some(65_000), can_change_upgrades: true, can_change_path: true }));
+    }
+
+    /// Every byte of a save that no change of level or gold is about, by
+    /// where it sits in the area.
+    fn rest_of(area: &[u8], changed: &[std::ops::Range<usize>]) -> Vec<u8> {
+        area.iter().enumerate().filter(|(at, _)| !changed.iter().any(|range| range.contains(at))).map(|(_, &byte)| byte).collect()
+    }
+
+    /// A Sensei as Imaginators first saves one: in the second area, with the
+    /// first never written. `sky_chi` is its bit in the later part. What a
+    /// real one has in its signature, and bytes nobody knows, are made up.
+    fn sensei(id: u16, sky_chi: bool) -> [u8; SIZE] {
+        let (mut area, mut more) = save();
+        (area[0x56], more[6], more[7]) = (0x64, u8::from(sky_chi), 0x08);
+        area[0x60..0x65].copy_from_slice(&[1, 2, 3, 4, 5]);
+        let mut plain = made(id, 0x5000);
+        write_skylander(&mut plain, 36, 1, area, Some(more));
+        let mut figure = encrypted(&plain);
+        for (block, fill) in [(34, 0xA5), (62, 0x5A)] {
+            figure[block * BLOCK..][..BLOCK].fill(fill);
+        }
+        figure
+    }
+
+    #[test]
+    fn a_senseis_level_and_gold_change_and_nothing_else_of_it() {
+        for (id, sky_chi) in [(601, false), (601, true), (615, true), (631, false)] {
+            let figure = sensei(id, sky_chi);
+            assert_eq!(limits(&figure), Ok(Limits { most_level: Some(20), most_gold: Some(65_000), can_change_upgrades: false, can_change_path: false }));
+            let out = changed(&figure, &Wanted { level: Some(20), gold: Some(65_000), ..Wanted::default() }).unwrap();
+            // The save before, the signature, the keys and the first eight
+            // blocks are as they were.
+            assert_eq!(touched(&figure, &out), [&FIRST_OF_FIRST[..], &[17, 18, 20, 21]].concat(), "{id}");
+            let part = |figure: &[u8; SIZE], start| {
+                let data = decrypted(figure);
+                (start..).filter(|&block| !sector_end(block)).take(11).flat_map(|block| data[block * BLOCK..][..BLOCK].to_vec()).collect::<Vec<u8>>()
+            };
+            let (before, after) = (part(&figure, 36), part(&out, 8));
+            // Experience, gold, the counter and three checksums, then the
+            // later part's checksum, counter and two pieces of experience.
+            let about = [0..5, 9..0x10, 0x70..0x75, 0x78..0x7C];
+            assert_eq!(rest_of(&before, &about), rest_of(&after, &about), "{id}");
+            assert_eq!((after[9], after[0x72]), (2, 2));
+            let read = progress(&out).unwrap();
+            assert_eq!((read.level, read.gold), (Some(20), Some(65_000)));
+            assert_eq!(read.upgrades, progress(&figure).unwrap().upgrades);
+        }
+    }
+
+    #[test]
+    fn a_senseis_path_and_upgrades_wait_for_a_played_one() {
+        let figure = sensei(601, false);
+        let has = progress(&figure).unwrap().upgrades.unwrap();
+        for wanted in [
+            Wanted { upgrades: Some(Bought { soul_gem: true, basic: has.basic.clone(), path: has.path.clone() }), ..Wanted::default() },
+            Wanted { upgrades: all(4, 3), path: Some(Path::Left), ..Wanted::default() },
+            Wanted { level: Some(20), upgrades: all(4, 0), ..Wanted::default() },
+        ] {
+            assert_eq!(changed(&figure, &wanted), Err(No::Beyond), "{wanted:?}");
+        }
+    }
+
+    #[test]
+    fn a_supercharger_is_changed_as_any_other() {
+        let figure = saved(3412, save());
+        assert_eq!(limits(&figure), Ok(Limits { most_level: Some(20), most_gold: Some(65_000), can_change_upgrades: true, can_change_path: true }));
+        let out = changed(&figure, &Wanted { level: Some(20), gold: Some(65_000), path: Some(Path::Left), upgrades: all(4, 3) }).unwrap();
+        assert_eq!(touched(&figure, &out), [&FIRST_OF_SECOND[..], &LATER_OF_SECOND].concat());
+        let data = decrypted(&out);
+        // As Runes' notes have it: the path, the four, its three, the soul gem.
+        assert_eq!(u16::from_le_bytes([data[37 * BLOCK], data[37 * BLOCK + 1]]), 0b1111_1111_1101);
+        assert_eq!(data[45 * BLOCK + 3..][..2], 65_535u16.to_le_bytes());
+        let read = progress(&out).unwrap();
+        assert_eq!((read.level, read.gold, read.path), (Some(20), Some(65_000), Some(Path::Left)));
+    }
+
+    /// Makes the last save of every played figure in the folder OMOIO_FIGURES
+    /// names again, from the save before it, and holds it against the game's.
+    /// Only reads. What it couldn't hold against anything is counted by why:
+    /// a kind with no first parts made again has not been checked, and one
+    /// that can't be read or doesn't count on by one may be saved another way.
+    /// To run by hand:
+    /// `cargo test --lib figures_games_wrote -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn figures_games_wrote_are_made_again_byte_for_byte() {
+        let mut folders = vec![std::path::PathBuf::from(std::env::var_os("OMOIO_FIGURES").expect("a folder in OMOIO_FIGURES"))];
+        let mut figures = std::collections::BTreeSet::new();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).expect("a folder that can be read").flatten() {
+                let Ok(is) = entry.metadata() else { continue };
+                if is.is_dir() {
+                    folders.push(entry.path());
+                } else if is.len() == SIZE as u64 {
+                    figures.extend(std::fs::read(entry.path()).ok().and_then(|bytes| <[u8; SIZE]>::try_from(bytes).ok()));
+                }
+            }
+        }
+        // By kind: the first part and the later made again, and those changed.
+        let mut counts = std::collections::BTreeMap::<&str, [usize; 3]>::new();
+        let mut skipped = std::collections::BTreeMap::<(&str, &str), usize>::new();
+        for figure in figures {
+            let kind = match figures::class(id(&figure)) {
+                Some(figures::Class::SuperCharger) => "SuperChargers' own",
+                Some(figures::Class::Sensei | figures::Class::VillainSensei) => "Senseis",
+                _ => "others",
+            };
+            let mut skip = |why| *skipped.entry((kind, why)).or_default() += 1;
+            let save = match read(&figure) {
+                Ok(save) => save,
+                Err(No::Unreadable) => {
+                    skip("can't be read");
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            let count = counts.entry(kind).or_default();
+            let data = decrypted(&figure);
+            let without = |start: usize, from: usize, length: usize| {
+                let mut before = data;
+                for block in (start..).filter(|&block| !sector_end(block)).skip(from / BLOCK).take(length / BLOCK) {
+                    before[block * BLOCK..][..BLOCK].fill(0);
+                }
+                before
+            };
+            let erased = |plain: &[u8; SIZE]| {
+                let mut before = figure;
+                for block in (0..64).filter(|&block| plain[block * BLOCK..][..BLOCK] != data[block * BLOCK..][..BLOCK]) {
+                    before[block * BLOCK..][..BLOCK].fill(0);
+                }
+                before
+            };
+            let before = newest(&without(AREA_STARTS[save.at], 0, LATER.start), head_ok);
+            if before.is_none() {
+                skip("first part saved once");
+            } else if let Some((_, before)) = before.filter(|(_, area)| area[9].wrapping_add(1) == save.first[9]) {
+                let mut first = save.first;
+                first[9] = before[9].wrapping_add(1);
+                first[0xA..0x10].fill(0);
+                seal_first(&mut first);
+                let mut again = erased(&without(AREA_STARTS[save.at], 0, LATER.start));
+                put(&mut again, AREA_STARTS[save.at], 0, &first);
+                assert!(again == figure, "the first part of a figure of {}", id(&figure));
+                count[0] += 1;
+            } else {
+                skip("first part doesn't count on by one");
+            }
+            if let Some((at, counter)) = save.later_at.filter(|_| save.first[0x16] & 1 == 1) {
+                let plain = without(AREA_STARTS[at], LATER.start, LATER.len());
+                let before = newest_later(&plain);
+                if before.is_none() {
+                    skip("later part saved once");
+                } else if let Some((_, before)) = before.filter(|(_, half)| half[2].wrapping_add(1) == counter) {
+                    let mut later = save.later;
+                    later[2] = before[2].wrapping_add(1);
+                    seal_later(&mut later);
+                    let mut again = erased(&plain);
+                    put(&mut again, AREA_STARTS[at], LATER.start, &later);
+                    assert!(again == figure, "the later part of a figure of {}", id(&figure));
+                    count[1] += 1;
+                } else {
+                    skip("later part doesn't count on by one");
+                }
+            }
+            // In memory only.
+            if limits(&figure).unwrap().most_level.is_some() {
+                for level in [1, 15, 16, 20] {
+                    let out = changed(&figure, &Wanted { level: Some(level), gold: Some(65_000), ..Wanted::default() }).unwrap();
+                    let mut now = read(&out).unwrap();
+                    assert_eq!((now.progress.level, now.progress.gold), (Some(level), Some(65_000)));
+                    // All else is the game's own, in both parts.
+                    for range in [0..5, 9..0x10, 0x16..0x17] {
+                        now.first[range.clone()].copy_from_slice(&save.first[range]);
+                    }
+                    assert!(now.first == save.first, "the first part of a figure of {} at level {level}", id(&figure));
+                    for range in [0..5, 8..12] {
+                        now.later[range.clone()].copy_from_slice(&save.later[range]);
+                    }
+                    assert!(now.later == save.later, "the later part of a figure of {} at level {level}", id(&figure));
+                }
+                count[2] += 1;
+            }
+        }
+        println!("first parts, later parts, changed: {counts:?}");
+        println!("not held against a save before: {skipped:#?}");
+        assert!(counts.values().any(|[first, ..]| *first > 0), "no figure with a save to make again");
     }
 
     #[test]
@@ -468,12 +697,14 @@ mod tests {
 
     #[test]
     fn only_the_kinds_that_are_known_are_changed() {
-        // SuperChargers' own, a Sensei, a crystal, a vehicle, a trophy, an
-        // item, a level piece and one with no element here.
-        for id in [3400, 601, 680, 3224, 3500, 200, 300, 28 + 600, 599] {
+        // Two crystals, a vehicle, a trophy, an item, a level piece, and
+        // numbers beside the Senseis' and the SuperChargers' with no figure.
+        for id in [680, 690, 3224, 3500, 200, 300, 599, 600, 632, 3403, 3440, 3470] {
             assert_eq!(limits(&one_played(id)), Err(No::Kind), "{id}");
             assert_eq!(changed(&one_played(id), &Wanted { gold: Some(1), ..Wanted::default() }), Err(No::Kind), "{id}");
         }
+        assert_eq!((600..700).filter(|&id| is_changeable(id)).collect::<Vec<_>>(), (601..=631).collect::<Vec<_>>());
+        assert_eq!((3200..u16::MAX).filter(|&id| is_changeable(id)).count(), 20);
         assert_eq!(limits(&trap(211, 0x3000, 16, false, false)), Err(No::Kind));
         assert_eq!(limits(&made(16, 0)), Err(No::New));
         for file in loan::files(2014, Path::Left, &[7; 32], 1, 0, Side::Host) {
@@ -522,7 +753,7 @@ mod tests {
             seed as u8
         };
         let mut made_it = 0;
-        for id in [0, 16, 112, 450, 542, 1004, 2004, 3004].repeat(150) {
+        for id in [0, 16, 112, 450, 542, 601, 627, 1004, 2004, 3004, 3412].repeat(150) {
             let mut figure = made(id, u16::from_le_bytes([any(), any()]));
             for start in AREA_STARTS {
                 let mut first = [0u8; LATER.start].map(|_| any());

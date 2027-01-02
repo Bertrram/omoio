@@ -3952,7 +3952,7 @@ const played = (more: Partial<UsedSkylander> = {}) =>
 function changeable(figure: UsedSkylander, more: object = {}): { figure: UsedSkylander; sent: any[] } {
   const sent: any[] = [];
   answer("skylander_upgrades", () => null);
-  answer("figure_change", () => ({ sum: "as read", most_level: 20, most_gold: 65000, can_change_path: true, now: { ...figure }, blocked: null, ...more }));
+  answer("figure_change", () => ({ sum: "as read", most_level: 20, most_gold: 65000, can_change_upgrades: true, can_change_path: true, now: { ...figure }, blocked: null, ...more }));
   answer("change_figure", (args) => {
     sent.push(args);
     const { level, gold, path, upgrades } = args.wanted;
@@ -4064,7 +4064,7 @@ test("Of two files with one name, the one shown is the one that is changed", asy
   const bin = wearing("Spyro", 16, { ...played(), name: "Spyro", id: 16, file: "C:/figures/Spyro.bin", level: 5, seconds: 900 });
   const sky = { ...bin, file: "C:/figures/Spyro.sky", level: 12, seconds: 60 };
   const { sent } = changeable(bin);
-  answer("figure_change", ({ path }) => ({ sum: path, most_level: 20, most_gold: 65000, can_change_path: true, now: { ...(path === bin.file ? bin : sky) }, blocked: null }));
+  answer("figure_change", ({ path }) => ({ sum: path, most_level: 20, most_gold: 65000, can_change_upgrades: true, can_change_path: true, now: { ...(path === bin.file ? bin : sky) }, blocked: null }));
   const page = await atFigure([bin, sky]);
   const shows = () => `${drawerOf(page).querySelector(".fig-stats b")!.textContent} ${[...drawerOf(page).querySelectorAll(".fig-file")].map((row) => row.getAttribute("aria-pressed")).join()}`;
   check(shows() === "5 true,false", shows());
@@ -4104,6 +4104,23 @@ test("A path that has to stay says so, and nothing is chosen", async () => {
   const said = page.querySelector(".up-changes")!.textContent!;
   check(said.includes("can't change its path") && keyed("path:right").offsetParent !== null, said);
   keyed("change:cancel").click();
+});
+
+test("A Sensei has its level and gold changed, and nothing of its upgrades", async () => {
+  const pen = wearing("King Pen", 601, { ...played(), name: "King Pen", id: 601, file: "C:/figures/King Pen.sky", class: "sensei" });
+  const { figure, sent } = changeable(pen, { can_change_upgrades: false, can_change_path: false });
+  const page = await atFigure([figure]);
+  const editor = await atChange(page);
+  const line = () => page.querySelector(".up-changes")!.textContent!;
+  check(!editor.querySelector(".up-one, .up-way-card, .up-fork, .up-offer"), "upgrades that can't be changed");
+  check(line() === "Omoio can't change a Sensei's upgrades yet.", line());
+  check(document.activeElement === keyed("change:level"), "the keyboard isn't on the level");
+  keyed("change:max").click();
+  check(line().startsWith("Level 8 to 20, gold 4,120 to 65,000.") && !line().includes("path") && !line().includes("upgrade"), line());
+  keyed("change:save").click();
+  await until(() => drawerOf(page).textContent!.includes("King Pen is changed."), "word of the change");
+  check(JSON.stringify(sent[0].wanted) === JSON.stringify({ level: 20, gold: 65000 }), JSON.stringify(sent[0].wanted));
+  check(page.querySelector(".change-figure")!.textContent === "Change level and gold", page.querySelector(".change-figure")!.textContent!);
 });
 
 test("Leaving with something chosen asks first, and leaving with nothing doesn't", async () => {

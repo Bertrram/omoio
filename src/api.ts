@@ -2050,6 +2050,8 @@ export interface FigureChange {
   /// Null for a swapper's bottom half, whose top keeps level and gold.
   most_level: number | null;
   most_gold: number | null;
+  /// False for a Sensei, which has its level and gold changed alone.
+  can_change_upgrades: boolean;
   can_change_path: boolean;
   /// What the figure has now.
   now: Pick<UsedSkylander, "level" | "experience" | "gold" | "path" | "upgrades">;
