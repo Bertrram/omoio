@@ -30,6 +30,7 @@ export default defineConfig({
     // toy: the Skylanders portal, the Disney Infinity base and the LEGO
     // Dimensions Toy Pad. And the window with the game on a friend's PC, and
     // on the host's the card about that friend and the strip over the game.
+    // And the line over a game that asks for a figure.
     rollupOptions: {
       input: {
         main: page("index.html"),
@@ -39,6 +40,7 @@ export default defineConfig({
         visit: page("visit.html"),
         friend: page("friend.html"),
         strip: page("strip.html"),
+        place: page("place.html"),
       },
     },
   },

@@ -397,6 +397,12 @@ pub fn set_buttons_shown_as(app: AppHandle, kind: String) -> Result<(), String> 
 }
 
 #[tauri::command]
+pub fn set_place_line(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = settings_path(&app)?;
+    Settings::edit(&file, |settings| settings.place_line = on)
+}
+
+#[tauri::command]
 pub fn set_hide_menu_from_capture(app: AppHandle, on: bool) -> Result<(), String> {
     let file = settings_path(&app)?;
     Settings::edit(&file, |settings| settings.hide_menu_from_capture = on)
@@ -1661,6 +1667,7 @@ fn launch(app: AppHandle, title_id: &str) -> Result<(), String> {
         });
     }
     crate::portal_menu::watch(app.clone(), pid);
+    crate::place_line::watch(app.clone(), pid);
     crate::runs::watch(app.clone(), pid);
     Ok(())
 }

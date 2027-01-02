@@ -1606,6 +1606,8 @@ fn open_or_say(app: &AppHandle, wanted: Page, by: &str) {
 }
 
 fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
+    // It lies above everything, the menu too.
+    crate::place_line::hide(app);
     if let Some(window) = app.get_webview_window(LABEL) {
         // A second window can't be made under the same label while the
         // first is there (`Error::WindowLabelAlreadyExists`, tauri 2.11.5
@@ -1658,7 +1660,7 @@ fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
 /// then leaves the window out of what any program captures of the screen
 /// (WDA_EXCLUDEFROMCAPTURE, tao's `set_content_protection`), so a PC played
 /// over a stream of its own screen shows no menu either.
-fn hidden_from_capture(app: &AppHandle) -> bool {
+pub(crate) fn hidden_from_capture(app: &AppHandle) -> bool {
     data_dir(app).is_ok_and(|dir| Settings::load(&dir.join("settings.json")).hide_menu_from_capture)
 }
 

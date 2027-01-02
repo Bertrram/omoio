@@ -21,6 +21,7 @@ pub mod release;
 pub mod sdl;
 pub mod start_errors;
 pub mod toypad;
+mod waiting;
 pub mod wua;
 
 use super::{not_unpacked, not_written, Seat, Temporary};
@@ -2173,6 +2174,10 @@ impl super::EmulatorBackend for Cemu {
     fn button_pictures(&self, app: &AppHandle, game: &Game) -> Option<ButtonPictures> {
         let next = button_signs::next_time(app, &game.title, &game.title_id, title_id_for(app, game).as_deref())?;
         Some(keeps_own_buttons(app, game).unwrap_or(next))
+    }
+
+    fn asks_for_figure(&self, pid: u32, title: &str) -> Option<super::Asking> {
+        waiting::asking(pid, title)
     }
 
     fn missing_first_player(

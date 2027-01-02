@@ -39,6 +39,7 @@ mod pads;
 mod page_watch;
 mod figure_pictures;
 mod fps_counter;
+mod place_line;
 mod portal_lock;
 mod portal_menu;
 mod process_watch;
@@ -455,6 +456,7 @@ pub fn run() {
             commands::close_portal_menu,
             commands::open_portal_menu,
             commands::portal_menu_family,
+            place_line::place_line,
             commands::portal_menu_note,
             commands::portal_game,
             commands::portal_made_figures,
@@ -504,6 +506,7 @@ pub fn run() {
             commands::resume_game,
             commands::set_start_in_big_picture,
             commands::set_big_picture_text,
+            commands::set_place_line,
             commands::set_hide_menu_from_capture,
             commands::set_own_figures_only,
             commands::set_hide_special_editions,

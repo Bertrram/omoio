@@ -58,6 +58,9 @@
      and each shadow keeps its own opacity: rgb(var(--shadow) / 0.7). */
   --shadow: 0 0 0;
 
+  /* Omoio's words on a game's own picture, in the white of the game's. */
+  --over-game: #ffffff;
+
   /* The Skylanders elements, each in the colour the games give it, for the
      portal menu. They mark a figure's element and mean nothing else. */
   --el-air: #8fd3f4;

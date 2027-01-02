@@ -32,6 +32,7 @@ import {
   setGameSettings,
   setCommunityPack,
   setHideMenuFromCapture,
+  setPlaceLine,
   setHideSpecialEditions,
   setOwnFiguresOnly,
   setPicture,
@@ -373,6 +374,16 @@ export function settingsScreen(kit: Kit, cap: (input: string) => string, start: 
       );
     }
     rows.push(
+      switchRow(
+        "gen:place-line",
+        t("Name the menu button in Trap Team"),
+        settings.place_line,
+        async (next) => {
+          await setPlaceLine(next);
+          settings.place_line = next;
+        },
+        t("When Trap Team on the Wii U asks for a Skylander, a line on the screen says which button opens the menu.")
+      ),
       switchRow(
         "gen:capture",
         t("Hide the figure menus from streams"),

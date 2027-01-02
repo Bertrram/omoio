@@ -112,6 +112,10 @@ pub struct Settings {
     /// a place on the pad. The home button unless the user picks another.
     #[serde(default = "default_portal_button")]
     pub portal_button: String,
+    /// Say which button opens the menu while a game asks for a figure
+    /// (place_line.rs).
+    #[serde(default = "on")]
+    pub place_line: bool,
     /// Leave the toy menus out of streams, recordings and screenshots.
     #[serde(default)]
     pub hide_menu_from_capture: bool,
@@ -282,6 +286,7 @@ impl Default for Settings {
             recent_infinity: Vec::new(),
             recent_toypad: Vec::new(),
             portal_button: default_portal_button(),
+            place_line: true,
             hide_menu_from_capture: false,
             own_figures_only: false,
             hide_special_editions: false,
@@ -442,6 +447,7 @@ mod tests {
             recent_infinity: vec!["Mr. Incredible.bin".to_string()],
             recent_toypad: Vec::new(),
             portal_button: "Back".to_string(),
+            place_line: false,
             hide_menu_from_capture: true,
             own_figures_only: true,
             hide_special_editions: true,
@@ -480,6 +486,7 @@ mod tests {
         assert_eq!(loaded.updating_to.as_deref(), Some("0.6.1"));
         assert!(loaded.show_fps);
         assert_eq!(loaded.buttons_shown_as.as_deref(), Some("playstation"));
+        assert!(!loaded.place_line);
         assert!(loaded.hide_menu_from_capture);
         assert!(loaded.own_figures_only);
         assert!(loaded.hide_special_editions);
@@ -540,6 +547,7 @@ mod tests {
         assert!(!loaded.start_fullscreen);
         assert!(!loaded.start_in_big_picture);
         assert!(loaded.copy_saves_after_play, "on until switched off");
+        assert!(loaded.place_line, "on until switched off");
         assert!(!loaded.hide_menu_from_capture);
         assert!(!loaded.own_figures_only, "off until switched on");
         assert!(!loaded.hide_special_editions, "off until switched on");

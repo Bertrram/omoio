@@ -21,6 +21,7 @@ import {
   setGameLanguage,
   setGamesFolder,
   setHideMenuFromCapture,
+  setPlaceLine,
   setHideSpecialEditions,
   setOwnFiguresOnly,
   setKeepSessions,
@@ -301,12 +302,17 @@ async function toysPage(): Promise<HTMLElement[]> {
     t("The portal menu keeps to the figures made for the Skylanders game you play. Those from earlier games are in one tab of their own, and nothing is deleted.")
   );
   own.right.append(toggle(settings.own_figures_only, setOwnFiguresOnly));
+  const line = row(
+    t("Name the menu button in Trap Team"),
+    t("When Trap Team on the Wii U asks for a Skylander, a line on the screen says which button opens the menu.")
+  );
+  line.right.append(toggle(settings.place_line, setPlaceLine));
   const special = row(
     t("Hide special editions"),
     t("Leaves the Legendary, holiday and other special editions out of the portal menu. The ones you've saved stay under Saved, and nothing is deleted.")
   );
   special.right.append(toggle(settings.hide_special_editions, setHideSpecialEditions));
-  return [section(null, menu.row, toys.row, own.row, special.row, place.row, capture.row)];
+  return [section(null, menu.row, line.row, toys.row, own.row, special.row, place.row, capture.row)];
 }
 
 /// Why the logs didn't all go, for the row that takes the place of the one
