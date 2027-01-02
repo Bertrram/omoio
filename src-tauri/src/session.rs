@@ -1137,13 +1137,13 @@ pub fn quiet_game(app: &AppHandle) {
         // By then that game may be over and the next one starting, which is
         // to have the front itself.
         let hushed = backend.hush(pid, over).is_ok();
-        // On Linux by what is over the game by now: the menu can have opened
-        // meanwhile, and Big Picture then came over it.
-        #[cfg(not(windows))]
-        let portal = crate::portal_menu::showing(&app);
-        let still_over = cfg!(windows) || portal || session.is_hidden();
-        if hushed && over && still_over && session.pid() == Some(pid) && front_is_ours(pid) {
-            if let Some(window) = app.get_webview_window(if portal { "portal" } else { "main" }) {
+        if hushed && over && session.pid() == Some(pid) && front_is_ours(pid) {
+            // On Linux by what is over the game by now: the menu can have opened
+            // meanwhile, and Big Picture then came over it.
+            #[cfg(not(windows))]
+            let portal = crate::portal_menu::showing(&app);
+            let still_over = cfg!(windows) || portal || session.is_hidden();
+            if let Some(window) = app.get_webview_window(if portal { "portal" } else { "main" }).filter(|_| still_over) {
                 to_front(&app, &window);
             }
         }

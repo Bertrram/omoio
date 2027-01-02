@@ -95,20 +95,27 @@ pub fn bring_to_front(window: isize) -> bool {
 
 /// Brings one of Omoio's own windows to the front once it is on the screen, and
 /// over `game` when that is given. GTK shows it later than it is asked to, so
-/// this waits on a thread of its own.
+/// this waits on a thread of its own, and then sees that it stays there: GTK
+/// may only now be at the one asked for before, and brings that over it.
 pub fn bring_own_to_front(window: &WebviewWindow, game: Option<isize>) {
     const GIVES_UP: Duration = Duration::from_secs(3);
+    const STAYS: Duration = Duration::from_millis(500);
     let (window, wish) = (window.clone(), WISH.fetch_add(1, Ordering::Relaxed) + 1);
     std::thread::spawn(move || {
         let until = Instant::now() + GIVES_UP;
         let mut laid = false;
+        let mut took: Option<Instant> = None;
         while Instant::now() < until && WISH.load(Ordering::Relaxed) == wish {
             if let Some(shown) = window.hwnd().ok().map(|it| it.0).filter(|&it| x11::visible(it)) {
                 if let Some(game) = game.filter(|_| !std::mem::replace(&mut laid, true)) {
                     x11::lay_over(shown, game);
                 }
-                if take_front(shown) {
-                    return;
+                match took {
+                    Some(at) if at.elapsed() > STAYS => return,
+                    // Another program may have it.
+                    Some(_) if front() == shown || x11::process_of(front()) != std::process::id() => {}
+                    _ if take_front(shown) => took = took.or_else(|| Some(Instant::now())),
+                    _ => {}
                 }
             }
             std::thread::sleep(Duration::from_millis(20));

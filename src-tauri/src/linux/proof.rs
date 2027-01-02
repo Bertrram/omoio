@@ -430,12 +430,18 @@ async fn menus(app: &AppHandle) -> Result<Vec<String>, String> {
     seen.show("7-game-from-big-picture");
     press("Guide");
     seen.check("the menu opens in Big Picture's game", menu_in_front);
-    press("Back+Start");
-    seen.check("Big Picture comes from the open menu", big_picture_in_front);
-    press("Back+Start");
-    seen.check("the game comes back from there", game_in_front);
-    press("Guide");
-    seen.check("the menu opens after that", menu_in_front);
+    // Several times, as one window asked to the front can come late and lie over
+    // the next, and each has to stay there.
+    for _ in 0..5 {
+        press("Back+Start");
+        seen.check("Big Picture comes from the open menu", big_picture_in_front);
+        press("Back+Start");
+        seen.check("the game comes back from there", game_in_front);
+        press("Guide");
+        seen.check("the menu opens after that", menu_in_front);
+        std::thread::sleep(Duration::from_secs(1));
+        seen.check("and stays there", menu_in_front);
+    }
     seen.show("8-menu-in-big-picture");
 
     // Another program comes to the front with the menu open: the menu makes
